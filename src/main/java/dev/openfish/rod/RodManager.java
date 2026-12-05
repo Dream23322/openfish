@@ -8,6 +8,7 @@ import dev.openfish.api.event.OpenFishXpGainEvent;
 import dev.openfish.fishing.Catch;
 import dev.openfish.fishing.CatchTier;
 import dev.openfish.stats.PlayerStats;
+import dev.openfish.util.Fmt;
 import dev.openfish.util.Perms;
 import dev.openfish.util.UiSound;
 import org.bukkit.Bukkit;
@@ -178,7 +179,11 @@ public final class RodManager implements OpenFishApi {
                 return true;
             }
         }
-        return false;
+        // A rod lifted onto the cursor is not in getContents(); without this
+        // check the autorod area would hand out a second rod while the player
+        // is dragging the first one around.
+        ItemStack cursor = player.getItemOnCursor();
+        return items.isCustomRod(cursor) && player.getUniqueId().equals(items.owner(cursor));
     }
 
     @Override
@@ -358,6 +363,11 @@ public final class RodManager implements OpenFishApi {
 
     @Override
     public boolean upgradeRod(Player player) {
+        if (!hasCustomRod(player)) {
+            plugin.messages().send(player, "rod-info-not-owned", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
         CustomRodView view = view(player);
         int oldLevel = staleRodLevel(player, view.level());
         if (oldLevel == Integer.MAX_VALUE) {
@@ -659,8 +669,11 @@ public final class RodManager implements OpenFishApi {
     }
 
     public long xpFor(Catch caught) {
-        double amount = caught.species().baseXp()
-                + Math.max(0, caught.weightKg()) * plugin.config().rodXpPerKg();
+        // Weight XP is logarithmic: without the curve a 150-tonne whale would
+        // grant hundreds of thousands of XP and jump the rod straight to max.
+        double weightXp = plugin.config().rodXpPerKg()
+                * Math.log10(1.0 + Math.max(0, caught.weightKg())) * 10.0;
+        double amount = caught.species().baseXp() + weightXp;
         double quality = 1.0 + (caught.spotQuality() / 100.0) * plugin.config().rodXpQualityBonus();
         amount *= quality;
         if (caught.catchTier() == CatchTier.GREAT) {
@@ -703,6 +716,95 @@ public final class RodManager implements OpenFishApi {
 
     public CustomRodItemFactory items() {
         return items;
+    }
+
+    /** Coins needed to buy the next rod level outright with junk money. */
+    public long levelCost(int level) {
+        int target = Math.max(1, level);
+        return plugin.config().rodLevelCostBase()
+                + plugin.config().rodLevelCostPerLevel() * (target - 1L);
+    }
+
+    /**
+     * Buys one rod level with junk coins. The level is granted as regular XP so
+     * the XP event, the level-up announcement and the item refresh all use the
+     * same path as a catch.
+     */
+    @Override
+    public boolean buyRodLevel(Player player) {
+        if (!hasRodAccess(player)) {
+            plugin.messages().send(player, "rod-nofish-denied", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        if (!hasCustomRod(player)) {
+            plugin.messages().send(player, "rod-info-not-owned", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        int level = getRodLevel(player);
+        if (level >= maxLevel()) {
+            plugin.messages().send(player, "rod-buy-max", Map.of(
+                    "level", Integer.toString(level),
+                    "max", Integer.toString(maxLevel())));
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        long cost = levelCost(level);
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        if (stats.coins() < cost) {
+            plugin.messages().send(player, "rod-buy-no-coins", Map.of(
+                    "cost", Fmt.coins(cost),
+                    "balance", Fmt.coins(stats.coins())));
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        stats.spendCoins(cost);
+        plugin.stats().markDirty();
+        XpAward award = applyXp(player, Math.max(1, plugin.config().rodXpPerLevel()));
+        if (award.gained() <= 0) {
+            // A listener cancelled the XP event: put the coins back.
+            stats.addCoins(cost);
+            plugin.stats().markDirty();
+            plugin.messages().send(player, "rod-buy-cancelled", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        notifyLevelAward(player, award);
+        plugin.messages().send(player, "rod-buy-done", Map.of(
+                "cost", Fmt.coins(cost),
+                "level", Integer.toString(award.newLevel()),
+                "balance", Fmt.coins(stats.coins())));
+        plugin.sounds().play(player, UiSound.OUTSTANDING);
+        return award.levelUp();
+    }
+
+    @Override
+    public long getCoins(Player player) {
+        return plugin.stats().coins(player.getUniqueId());
+    }
+
+    @Override
+    public long getCoins(UUID playerId) {
+        return plugin.stats().coins(playerId);
+    }
+
+    @Override
+    public long addCoins(Player player, long amount) {
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        stats.addCoins(amount);
+        plugin.stats().markDirty();
+        return stats.coins();
+    }
+
+    @Override
+    public boolean spendCoins(Player player, long amount) {
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        boolean spent = stats.spendCoins(amount);
+        if (spent) {
+            plugin.stats().markDirty();
+        }
+        return spent;
     }
 
     /**

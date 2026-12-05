@@ -48,6 +48,20 @@ public interface OpenFishApi {
 
     boolean addRodEnchant(Player player, String enchant);
 
+    /**
+     * Buys one rod level with the player's junk coins and returns true when the
+     * level was granted. Coins are refunded if a listener vetoes the XP.
+     */
+    boolean buyRodLevel(Player player);
+
+    long getCoins(Player player);
+
+    long getCoins(UUID playerId);
+
+    long addCoins(Player player, long amount);
+
+    boolean spendCoins(Player player, long amount);
+
     String featurePermission(String feature);
 
     boolean isInternalXpEnabled();
