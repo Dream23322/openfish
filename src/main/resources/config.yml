@@ -1,0 +1,239 @@
+# OpenFish configuration
+# Messages use MiniMessage: https://docs.advntr.dev/minimessage/format.html
+fishing:
+  # When true, fish can only be caught inside a registered spot.
+  require-spot: false
+  # Seconds between "fishing is disabled" action bar notices.
+  nofish-cooldown: 3
+  # Multiplier applied to experience dropped by a catch.
+  exp-multiplier: 1.5
+  # Collapse catch feedback into one action bar line instead of catch/record chat.
+  # Level-ups use "!! You are now fishing level N !!" after the catch line.
+  # With rods.internal-xp disabled, the line omits the XP segment.
+  compact-catches: true
+  # Seconds before an uncollected custom catch is moved into the catcher's inventory.
+  catch-pickup-seconds: 3
+  # Seconds a caught fish stays in a player's inventory before OpenFish clears it.
+  fish-lifetime-seconds: 180
+  # Minutes without moving while fishing in a spot before the AFK warning.
+  afk-minutes: 5
+  # Seconds a warned AFK fisher has to move before being kicked.
+  afk-grace-seconds: 15
+  # Worlds where OpenFish does nothing at all.
+  disabled-worlds: []
+
+sizes:
+  # Extra size multiplier per Luck of the Sea level.
+  luck-bonus: 0.04
+  # Extra size while the bobber is exposed to rain.
+  rain-bonus: 0.06
+  # Size multiplier for a quality 0 spot.
+  quality-min: 0.85
+  # Size multiplier for a quality 100 spot.
+  quality-max: 1.45
+
+spots:
+  max-spots: 100
+  max-volume: 4096
+  min-volume: 8
+  prevent-overlap: true
+  allow-bubble-columns: true
+  max-radius: 24
+  # Water that belongs to a registered spot deals exactly one heart per second
+  # to players standing in it. It is dealt as generic_kill damage (the type
+  # behind /kill), so armor, Protection and Resistance do not reduce it.
+  toxic-water: false
+
+gui:
+  click-cooldown: 200
+
+stats:
+  leaderboard-size: 10
+
+sounds:
+  enabled: true
+  volume: 0.7
+
+anticheat:
+  # Off by default. When enabled, suspiciously regular catches plus a still
+  # view produce a chat alert for holders of openfish.alerts.
+  auto-fish-alerts: false
+  debug: false
+  min-catches: 6
+  sample-size: 8
+  min-interval-ms: 750
+  max-interval-ms: 12000
+  max-deviation-ms: 250
+  max-look-change: 15.0
+  alert-cooldown-seconds: 300
+
+autorod:
+  # Cancel damage for players standing inside the autorod area.
+  prevent-damage: false
+  # A player must be damage-free for this long before receiving a rod.
+  damage-cooldown-seconds: 60
+  check-interval-ticks: 40
+  max-volume: 100000
+
+rods:
+  auto-upgrade: true
+  # Disable this when another plugin owns XP through the API.
+  internal-xp: true
+  max-level: 30
+  xp-per-level: 250
+  xp-per-kg: 4
+  quality-bonus: 0.5
+  lore-level: 5
+  name-level: 10
+  # Every N rod levels grants one fishing-enchant point. Six points max
+  # (enough for Lure III and Luck of the Sea III).
+  enchant-point-every: 2
+
+messages:
+  prefix: "<gradient:#7dd3fc:#38bdf8><bold>OPENFISH</bold></gradient> <dark_gray>»"
+  no-permission: "<red>You do not have permission to do that."
+  players-only: "<red>Only a player can use that command."
+  invalid-args: "<red><error>"
+  no-water: "<red>Stand in or next to water so OpenFish can find a starting block."
+  too-small: "<red>That area only contains <white><blocks></white> water blocks; at least <white><min></white> are required."
+  too-large: "<red>That water body is larger than the <white><max></white> block limit. Use <white>radius=<number></white> to make a smaller spot."
+  overlap: "<red>That area overlaps the existing spot <white><other></white>."
+  spot-limit: "<red>This server already has the maximum of <white><max></white> fishing spots."
+  spot-not-found: "<red>No fishing spot named <white><spot></white> exists."
+  no-world: "<red>The world for that spot is not loaded."
+  storage-readonly: "<red>OpenFish could not read its data file; changes are disabled until it is fixed and the server restarts."
+  stats-readonly: "<red>Stats are read-only: stats.yml could not be read."
+  name-taken: "<red>Another spot already uses the name <white><spot></white>."
+  name-invalid: "<red>Names may only use letters, numbers, underscores, and dashes (1-24 characters)."
+  created: "<green>Created <aqua><id></aqua> <dark_gray>(<name>)</dark_gray> <gray>with <white><volume></white> water blocks, <white><dims></white>, quality <color:<quality-color>><bold><quality-label></bold></color> <gray>(<quality>/100) in <white><ms>ms</white>."
+  created-tp: "<click:run_command:'/openfish tp <id>'><hover:show_text:'Click to teleport'><aqua>[Teleport]</aqua></hover></click>"
+  delete-confirm: "<yellow>Run <click:run_command:'/openfish delete <id> confirm'><white>/openfish delete <id> confirm</white></click> to delete <white><id></white>. This cannot be undone."
+  deleted: "<green>Deleted fishing spot <white><id></white>."
+  renamed: "<green>Renamed <white><id></white> to <white><name></white>."
+  toggled: "<green>Fishing spot <white><id></white> is now <white><state></white>."
+  teleported: "<green>Teleported to <white><id></white>."
+  no-spot: "<red>You must fish inside an OpenFish spot."
+  afk-title: "<red><bold>AFK TEST</bold></red>"
+  afk-subtitle: "<yellow>move in the next <seconds>s or you will be kicked"
+  afk-kick: "OpenFish found you AFK"
+  blocked: "<red>Fishing is disabled for you."
+  inventory-full: "<red>Your inventory is full."
+  reloaded: "<green>Configuration reloaded."
+  list-header: "<aqua><bold>Fishing Spots</bold> <dark_gray>» <gray><count> total"
+  list-entry: "<click:run_command:'/openfish tp <id>'><hover:show_text:'Click to teleport'><aqua><id></aqua></hover></click> <dark_gray>(<name>)</dark_gray> <gray>- <white><world></white> <dark_gray>| <white><volume></white> blocks <dark_gray>| <color:<quality-color>><quality-label></color> <dark_gray>| <state>"
+  list-footer: "<dark_gray>Page <white><page></white>/<white><pages></white> <dark_gray>| <yellow>/openfish list <page>"
+  stats-header: "<aqua><bold>Fishing Stats</bold> <dark_gray>» <white><player></white>"
+  stats-total: "<gray>Total Fish: <white><total>"
+  stats-rod: "<gray>Custom Rod: <white>Level <level></white>/<white><max></white> <dark_gray>| <aqua><xp></aqua> XP"
+  stats-biggest: "<gray>Biggest Fish: <white><fish> <aqua><weight> <dark_gray>| <gray><spot>"
+  stats-smallest: "<gray>Smallest Fish: <white><fish> <aqua><weight> <dark_gray>| <gray><spot>"
+  stats-average: "<gray>Average Fish: <aqua><weight>"
+  stats-empty: "<gray>No fish caught yet. Cast a line inside a fishing spot."
+  stats-not-found: "<red>No stats found for <white><player></white>."
+  config-header: "<aqua><bold>Configuration</bold> <dark_gray>» <gray><count> settings"
+  config-group: "<yellow><group> <dark_gray>» <gray><keys>"
+  config-hint: "<gray>Use <aqua>/openfish config <key> <value></aqua> to change a value."
+  config-value: "<gray><key> <dark_gray>= <white><value> <dark_gray>(<type>, default <default>)"
+  config-description: "<gray><description>"
+  config-set: "<green>Set <white><key></white> to <aqua><value></aqua>."
+  config-unknown: "<red>Unknown configuration key <white><key></white>."
+  config-invalid: "<red>Invalid value: <white><error>"
+  catch: "<gray>You caught <white><bold><fish></bold></white> <dark_gray>(<weight>)</dark_gray>"
+  catch-details: "<color:<tier-color>><bold><catch-tier></bold></color> <dark_gray>| <gray><size-tier> <dark_gray>| <gray><length> <dark_gray>| <gray><spot>"
+  catch-actionbar: "<aqua><weight> <gray><fish>"
+  catch-compact: "<aqua>+<xp>XP</aqua> <dark_gray>|</dark_gray> <gray><length-compact></gray> <dark_gray>(<weight-compact>)</dark_gray> <dark_gray>|</dark_gray> <white><fish-key></white>"
+  catch-compact-no-xp: "<gray><length-compact></gray> <dark_gray>(<weight-compact>)</dark_gray> <dark_gray>|</dark_gray> <white><fish-key></white>"
+  rod-level-up-compact: "<gold><bold>!! You are now fishing level <level> !!</bold></gold>"
+  title-big: "<gold><bold>BIG FISH!</bold></gold>"
+  subtitle-big: "<yellow><fish> <gray>- <aqua><weight>"
+  title-record-biggest: "<gold><bold>NEW RECORD!</bold></gold>"
+  subtitle-record-biggest: "<gray>Previous best: <white><previous>"
+  title-record-smallest: "<aqua><bold>SMALLEST YET!</bold></aqua>"
+  subtitle-record-smallest: "<gray>Previous smallest: <white><previous>"
+  record-chat-biggest: "<gold><bold>NEW PERSONAL BEST!</bold> <gray>You beat <white><previous></white>."
+  record-chat-smallest: "<aqua><bold>NEW SMALLEST!</bold> <gray>You beat <white><previous></white>."
+  anticheat-alert: "<gray>OPENFISH >> <white><player> <gray>might be using <red><bold>AutoFish</bold></red> / <red><bold>Subcheck</bold></red> <dark_gray>(<checks>)"
+  debug-header: "<aqua><bold>Anticheat Debug</bold> <dark_gray>» <gray><players> online, <tracked> tracked"
+  debug-settings-autofish: "<gray>AutoFish: alerts <alerts> <dark_gray>| <gray>log <debug> <dark_gray>| <gray>min cycles <white><min-catches></white> <dark_gray>| <gray>keeps <white><limit></white> cycles over <white><window>s"
+  debug-settings-timing: "<gray>Reel min <white><min-interval>ms</white> <dark_gray>| <gray>recast max <white><max-interval>ms</white> <dark_gray>| <gray>max recast std dev <white><deviation>ms</white> <dark_gray>| <gray>max view <white><look></white> <dark_gray>| <gray>cooldown <white><cooldown>s"
+  debug-settings-afk: "<gray>AFK: still for <white><minutes>m</white>, then <white><grace>s</white> to move before the kick"
+  debug-empty: "<gray>No online player has cast/reel cycles or an AFK session yet. Use <click:suggest_command:'/openfish debug '><white>/openfish debug</white></click> with a player name to inspect anyone."
+  debug-untracked: "<gray><count> other online player(s) have no cycles or session; use <click:suggest_command:'/openfish debug '><white>/openfish debug</white></click> with a name."
+  debug-autofish-state: "<gray>AutoFish: alerts <alerts> <dark_gray>| <gray>log <debug> <dark_gray>| <gray>keeps <white><limit></white> cycles over <white><window>s"
+  debug-entry: "<click:run_command:'/openfish debug <player>'><aqua><player></aqua></click> <dark_gray>| <gray>cycles <white><cycles></white> <dark_gray>| <gray>recast <recast> <dark_gray>| <afk>"
+  debug-player-header: "<aqua><bold>Anticheat Debug</bold> <dark_gray>» <white><player></white>"
+  debug-no-catches: "<gray>AutoFish: no completed cast/reel cycles yet."
+  debug-catches: "<gray>AutoFish: cycles <white><cycles></white>/<white><max></white> <dark_gray>| <gray>recast <recast-mean> <dark_gray>| <gray>reel <reel-mean>"
+  debug-window: "<gray>Last cast/reel: <ago> <dark_gray>| <gray>view change <look>° <dark_gray>(limit <white><max-look></white>°)"
+  debug-intervals: "<gray>Reel min <white><min-interval>ms</white> <dark_gray>| <gray>recast max <white><max-interval>ms</white> <dark_gray>| <gray>skipped cycles <white><skipped></white>"
+  debug-samples: "<gray>Recast times: <white><recasts>ms</white>"
+  debug-reels: "<gray>Reel times: <white><reels>ms</white>"
+  debug-verdict: "<gray>Timing check: <verdict>"
+  debug-last-alert: "<gray>Last alert: <ago> <dark_gray>| <gray>cooldown <white><cooldown>s"
+  debug-last-alert-stats: "<gray>Alert snapshot: <white><cycles></white> cycles <dark_gray>| <gray>recast <white><recast-mean>ms</white> ± <white><recast-dev>ms</white> <dark_gray>| <gray>reel <white><reel-mean>ms</white> <dark_gray>| <gray>view <white><look></white>°"
+  debug-afk: "<gray>AFK: <state> <dark_gray>| <gray>idle <white><idle></white> <dark_gray>| <gray>warn after <white><minutes>m"
+  debug-afk-warning: "<gray>AFK warning: <state> <dark_gray>| <gray>kick in <white><remaining></white>"
+  debug-afk-spots: "<gray>Hook spot: <hook-spot> <dark_gray>| <gray>player spot: <player-spot> <dark_gray>| <gray>hook: <hook> <dark_gray>| <gray>world: <world>"
+  debug-afk-outside: "<yellow>Not in a fishing area right now; the AFK clock is dropped on the next check."
+  debug-player-offline: "<red><player> is not online; anticheat samples are only kept for online players."
+  alerts-enabled: "<green>AutoFish alerts enabled."
+  alerts-disabled: "<yellow>AutoFish alerts disabled."
+  alerts-global-disabled: "<yellow>AutoFish alerts are enabled for you, but the global anticheat setting is off."
+  autorod-wand-given: "<green>You received the <gold>Autorod Wand</gold>. Left-click the first corner, right-click the second, then run <aqua>/openfish autorod</aqua>."
+  autorod-corner-first: "<gray>First corner set to <white><x>, <y>, <z></white>."
+  autorod-corner-second: "<gray>Second corner set to <white><x>, <y>, <z></white>."
+  autorod-ready: "<green>Both corners selected. Run <aqua>/openfish autorod</aqua> to save the area."
+  autorod-no-selection: "<red>Select two corners with the Autorod Wand first, or run <white>/openfish autorod wand</white>."
+  autorod-no-area: "<yellow>No autorod area is set. Use <white>/openfish autorod wand</white>."
+  autorod-saved: "<green>Autorod area saved in <white><world></white>: <white><volume></white> blocks, <white><dims></white>."
+  autorod-cleared: "<green>Autorod area cleared."
+  autorod-save-failed: "<red>The autorod area could not be saved. Check the server console for the file error."
+  autorod-clear-failed: "<red>The autorod area file could not be deleted. Check the server console for the file error."
+  autorod-info: "<gray>Autorod area: <white><world></white> <dark_gray>| <white><dims></white> <dark_gray>| <white><volume></white> blocks <dark_gray>| damage: <damage>"
+  autorod-too-large: "<red>That autorod area has <white><volume></white> blocks; the maximum is <white><max></white>."
+  autorod-world-mismatch: "<red>Both autorod corners must be in the same world."
+  autorod-damaged: "<red>You were damaged recently; the autorod is available in <white><seconds>s</white>."
+  autorod-rod: "<green>You received your custom fishing rod."
+  autorod-items-cleared: "<gray>Your OpenFish rod and fish were cleared when you left the autorod area."
+  rod-info-header: "<aqua><bold>Custom Rod</bold> <dark_gray>» <white><player>"
+  rod-info-not-owned: "<gray>You do not have a custom rod yet. Run <white>/openfish rod</white> to get one, or enter the autorod area."
+  rod-unusable: "<red>You cannot use this custom fishing rod: you are not its owner or <white>openfish.nofish</white> blocks your fishing."
+  rod-anvil-enchant-denied: "<red>That anvil change would add or replace enchantments on a custom rod. Use <white>/openfish rod enchant <lure|luck></white> instead."
+  rod-enchant-command-denied: "<red>Custom rods cannot be enchanted with <white>/enchant</white>. Use <white>/openfish rod enchant <lure|luck></white> instead."
+  rod-enchant-table-denied: "<red>Custom rods cannot be enchanted at an enchanting table. Use <white>/openfish rod enchant <lure|luck></white> instead."
+  rod-info-level-max: "<gray>Level <white><level></white>/<white><max></white> <dark_gray>| <gray>XP <aqua><xp></aqua> <dark_gray>(max level)"
+  rod-already: "<red><player> already has a custom rod."
+  rod-inventory-full: "<red><player>'s inventory is full; the custom rod was not added."
+  rod-nofish-denied: "<red>Custom rods are unavailable while <white>openfish.nofish</white> blocks your fishing."
+  rod-target-nofish-denied: "<red><player> cannot use a custom rod while <white>openfish.nofish</white> blocks their fishing."
+  rod-info-level: "<gray>Level <white><level></white>/<white><max></white> <dark_gray>| <gray>XP <aqua><xp></aqua><dark_gray>/</dark_gray><white><next>"
+  rod-info-name: "<gray>Name: <white><name>"
+  rod-info-name-locked: "<gray>Name: <dark_gray>unlocks at level <white><level>"
+  rod-info-lore: "<gray>Lore: <white><lore>"
+  rod-info-lore-locked: "<gray>Lore: <dark_gray>unlocks at level <white><level>"
+  rod-info-enchants: "<gray>Lure <white><lure></white> <dark_gray>| <gray>Luck of the Sea <white><luck></white> <dark_gray>| <gray>Enchant points <white><used>/<points>"
+  rod-given: "<green>You received a <aqua>Custom Fishing Rod</aqua>."
+  rod-level-up: "<aqua>Fishing Rod Level <white><level></white> <dark_gray>| <aqua><xp> XP"
+  rod-upgraded: "<green>Your custom rod upgraded to <white>level <level></white> <dark_gray>(<old> -> <level>)</dark_gray>."
+  rod-name-set: "<green>Custom rod name set to <white><name></white>."
+  rod-name-reset: "<green>Custom rod name reset."
+  rod-name-invalid: "<red>Rod names may only use letters, numbers, spaces, underscores and dashes (1-24 characters)."
+  rod-name-expensive: "<red>That name is blocked because it could make a fishing rod look like an expensive item."
+  rod-name-locked: "<red>Custom rod names unlock at fishing rod level <white><level></white>."
+  rod-lore-set: "<green>Custom rod lore set to <white><lore></white>."
+  rod-lore-reset: "<green>Custom rod lore reset."
+  rod-lore-invalid: "<red>Rod lore may only use plain letters, numbers and simple punctuation (1-80 characters)."
+  rod-lore-locked: "<red>Custom rod lore unlocks at fishing rod level <white><level></white>."
+  rod-enchant-added: "<green>Added one level of <white><enchant></white>; it is now level <white><level></white>."
+  rod-enchant-invalid: "<red>Choose <white>lure</white> or <white>luck</white>."
+  rod-enchant-locked: "<red>Fishing enchant points unlock at rod level <white><level></white>."
+  rod-rename-prompt: "<yellow>Type the new rod name in chat, or <white>cancel</white> to keep the current name. <gray>Use <white>reset</white> to clear it."
+  rod-rename-cancelled: "<gray>Rod rename cancelled."
+  rod-enchant-no-points: "<red>No enchant points are available yet. Earn more fishing XP; you have <white><points></white> so far."
+  rod-enchant-maxed: "<red><enchant> is already at its maximum level."
+  rod-feature-permission: "<red>You do not have permission to edit the <white><feature></white>."
+  rod-list-header: "<aqua><bold>Custom Rods</bold> <dark_gray>» <gray>level unlocks"
+  rod-list-entry: "<gray>Level <white><level></white> <dark_gray>| <gray><feature>"
+  rod-given-other: "<green>Gave <white><player></white> a custom rod."
+  rod-xp-given: "<green>Gave <white><player></white> <aqua><amount></aqua> fishing XP; now <white><xp></white>."
+  rod-xp-set: "<green>Set <white><player></white>'s fishing XP to <aqua><xp></aqua>."

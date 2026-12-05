@@ -1,0 +1,28 @@
+name: OpenFish
+version: '${project.version}'
+main: dev.openfish.OpenFishPlugin
+api-version: '1.21'
+description: Hypixel-style fishing spots, sized catches, and per-player fishing stats.
+author: OpenFish
+permissions:
+  openfish.admin:
+    description: Manage fishing spots, configuration and autorod.
+    default: op
+  openfish.nofish:
+    description: When granted, blocks the player from fishing and from using OpenFish custom rods.
+    default: false
+  openfish.nofish.bypass:
+    description: Fish and use custom rods even while openfish.nofish is granted; op by default and wildcard permissions grant this.
+    default: op
+  openfish.alerts:
+    description: Receive opt-in AutoFish / Subcheck chat alerts; toggle with /openfish alerts.
+    default: op
+  openfish.rod.name:
+    description: Edit a custom rod name after the configured level.
+    default: true
+  openfish.rod.lore:
+    description: Edit a custom rod lore after the configured level.
+    default: true
+  openfish.rod.enchant:
+    description: Spend custom rod enchant points.
+    default: true
