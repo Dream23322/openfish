@@ -210,9 +210,17 @@ public final class AutorodManager {
     }
 
     public boolean inCombat(UUID playerId) {
+        return inCombat(playerId, System.currentTimeMillis());
+    }
+
+    /**
+     * The same window check at an explicit clock, so a test can look into the
+     * future instead of sleeping through the cooldown.
+     */
+    boolean inCombat(UUID playerId, long now) {
         long last = lastCombatAt.getOrDefault(playerId, 0L);
         long cooldown = plugin.config().combatSeconds() * 1000L;
-        return last > 0 && cooldown > 0 && System.currentTimeMillis() - last < cooldown;
+        return last > 0 && cooldown > 0 && now - last < cooldown;
     }
 
     private void notifyInCombat(Player player) {
