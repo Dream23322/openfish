@@ -67,8 +67,15 @@ public final class OpenFishCommand {
      * synchronously, before the plugin manager syncs commands to clients.
      */
     public void ensureRegistered() {
+        Class<?> paperCommands;
         try {
-            Class<?> paperCommands = Class.forName("io.papermc.paper.command.brigadier.PaperCommands");
+            paperCommands = Class.forName("io.papermc.paper.command.brigadier.PaperCommands");
+        } catch (ClassNotFoundException notPaper) {
+            // Not a Paper server (a test harness, or a fork without the
+            // Brigadier bridge): the lifecycle registration is the only path.
+            return;
+        }
+        try {
             Object instance = paperCommands.getField("INSTANCE").get(null);
             if (!(instance instanceof Commands commands)) {
                 return;
@@ -1266,15 +1273,7 @@ public final class OpenFishCommand {
         if (!requireAdmin(sender)) {
             return 0;
         }
-        plugin.reloadConfig();
-        plugin.getConfig().options().copyDefaults(true);
-        // Persist keys that a newer OpenFish added so the file on disk matches
-        // what the plugin is using after the reload.
-        plugin.saveConfig();
-        // The check intervals are captured when a task is scheduled, so a reload
-        // has to reschedule the background work for the new values to apply.
-        plugin.autorod().startTask();
-        plugin.leaderboards().startTask();
+        plugin.reloadRuntimeConfig();
         plugin.messages().send(sender, "reloaded", Map.of());
         play(sender, UiSound.SUCCESS);
         return Command.SINGLE_SUCCESS;

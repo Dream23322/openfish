@@ -17,6 +17,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
@@ -85,7 +86,11 @@ public final class GuiManager {
      */
     public void closeOpenMenus() {
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (player.getOpenInventory().getTopInventory().getHolder() instanceof GuiHolder) {
+            // A player can be in a transient view with no top inventory (for
+            // example while logging in), and this also runs on disable.
+            InventoryView view = player.getOpenInventory();
+            Inventory top = view == null ? null : view.getTopInventory();
+            if (top != null && top.getHolder() instanceof GuiHolder) {
                 player.closeInventory();
             }
         }

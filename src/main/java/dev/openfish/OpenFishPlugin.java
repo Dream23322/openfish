@@ -6,6 +6,7 @@ import dev.openfish.api.OpenFishApi;
 import dev.openfish.autorod.AutorodListener;
 import dev.openfish.autorod.AutorodManager;
 import dev.openfish.command.OpenFishCommand;
+import dev.openfish.config.ConfigMigrations;
 import dev.openfish.config.Messages;
 import dev.openfish.config.OpenFishConfig;
 import dev.openfish.fishing.FishExpiry;
@@ -24,7 +25,14 @@ import dev.openfish.util.Sounds;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.java.JavaPlugin;
 
-public final class OpenFishPlugin extends JavaPlugin {
+/**
+ * OpenFish entry point.
+ *
+ * <p>Deliberately not final: the regression suite boots this class through
+ * MockBukkit, which needs to subclass a plugin to give it a data folder and a
+ * logger. Nothing else about the plugin depends on being subclassable.</p>
+ */
+public class OpenFishPlugin extends JavaPlugin {
     private OpenFishConfig config;
     private Messages messages;
     private Sounds sounds;
@@ -100,31 +108,30 @@ public final class OpenFishPlugin extends JavaPlugin {
                 + spots.count() + " spot(s), custom rods, and autorod support");
     }
 
-    /**
-     * {@code rods.require-permission} switched the removed
-     * {@code openfish.rod.use} node on and off. Custom rods now follow
-     * {@code openfish.nofish}, so drop the dead key from upgraded configs
-     * instead of leaving a setting that no longer does anything.
-     */
+    /** Rewrites keys that moved between releases; see {@link ConfigMigrations}. */
     private void removeObsoleteSettings() {
-        if (getConfig().contains("rods.require-permission")) {
-            getConfig().set("rods.require-permission", null);
-            getLogger().info("Removed obsolete rods.require-permission; custom rods now follow openfish.nofish.");
+        ConfigMigrations.apply(getConfig()).forEach(getLogger()::info);
+    }
+
+    /**
+     * Re-reads config.yml for {@code /openfish reload}.
+     *
+     * <p>Deliberately does not save: {@code saveConfig()} rewrites the whole
+     * file and drops the admin's comments and ordering. Defaults are added in
+     * memory only, which is enough for the typed config to see a key a newer
+     * OpenFish introduced, and they reach the disk the next time a setting is
+     * actually changed.</p>
+     */
+    public void reloadRuntimeConfig() {
+        reloadConfig();
+        getConfig().options().copyDefaults(true);
+        // Check intervals are captured when a task is scheduled, so the timer
+        // driven work has to be rescheduled for the new values to apply.
+        if (autorod != null) {
+            autorod.startTask();
         }
-        if (getConfig().contains("rods.enchant-levels")) {
-            getConfig().set("rods.enchant-levels", null);
-            getLogger().info("Removed obsolete rods.enchant-levels; enchant points now unlock with rods.enchant-point-every.");
-        }
-        // The old key only counted damage taken and included drowning, cactus
-        // and fall damage. Carry its value over to the new out-of-combat window.
-        if (getConfig().contains("autorod.damage-cooldown-seconds")) {
-            int legacy = getConfig().getInt("autorod.damage-cooldown-seconds", 60);
-            // Always carry the value across. The legacy key is deleted by this
-            // migration, so a config that still has it has never been migrated
-            // and its value is the one the server was really using.
-            getConfig().set("combat.out-of-combat-seconds", legacy);
-            getConfig().set("autorod.damage-cooldown-seconds", null);
-            getLogger().info("Moved autorod.damage-cooldown-seconds to combat.out-of-combat-seconds (" + legacy + "s).");
+        if (leaderboards != null) {
+            leaderboards.startTask();
         }
     }
 
