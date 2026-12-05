@@ -24,7 +24,17 @@ api.refreshCustomRod(player);       // re-render after setFishingXp when auto-up
 api.upgradeRod(player);             // apply a level change on demand
 api.hasRodAccess(player);           // false while openfish.nofish blocks fishing
 api.canUseRod(player, heldItem);    // owner + permission check for a specific item
+
+long coins = api.getCoins(player);  // junk money
+api.addCoins(player, 250);          // grant junk money
+api.spendCoins(player, 100);        // false when the balance is too low
+api.buyRodLevel(player);            // spend coins on one rod level
 ```
+
+`buyRodLevel` grants the level as regular XP, so `OpenFishXpGainEvent` and
+`OpenFishRodUpgradeEvent` still run. Coins are refunded when a listener cancels
+the XP event, and the level price follows `rods.level-cost-base` plus
+`rods.level-cost-per-level` for every level above the first.
 
 `rods.auto-upgrade: true` makes `setFishingXp` refresh or upgrade the held custom rod and fire `OpenFishRodUpgradeEvent` when the level increases. With `rods.auto-upgrade: false`, `setFishingXp` only changes stored XP and leaves the item alone; call `refreshCustomRod` or `upgradeRod` when your plugin wants to apply the change.
 
@@ -75,9 +85,30 @@ A global wildcard grants restrictive nodes too, including `openfish.nofish`, but
 
 ## Autorod integration
 
-The autorod area is selected with `/openfish autorod wand`, saved with `/openfish autorod`, and persisted in `autorod.yml`. When a player enters it without a fishing rod, OpenFish gives the player's current custom rod unless they took damage within `autorod.damage-cooldown-seconds`. Set `autorod.prevent-damage: true` to cancel ordinary damage inside the area.
+The autorod area is selected with `/openfish autorod wand`, saved with `/openfish autorod`, and persisted in `autorod.yml`. When a player enters it without a fishing rod, OpenFish gives the player's current custom rod once they have been out of combat for `combat.out-of-combat-seconds`.
+
+Only real combat restarts that window: damage from mobs, players, projectiles and explosions, and damage the player deals. Environmental damage (drowning, falling, cactus, lava, hunger) is ignored so a fisher in the water is never locked out of their rod. Set `autorod.prevent-damage: true` to cancel ordinary damage inside the area.
 
 Leaving the area removes the player's OpenFish custom rod and OpenFish fish from their inventory. A full inventory never causes OpenFish to drop a rod; the player is notified and the rod can be requested again after space is available.
+
+## Junk, coins and catch history
+
+A catch can roll junk instead of a fish (`fishing.junk-chance`). Junk carries its
+own coin value in its item data and sells itself the moment it leaves a player's
+inventory: the inventory sweep clears it after `fishing.fish-lifetime-seconds`
+and pays for it. Players can also right-click junk to sell it immediately, or use
+the sell button in `/openfish gui`. Coins buy rod levels.
+
+Every catch is also added to a per-player history capped by
+`stats.history-size`, which the GUI shows newest first.
+
+## Leaderboards
+
+`/openfish leaderboard create <best_streak|level|biggest|total>` places a
+floating top-ten board above the block you are looking at. Boards are stored in
+`leaderboards.yml`, refreshed every `leaderboards.refresh-seconds`, and reuse the
+`stats.leaderboard-size` entry count. `/openfish leaderboard list` lists them,
+`remove` deletes the closest one and `clear` removes them all.
 
 ## Catch pickup
 
