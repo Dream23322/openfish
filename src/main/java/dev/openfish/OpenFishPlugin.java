@@ -44,8 +44,12 @@ public final class OpenFishPlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
-        getConfig().options().copyDefaults(true);
+        // Migrate before copyDefaults: copying defaults first makes every new key
+        // "present" with its default value, so a migration that only fills in a
+        // key when it is absent would silently keep the default and drop the
+        // value the server was actually using.
         removeObsoleteSettings();
+        getConfig().options().copyDefaults(true);
         saveConfig();
 
         config = new OpenFishConfig(this);
@@ -115,9 +119,10 @@ public final class OpenFishPlugin extends JavaPlugin {
         // and fall damage. Carry its value over to the new out-of-combat window.
         if (getConfig().contains("autorod.damage-cooldown-seconds")) {
             int legacy = getConfig().getInt("autorod.damage-cooldown-seconds", 60);
-            if (!getConfig().contains("combat.out-of-combat-seconds")) {
-                getConfig().set("combat.out-of-combat-seconds", legacy);
-            }
+            // Always carry the value across. The legacy key is deleted by this
+            // migration, so a config that still has it has never been migrated
+            // and its value is the one the server was really using.
+            getConfig().set("combat.out-of-combat-seconds", legacy);
             getConfig().set("autorod.damage-cooldown-seconds", null);
             getLogger().info("Moved autorod.damage-cooldown-seconds to combat.out-of-combat-seconds (" + legacy + "s).");
         }
