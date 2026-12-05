@@ -1,0 +1,705 @@
+package dev.openfish.gui;
+
+import dev.openfish.OpenFishPlugin;
+import dev.openfish.api.CustomRodView;
+import dev.openfish.config.OpenFishConfig;
+import dev.openfish.spot.Spot;
+import dev.openfish.stats.CatchRecord;
+import dev.openfish.stats.PlayerStats;
+import dev.openfish.stats.StatsManager;
+import dev.openfish.util.Fmt;
+import dev.openfish.util.Text;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+public final class GuiManager {
+    private static final int PAGE_SIZE = 28;
+    private static final int[] CONTENT_SLOTS = {
+            10, 11, 12, 13, 14, 15, 16,
+            19, 20, 21, 22, 23, 24, 25,
+            28, 29, 30, 31, 32, 33, 34,
+            37, 38, 39, 40, 41, 42, 43
+    };
+
+    private final OpenFishPlugin plugin;
+    private final ItemBuilder items;
+    private final NamespacedKey actionKey;
+    private final NamespacedKey argKey;
+
+    public GuiManager(OpenFishPlugin plugin) {
+        this.plugin = plugin;
+        this.actionKey = new NamespacedKey(plugin, "gui-action");
+        this.argKey = new NamespacedKey(plugin, "gui-arg");
+        this.items = new ItemBuilder(actionKey, argKey);
+    }
+
+    public NamespacedKey actionKey() {
+        return actionKey;
+    }
+
+    public NamespacedKey argKey() {
+        return argKey;
+    }
+
+    private Inventory base(GuiHolder holder, int size, String title) {
+        Inventory inventory = Bukkit.createInventory(holder, size, Text.parse(title));
+        holder.setInventory(inventory);
+        ItemStack black = items.filler(Material.BLACK_STAINED_GLASS_PANE);
+        ItemStack gray = items.filler(Material.GRAY_STAINED_GLASS_PANE);
+        for (int index = 0; index < size; index++) {
+            inventory.setItem(index, gray);
+        }
+        for (int index = 0; index < 9; index++) {
+            inventory.setItem(index, black);
+            inventory.setItem(size - 9 + index, black);
+        }
+        for (int index = 0; index < size; index += 9) {
+            inventory.setItem(index, black);
+            inventory.setItem(index + 8, black);
+        }
+        return inventory;
+    }
+
+    private void titleAndClose(Inventory inventory, int size) {
+        int slot = size == 54 ? 49 : 26;
+        inventory.setItem(slot, items.build(Material.BARRIER, "<red><bold>Close</bold></red>",
+                List.of("<gray>Close this menu."), "close", null, false));
+    }
+
+    /**
+     * Closes every menu whose holder belongs to this plugin instance. Open
+     * inventories keep their holder through the view, so a plugin reload must
+     * not leave them pointing at a discarded classloader.
+     */
+    public void closeOpenMenus() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (player.getOpenInventory().getTopInventory().getHolder() instanceof GuiHolder) {
+                player.closeInventory();
+            }
+        }
+    }
+
+    public void openMain(Player player) {
+        GuiHolder holder = new GuiHolder(GuiType.MAIN, "");
+        Inventory inventory = base(holder, 54,
+                "<gradient:#38bdf8:#0ea5e9><bold>OpenFish</bold></gradient> <dark_gray>» <gray>Menu");
+
+        int spots = plugin.spots().count();
+        int volume = plugin.spots().all().stream().mapToInt(Spot::volume).sum();
+        PlayerStats stats = plugin.stats().get(player.getUniqueId());
+        int total = stats == null ? 0 : stats.totalFish();
+        String best = stats == null || stats.biggest() == null
+                ? "<dark_gray>—" : "<white>" + Fmt.kg(stats.biggest().weightKg());
+
+        inventory.setItem(4, items.build(Material.FISHING_ROD,
+                "<gradient:#7dd3fc:#38bdf8><bold>OpenFish</bold></gradient>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Fishing spots: <white>" + spots,
+                        "<gray>Registered water: <white>" + Fmt.number(volume) + " <gray>blocks",
+                        "<gray>Your fish: <white>" + Fmt.number(total),
+                        "<gray>Your best: " + best,
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<dark_gray>Paper 1.21.11"
+                ), null, null, false));
+
+        if (player.hasPermission("openfish.admin")) {
+            inventory.setItem(19, items.build(Material.WATER_BUCKET,
+                    "<aqua><bold>Fishing Spots</bold></aqua>",
+                    List.of(
+                            "<dark_gray><strikethrough>                          </strikethrough>",
+                            "<gray>Manage the <white>" + spots + "</white> registered spots.",
+                            "<gray>Teleport, inspect and remove them.",
+                            "<dark_gray><strikethrough>                          </strikethrough>",
+                            "<yellow>Click to open!"
+                    ), "main-spots", null, false));
+        }
+
+        CustomRodView rod = plugin.rods().getCustomRod(player);
+        inventory.setItem(21, items.build(Material.FISHING_ROD,
+                "<aqua><bold>Your Rod</bold></aqua>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Level: <white>" + rod.level() + "</white>/<white>" + rod.maxLevel(),
+                        "<gray>XP: <aqua>" + Long.toString(rod.xp()),
+                        "<gray>Enchant points: <white>" + rod.enchantPointsUsed()
+                                + "</white>/<white>" + rod.enchantPoints(),
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<yellow>Click to upgrade!"
+                ), "main-rod", null, false));
+
+        inventory.setItem(23, items.build(Material.COD,
+                "<aqua><bold>Your Stats</bold></aqua>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Total fish: <white>" + Fmt.number(total),
+                        "<gray>Biggest: " + best,
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<yellow>Click to view!"
+                ), "main-stats", null, false));
+
+        inventory.setItem(25, items.build(Material.GOLDEN_HELMET,
+                "<gold><bold>Top Fishers</bold></gold>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>See the biggest catches",
+                        "<gray>and the busiest fishers.",
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<yellow>Click to view!"
+                ), "main-top", null, false));
+
+        if (player.hasPermission("openfish.admin")) {
+            inventory.setItem(40, items.build(Material.COMPARATOR,
+                    "<yellow><bold>Configuration</bold></yellow>",
+                    List.of(
+                            "<dark_gray><strikethrough>                          </strikethrough>",
+                            "<gray>Browse every OpenFish setting.",
+                            "<gray>Click an entry to copy its command.",
+                            "<dark_gray><strikethrough>                          </strikethrough>",
+                            "<yellow>Click to open!"
+                    ), "main-config", null, false));
+        }
+
+        Inventory finalInventory = inventory;
+        finalInventory.setItem(45, items.build(Material.BOOK,
+                "<white><bold>Command Help</bold></white>",
+                List.of("<gray>Show the OpenFish command list.", "<yellow>Click to view!"),
+                "main-help", null, false));
+        titleAndClose(finalInventory, 54);
+        player.openInventory(finalInventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.CLICK);
+    }
+
+    /**
+     * Rod progression menu shared by every player. Enchant points are spent
+     * here instead of through a command, and the rename button starts the
+     * chat prompt handled by {@link GuiListener}.
+     */
+    public void openRod(Player player) {
+        if (!plugin.rods().hasRodAccess(player)) {
+            plugin.messages().send(player, "rod-nofish-denied", Map.of());
+            plugin.sounds().play(player, dev.openfish.util.UiSound.ERROR);
+            return;
+        }
+        CustomRodView rod = plugin.rods().getCustomRod(player);
+        boolean owned = plugin.rods().hasCustomRod(player);
+        GuiHolder holder = new GuiHolder(GuiType.ROD, "");
+        Inventory inventory = base(holder, 54,
+                "<gradient:#38bdf8:#0ea5e9><bold>Custom Rod</bold></gradient> <dark_gray>» <gray>Level "
+                        + rod.level());
+
+        List<String> info = new ArrayList<>();
+        info.add("<dark_gray><strikethrough>                          </strikethrough>");
+        if (rod.level() >= rod.maxLevel()) {
+            info.add("<gray>Level: <white>" + rod.level() + "</white>/<white>" + rod.maxLevel()
+                    + " <dark_gray>(max)");
+        } else {
+            info.add("<gray>Level: <white>" + rod.level() + "</white>/<white>" + rod.maxLevel());
+            info.add("<gray>XP: <aqua>" + Long.toString(rod.xp()) + "</aqua><dark_gray>/</dark_gray><white>"
+                    + rod.xpForNextLevel());
+        }
+        info.add("<gray>Enchant points: <white>" + rod.enchantPointsUsed()
+                + "</white>/<white>" + rod.enchantPoints());
+        info.add("<gray>Name: " + (rod.customName().isBlank()
+                ? "<dark_gray>—" : "<white>" + rod.customName()));
+        info.add("<gray>Lure <white>" + rod.lureLevel() + "</white> <dark_gray>| <gray>Luck of the Sea <white>"
+                + rod.luckLevel());
+        info.add("<dark_gray><strikethrough>                          </strikethrough>");
+        if (!owned) {
+            info.add("<yellow>You do not have a rod yet. Run <white>/openfish rod</white>.");
+        } else {
+            info.add("<yellow>Earn XP by catching fish inside spots.");
+        }
+        inventory.setItem(4, items.build(Material.FISHING_ROD,
+                "<aqua><bold>Custom Fishing Rod</bold></aqua>", info, null, null, false));
+
+        inventory.setItem(20, enchantButton("Lure", "Makes fish bite faster.",
+                rod.lureLevel(), rod, "rod-enchant", "lure"));
+        inventory.setItem(22, enchantButton("Luck of the Sea", "Improves treasure and catch quality.",
+                rod.luckLevel(), rod, "rod-enchant", "luck"));
+
+        int level = plugin.rods().getRodLevel(player);
+        boolean canRename = level >= plugin.config().rodNameLevel()
+                && plugin.rods().hasFeature(player, "name");
+        List<String> rename = new ArrayList<>();
+        rename.add("<dark_gray><strikethrough>                          </strikethrough>");
+        rename.add("<gray>Current: " + (rod.customName().isBlank()
+                ? "<dark_gray>—" : "<white>" + rod.customName()));
+        if (canRename) {
+            rename.add("<gray>Names may use letters, numbers,");
+            rename.add("<gray>spaces, underscores and dashes.");
+            rename.add("<dark_gray><strikethrough>                          </strikethrough>");
+            rename.add("<yellow>Click to type a new name!");
+        } else if (level < plugin.config().rodNameLevel()) {
+            rename.add("<gray>Unlocks at level <white>" + plugin.config().rodNameLevel() + "</white>.");
+        } else {
+            rename.add("<red>You do not have permission to rename.");
+        }
+        inventory.setItem(24, items.build(Material.NAME_TAG,
+                "<yellow><bold>Rename Rod</bold></yellow>", rename, "rod-rename", null, canRename));
+
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the OpenFish menu."),
+                "back", "main", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.CLICK);
+    }
+
+    private ItemStack enchantButton(String name, String description, int currentLevel,
+                                    CustomRodView rod, String action, String arg) {
+        int available = rod.enchantPointsAvailable();
+        boolean maxed = currentLevel >= 3;
+        boolean canSpend = !maxed && available > 0;
+        List<String> lore = new ArrayList<>();
+        lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+        lore.add("<gray>" + description);
+        lore.add("<gray>Current: " + name + " <white>" + currentLevel + "</white>/<white>3");
+        lore.add("<gray>Cost: <white>1</white> enchant point");
+        lore.add("<gray>Available: <white>" + available);
+        lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+        if (maxed) {
+            lore.add("<red>Already at maximum level.");
+        } else if (available <= 0) {
+            lore.add("<red>No enchant points available.");
+            lore.add("<gray>One point every <white>" + plugin.config().rodEnchantPointEvery()
+                    + "</white> rod levels.");
+        } else {
+            lore.add("<yellow>Click to upgrade!");
+        }
+        return items.build(Material.ENCHANTED_BOOK,
+                "<aqua><bold>" + name + "</bold></aqua> <gray>» <white>" + currentLevel + "/3",
+                lore, action, arg, canSpend);
+    }
+
+    public void openSpots(Player player, int page) {
+        List<Spot> spots = new ArrayList<>(plugin.spots().all());
+        int pages = Math.max(1, (spots.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int safePage = Math.max(1, Math.min(pages, page));
+        GuiHolder holder = new GuiHolder(GuiType.SPOTS, Integer.toString(safePage));
+        Inventory inventory = base(holder, 54,
+                "<gradient:#38bdf8:#0ea5e9><bold>Fishing Spots</bold></gradient> <dark_gray>» <gray>" + safePage + "/" + pages);
+
+        inventory.setItem(4, items.build(Material.WATER_BUCKET,
+                "<aqua><bold>Fishing Spots</bold></aqua>",
+                List.of(
+                        "<gray>Registered spots: <white>" + spots.size(),
+                        "<gray>Left-click: <white>teleport",
+                        "<gray>Right-click: <white>manage",
+                        "<gray>Shift-right-click: <red>delete",
+                        "<dark_gray>Page " + safePage + "/" + pages
+                ), null, null, false));
+
+        int start = (safePage - 1) * PAGE_SIZE;
+        for (int index = 0; index < PAGE_SIZE; index++) {
+            int spotIndex = start + index;
+            if (spotIndex >= spots.size()) {
+                break;
+            }
+            Spot spot = spots.get(spotIndex);
+            String status = spot.enabled() ? "<green>Enabled" : "<red>Disabled";
+            inventory.setItem(CONTENT_SLOTS[index], items.build(
+                    spot.enabled() ? Material.WATER_BUCKET : Material.BUCKET,
+                    "<aqua><bold>" + spot.name() + "</bold></aqua> <dark_gray>#" + spot.id(),
+                    List.of(
+                            "<dark_gray><strikethrough>                          </strikethrough>",
+                            "<gray>World: <white>" + spot.worldName(),
+                            "<gray>Volume: <white>" + Fmt.number(spot.volume()) + " <gray>blocks",
+                            "<gray>Size: <white>" + spot.dimensions(),
+                            "<gray>Quality: <color:" + Spot.qualityColor(spot.quality()) + "><bold>"
+                                    + Spot.qualityLabel(spot.quality()) + "</bold></color> <dark_gray>("
+                                    + spot.quality() + "/100)",
+                            "<gray>Status: " + status,
+                            "<gray>Created by: <white>" + spot.createdByName(),
+                            "<dark_gray><strikethrough>                          </strikethrough>",
+                            "<yellow>Left-click <gray>to teleport",
+                            "<yellow>Right-click <gray>to manage",
+                            "<red>Shift-right-click <gray>to delete"
+                    ), "spot", spot.id(), false));
+        }
+
+        if (spots.isEmpty()) {
+            inventory.setItem(22, items.build(Material.BARRIER,
+                    "<red><bold>No Spots Yet</bold></red>",
+                    List.of("<gray>Use <white>/openfish create</white>", "<gray>while standing in water."),
+                    null, null, false));
+        }
+
+        if (safePage > 1) {
+            inventory.setItem(48, items.build(Material.ARROW,
+                    "<green><bold>Previous Page</bold></green>",
+                    List.of("<gray>Go to page <white>" + (safePage - 1) + "</white>."),
+                    "page-spots", Integer.toString(safePage - 1), false));
+        }
+        if (safePage < pages) {
+            inventory.setItem(50, items.build(Material.ARROW,
+                    "<green><bold>Next Page</bold></green>",
+                    List.of("<gray>Go to page <white>" + (safePage + 1) + "</white>."),
+                    "page-spots", Integer.toString(safePage + 1), false));
+        }
+
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the OpenFish menu."),
+                "back", "main", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
+    }
+
+    public void openSpot(Player player, String spotId) {
+        Spot spot = plugin.spots().find(spotId);
+        if (spot == null) {
+            openSpots(player, 1);
+            return;
+        }
+        GuiHolder holder = new GuiHolder(GuiType.SPOT, spot.id());
+        Inventory inventory = base(holder, 54,
+                "<gradient:#38bdf8:#0ea5e9><bold>" + spot.name() + "</bold></gradient>");
+
+        inventory.setItem(4, items.build(Material.WATER_BUCKET,
+                "<aqua><bold>" + spot.name() + "</bold></aqua>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>ID: <white>" + spot.id(),
+                        "<gray>World: <white>" + spot.worldName(),
+                        "<gray>Volume: <white>" + Fmt.number(spot.volume()) + " <gray>blocks",
+                        "<gray>Size: <white>" + spot.dimensions(),
+                        "<gray>Quality: <color:" + Spot.qualityColor(spot.quality()) + "><bold>"
+                                + Spot.qualityLabel(spot.quality()) + "</bold></color>",
+                        "<gray>Status: " + (spot.enabled() ? "<green>Enabled" : "<red>Disabled"),
+                        "<gray>Created by: <white>" + spot.createdByName(),
+                        "<dark_gray><strikethrough>                          </strikethrough>"
+                ), null, null, true));
+
+        inventory.setItem(20, items.build(Material.ENDER_PEARL,
+                "<aqua><bold>Teleport</bold></aqua>",
+                List.of("<gray>Travel to this fishing spot.", "<yellow>Click to teleport!"),
+                "spot-tp", spot.id(), false));
+
+        Material toggleMaterial = spot.enabled() ? Material.LIME_DYE : Material.GRAY_DYE;
+        inventory.setItem(22, items.build(toggleMaterial,
+                "<yellow><bold>" + (spot.enabled() ? "Disable Spot" : "Enable Spot") + "</bold></yellow>",
+                List.of("<gray>Disabled spots do not count", "<gray>for fishing catches.",
+                        "<yellow>Click to toggle!"),
+                "spot-toggle", spot.id(), false));
+
+        inventory.setItem(24, items.build(Material.BARRIER,
+                "<red><bold>Delete Spot</bold></red>",
+                List.of("<gray>Permanently remove this spot.", "<red>This cannot be undone!"),
+                "spot-delete", spot.id(), false));
+
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the spot list."),
+                "back", "spots", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.CLICK);
+    }
+
+    public void openConfirmDelete(Player player, String spotId) {
+        Spot spot = plugin.spots().find(spotId);
+        if (spot == null) {
+            openSpots(player, 1);
+            return;
+        }
+        GuiHolder holder = new GuiHolder(GuiType.CONFIRM_DELETE, spot.id());
+        Inventory inventory = base(holder, 54,
+                "<red><bold>Delete " + spot.name() + "?</bold></red>");
+
+        inventory.setItem(4, items.build(Material.BARRIER,
+                "<red><bold>Delete " + spot.name() + "?</bold></red>",
+                List.of("<gray>This removes the spot and its", "<gray>registered water permanently.",
+                        "<red>This cannot be undone!"),
+                null, null, false));
+
+        inventory.setItem(20, items.build(Material.LIME_CONCRETE,
+                "<green><bold>Keep Spot</bold></green>",
+                List.of("<gray>Cancel and return to the spot."),
+                "cancel-delete", spot.id(), false));
+
+        inventory.setItem(24, items.build(Material.RED_CONCRETE,
+                "<red><bold>Delete Forever</bold></red>",
+                List.of("<red>This cannot be undone!", "<yellow>Click to confirm."),
+                "confirm-delete", spot.id(), false));
+
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the spot."),
+                "back", "spot:" + spot.id(), false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.CLICK);
+    }
+
+    public void openStats(Player player, PlayerStats stats) {
+        GuiHolder holder = new GuiHolder(GuiType.STATS, stats.uuid().toString());
+        Inventory inventory = base(holder, 54,
+                "<gradient:#38bdf8:#0ea5e9><bold>Fishing Stats</bold></gradient> <dark_gray>» <white>" + stats.name());
+
+        inventory.setItem(4, items.build(Material.COD,
+                "<aqua><bold>" + stats.name() + "</bold></aqua>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Total Fish: <white>" + Fmt.number(stats.totalFish()),
+                        "<gray>Custom Rod: <white>Level " + plugin.rods().getRodLevel(stats.uuid())
+                                + "</white> <dark_gray>| <aqua>" + stats.xp() + " XP",
+                        "<gray>Biggest Fish: " + (stats.biggest() == null ? "<dark_gray>—"
+                                : "<white>" + Fmt.kg(stats.biggest().weightKg())),
+                        "<gray>Smallest Fish: " + (stats.smallest() == null ? "<dark_gray>—"
+                                : "<white>" + Fmt.kg(stats.smallest().weightKg())),
+                        "<gray>Average Fish: " + (stats.totalFish() == 0 ? "<dark_gray>—"
+                                : "<aqua>" + Fmt.average(stats.averageWeight())),
+                        "<dark_gray><strikethrough>                          </strikethrough>"
+                ), null, null, false));
+
+        inventory.setItem(20, items.build(Material.TROPICAL_FISH,
+                "<aqua><bold>Total Fish</bold></aqua>",
+                List.of("<dark_gray>All fish counted by OpenFish.",
+                        "<white>" + Fmt.number(stats.totalFish())),
+                null, null, false));
+
+        inventory.setItem(22, items.build(Material.COD,
+                "<gold><bold>Biggest Fish</bold></gold>",
+                recordLore(stats.biggest()),
+                null, null, stats.biggest() != null));
+
+        inventory.setItem(24, items.build(Material.PUFFERFISH,
+                "<aqua><bold>Smallest Fish</bold></aqua>",
+                recordLore(stats.smallest()),
+                null, null, false));
+
+        inventory.setItem(26, items.build(Material.SALMON,
+                "<green><bold>Average Fish</bold></green>",
+                List.of("<gray>Average weight per fish:",
+                        stats.totalFish() == 0 ? "<dark_gray>—" : "<aqua>" + Fmt.average(stats.averageWeight())),
+                null, null, false));
+
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the OpenFish menu."),
+                "back", "main", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.CLICK);
+    }
+
+    private List<String> recordLore(CatchRecord record) {
+        if (record == null) {
+            return List.of("<gray>No fish recorded yet.");
+        }
+        return List.of(
+                "<dark_gray><strikethrough>                          </strikethrough>",
+                "<gray>Species: <white>" + record.speciesName(),
+                "<gray>Weight: <aqua>" + Fmt.kg(record.weightKg()),
+                "<gray>Length: <aqua>" + Fmt.cm(record.lengthCm()),
+                "<gray>Spot: <white>" + record.spotName(),
+                "<gray>Caught: <white>" + Fmt.date(record.caughtAt()),
+                "<dark_gray><strikethrough>                          </strikethrough>"
+        );
+    }
+
+    public void openTop(Player player, TopMode mode, int page) {
+        List<StatsManager.LeaderboardEntry> entries = mode == TopMode.BIGGEST
+                ? plugin.stats().topByBiggest(plugin.config().leaderboardSize())
+                : plugin.stats().topByTotal(plugin.config().leaderboardSize());
+        int pageSize = PAGE_SIZE;
+        int pages = Math.max(1, (entries.size() + pageSize - 1) / pageSize);
+        int safePage = Math.max(1, Math.min(pages, page));
+
+        GuiHolder holder = new GuiHolder(GuiType.TOP, mode.name() + ":" + safePage);
+        Inventory inventory = base(holder, 54,
+                "<gradient:#38bdf8:#0ea5e9><bold>Top Fishers</bold></gradient> <dark_gray>» <gray>"
+                        + (mode == TopMode.BIGGEST ? "Biggest" : "Total"));
+
+        TopMode other = mode == TopMode.BIGGEST ? TopMode.TOTAL : TopMode.BIGGEST;
+        inventory.setItem(4, items.build(mode == TopMode.BIGGEST ? Material.COD : Material.TROPICAL_FISH,
+                "<gold><bold>" + (mode == TopMode.BIGGEST ? "Biggest Fish" : "Total Fish") + "</bold></gold>",
+                List.of("<gray>Showing: <white>" + (mode == TopMode.BIGGEST ? "biggest fish" : "total fish"),
+                        "<gray>Click to switch to <white>" + (other == TopMode.BIGGEST ? "biggest fish" : "total fish") + "</white>.",
+                        "<yellow>Click to switch!"),
+                "top-mode", other.name(), false));
+
+        if (entries.isEmpty()) {
+            inventory.setItem(22, items.build(Material.BARRIER,
+                    "<red><bold>No Catches Yet</bold></red>",
+                    List.of("<gray>Fish inside a spot to appear here."),
+                    null, null, false));
+        } else {
+            int start = (safePage - 1) * pageSize;
+            for (int index = 0; index < pageSize; index++) {
+                int entryIndex = start + index;
+                if (entryIndex >= entries.size()) {
+                    break;
+                }
+                StatsManager.LeaderboardEntry entry = entries.get(entryIndex);
+                inventory.setItem(CONTENT_SLOTS[index], items.build(Material.NAME_TAG,
+                        "<aqua><bold>#" + (entryIndex + 1) + "</bold></aqua> <white>" + entry.name(),
+                        List.of("<gray>Value: " + entry.value(), "<gray>" + entry.detail()),
+                        null, null, entryIndex == 0));
+            }
+        }
+
+        if (safePage > 1) {
+            inventory.setItem(48, items.build(Material.ARROW,
+                    "<green><bold>Previous Page</bold></green>",
+                    List.of("<gray>Go to page <white>" + (safePage - 1) + "</white>."),
+                    "page-top", mode.name() + "|" + (safePage - 1), false));
+        }
+        if (safePage < pages) {
+            inventory.setItem(50, items.build(Material.ARROW,
+                    "<green><bold>Next Page</bold></green>",
+                    List.of("<gray>Go to page <white>" + (safePage + 1) + "</white>."),
+                    "page-top", mode.name() + "|" + (safePage + 1), false));
+        }
+
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the OpenFish menu."),
+                "back", "main", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
+    }
+
+    public void openConfig(Player player, int page) {
+        List<OpenFishConfig.Setting> settings = new ArrayList<>(plugin.config().settings());
+        for (String key : plugin.config().messageKeys()) {
+            OpenFishConfig.Setting setting = plugin.config().setting(key);
+            if (setting != null) {
+                settings.add(setting);
+            }
+        }
+        int pages = Math.max(1, (settings.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int safePage = Math.max(1, Math.min(pages, page));
+
+        GuiHolder holder = new GuiHolder(GuiType.CONFIG, Integer.toString(safePage));
+        Inventory inventory = base(holder, 54,
+                "<gradient:#38bdf8:#0ea5e9><bold>Configuration</bold></gradient> <dark_gray>» <gray>"
+                        + safePage + "/" + pages);
+
+        inventory.setItem(4, items.build(Material.COMPARATOR,
+                "<yellow><bold>Configuration</bold></yellow>",
+                List.of("<gray>Settings: <white>" + settings.size(),
+                        "<gray>Click a key for a copy prompt.",
+                        "<gray>Edit with <white>/openfish config <key> <value>"),
+                null, null, false));
+
+        int start = (safePage - 1) * PAGE_SIZE;
+        for (int index = 0; index < PAGE_SIZE; index++) {
+            int settingIndex = start + index;
+            if (settingIndex >= settings.size()) {
+                break;
+            }
+            OpenFishConfig.Setting setting = settings.get(settingIndex);
+            String current = setting.current(plugin.config().raw());
+            if (current == null) {
+                current = "";
+            }
+            if (current.length() > 38) {
+                current = current.substring(0, 35) + "...";
+            }
+            inventory.setItem(CONTENT_SLOTS[index], items.build(Material.PAPER,
+                    "<aqua><bold>" + setting.path() + "</bold></aqua>",
+                    List.of(
+                            "<gray>Current: <white>" + current,
+                            "<gray>Type: <white>" + setting.type(),
+                            "<gray>Default: <white>" + setting.defaultValue(),
+                            "<gray>" + setting.description(),
+                            "<dark_gray>Click to get a copy prompt."
+                    ), "config-copy", setting.path(), false));
+        }
+
+        if (safePage > 1) {
+            inventory.setItem(48, items.build(Material.ARROW,
+                    "<green><bold>Previous Page</bold></green>",
+                    List.of("<gray>Go to page <white>" + (safePage - 1) + "</white>."),
+                    "config-page", Integer.toString(safePage - 1), false));
+        }
+        if (safePage < pages) {
+            inventory.setItem(50, items.build(Material.ARROW,
+                    "<green><bold>Next Page</bold></green>",
+                    List.of("<gray>Go to page <white>" + (safePage + 1) + "</white>."),
+                    "config-page", Integer.toString(safePage + 1), false));
+        }
+
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the OpenFish menu."),
+                "back", "main", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
+    }
+
+    public void sendHelp(CommandSender sender) {
+        boolean admin = sender.hasPermission("openfish.admin");
+        plugin.messages().sendRaw(sender, "<dark_gray><strikethrough>                                        </strikethrough>");
+        plugin.messages().sendRaw(sender, "<gradient:#7dd3fc:#38bdf8><bold>OpenFish</bold></gradient> <dark_gray>v" + plugin.getDescription().getVersion());
+        if (admin) {
+            plugin.messages().sendRaw(sender, "<yellow>/openfish create <gray>[radius=5] [shape=circle|sphere|square|cube] [name=slug]");
+            plugin.messages().sendRaw(sender, "<yellow>/openfish list <gray>[page] <dark_gray>| <yellow>/openfish tp <gray><spot>");
+            plugin.messages().sendRaw(sender, "<yellow>/openfish delete <gray><spot> confirm <dark_gray>| <yellow>/openfish rename <gray><spot> <name>");
+            plugin.messages().sendRaw(sender, "<yellow>/openfish toggle <gray><spot>");
+        }
+        plugin.messages().sendRaw(sender, admin
+                ? "<yellow>/openfish stats <gray>[player]"
+                : "<yellow>/openfish stats");
+        if (sender.hasPermission("openfish.alerts")) {
+            plugin.messages().sendRaw(sender, "<yellow>/openfish alerts <gray>Toggle AutoFish / Subcheck alerts.");
+        }
+        if (admin) {
+            plugin.messages().sendRaw(sender, "<yellow>/openfish config <gray>[key] [value]");
+            plugin.messages().sendRaw(sender, "<yellow>/openfish debug <gray>[player] <dark_gray>| <gray>AutoFish timings and AFK state");
+            plugin.messages().sendRaw(sender, "<yellow>/openfish gui <gray>| <yellow>/openfish reload");
+        }
+        List<String> rodOptions = new ArrayList<>();
+        rodOptions.add("info");
+        if (sender.hasPermission("openfish.rod.name")) {
+            rodOptions.add("name");
+        }
+        if (sender.hasPermission("openfish.rod.lore")) {
+            rodOptions.add("lore");
+        }
+        if (sender.hasPermission("openfish.rod.enchant")) {
+            rodOptions.add("enchant");
+        }
+        plugin.messages().sendRaw(sender, "<yellow>/openfish rod <gray>[claim|" + String.join("|", rodOptions) + "]");
+        if (admin) {
+            plugin.messages().sendRaw(sender, "<yellow>/openfish rod give <gray><player> <dark_gray>| <yellow>/openfish rod xp <player> <amount>");
+            plugin.messages().sendRaw(sender, "<yellow>/openfish rod list <gray>| <yellow>/openfish rod setxp <player> <xp>");
+        }
+        plugin.messages().sendRaw(sender, "<yellow>/openfish gui <gray>Upgrade, enchant and rename your rod.");
+        plugin.messages().sendRaw(sender, "<dark_gray>Custom rods cannot be enchanted in an anvil or enchanting table.");
+        if (admin) {
+            plugin.messages().sendRaw(sender, "<yellow>/openfish autorod <gray>[wand|info|clear]");
+        }
+        plugin.messages().sendRaw(sender, "<dark_gray><strikethrough>                                        </strikethrough>");
+    }
+
+    public static TopMode parseTopMode(String value) {
+        try {
+            return TopMode.valueOf(value.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException | NullPointerException exception) {
+            return TopMode.BIGGEST;
+        }
+    }
+
+    public enum TopMode {
+        BIGGEST,
+        TOTAL
+    }
+}
