@@ -1,0 +1,1227 @@
+package dev.openfish.command;
+
+import com.mojang.brigadier.Command;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
+import dev.openfish.OpenFishPlugin;
+import dev.openfish.anticheat.AfkDetector;
+import dev.openfish.anticheat.AutoFishDetector;
+import dev.openfish.api.CustomRodView;
+import dev.openfish.config.OpenFishConfig;
+import dev.openfish.spot.CreateRequest;
+import dev.openfish.spot.Spot;
+import dev.openfish.spot.SpotException;
+import dev.openfish.spot.SpotManager;
+import dev.openfish.stats.PlayerStats;
+import dev.openfish.util.Fmt;
+import dev.openfish.util.UiSound;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import org.bukkit.Bukkit;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.logging.Level;
+import java.util.stream.Collectors;
+
+public final class OpenFishCommand {
+    private static final String ROOT = "openfish";
+    private static final String DESCRIPTION = "OpenFish fishing spots, stats and configuration";
+    private static final List<String> ALIASES = List.of("of");
+
+    private final OpenFishPlugin plugin;
+
+    public OpenFishCommand(OpenFishPlugin plugin) {
+        this.plugin = plugin;
+    }
+
+    public void register() {
+        plugin.getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
+            // Paper can replay COMMANDS after a resource reload. Never publish
+            // a tree for an instance that is no longer enabled.
+            if (!plugin.isEnabled()) {
+                return;
+            }
+            event.registrar().register(build().build(), DESCRIPTION, ALIASES);
+        });
+    }
+
+    /**
+     * Plugin managers such as PlugManX can enable a Bukkit plugin after the
+     * server has started without replaying Paper's COMMANDS lifecycle event.
+     * During normal startup Paper's registrar is still open, so the lifecycle
+     * registration above publishes the tree. Once startup is complete Paper
+     * invalidates that registrar; this method then publishes the tree
+     * synchronously, before the plugin manager syncs commands to clients.
+     */
+    public void ensureRegistered() {
+        try {
+            Class<?> paperCommands = Class.forName("io.papermc.paper.command.brigadier.PaperCommands");
+            Object instance = paperCommands.getField("INSTANCE").get(null);
+            if (!(instance instanceof Commands commands)) {
+                return;
+            }
+            try {
+                // During normal startup the dispatcher is still open and the
+                // COMMANDS lifecycle event publishes this tree. After startup
+                // Paper invalidates the registrar, which only happens when a
+                // plugin manager enables us at runtime.
+                commands.getDispatcher();
+                return;
+            } catch (IllegalStateException runtimeEnable) {
+                // Fall through and publish the tree now, synchronously, before
+                // the plugin manager syncs commands to clients.
+            }
+            paperCommands.getMethod("setValid").invoke(instance);
+            try {
+                commands.register(plugin.getPluginMeta(), build().build(), DESCRIPTION, ALIASES);
+                for (Player player : Bukkit.getOnlinePlayers()) {
+                    player.updateCommands();
+                }
+            } finally {
+                paperCommands.getMethod("invalidate").invoke(instance);
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
+            plugin.getLogger().log(Level.WARNING,
+                    "Could not publish the OpenFish command after a runtime enable", exception);
+        }
+    }
+
+    private LiteralArgumentBuilder<CommandSourceStack> build() {
+        return build(ROOT);
+    }
+
+    private LiteralArgumentBuilder<CommandSourceStack> build(String root) {
+        return Commands.literal(root)
+                .requires(source -> plugin.isEnabled())
+                .executes(context -> {
+                    help(context.getSource().getSender());
+                    return Command.SINGLE_SUCCESS;
+                })
+                .then(Commands.literal("create").requires(this::isAdmin)
+                        .executes(context -> create(context, ""))
+                        .then(Commands.argument("args", StringArgumentType.greedyString())
+                                .suggests(createSuggestions())
+                                .executes(context -> create(context, StringArgumentType.getString(context, "args")))))
+                .then(Commands.literal("config").requires(this::isAdmin)
+                        .executes(this::configList)
+                        .then(Commands.argument("key", StringArgumentType.word())
+                                .suggests(configSuggestions())
+                                .executes(this::configShow)
+                                .then(Commands.argument("value", StringArgumentType.greedyString())
+                                        .suggests(valueSuggestions())
+                                        .executes(this::configSet))))
+                .then(Commands.literal("gui").executes(this::gui))
+                .then(Commands.literal("list").requires(this::isAdmin)
+                        .executes(context -> list(context, 1))
+                        .then(Commands.argument("page", IntegerArgumentType.integer(1))
+                                .executes(context -> list(context, IntegerArgumentType.getInteger(context, "page")))))
+                .then(Commands.literal("tp").requires(this::isAdmin)
+                        .then(Commands.argument("spot", StringArgumentType.word())
+                                .suggests(spotSuggestions())
+                                .executes(this::teleport)))
+                .then(Commands.literal("delete").requires(this::isAdmin)
+                        .then(Commands.argument("spot", StringArgumentType.word())
+                                .suggests(spotSuggestions())
+                                .executes(this::deleteAsk)
+                                .then(Commands.literal("confirm").executes(this::deleteConfirm))))
+                .then(Commands.literal("rename").requires(this::isAdmin)
+                        .then(Commands.argument("spot", StringArgumentType.word())
+                                .suggests(spotSuggestions())
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .executes(this::rename))))
+                .then(Commands.literal("toggle").requires(this::isAdmin)
+                        .then(Commands.argument("spot", StringArgumentType.word())
+                                .suggests(spotSuggestions())
+                                .executes(this::toggle)))
+                .then(Commands.literal("stats")
+                        .executes(this::statsSelf)
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .requires(this::isAdmin)
+                                .suggests(playerSuggestions())
+                                .executes(this::statsOther)))
+                .then(Commands.literal("alerts")
+                        .requires(this::hasAlertsPermission)
+                        .executes(this::toggleAlerts))
+                .then(Commands.literal("debug").requires(this::isAdmin)
+                        .executes(this::debugOverview)
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests(playerSuggestions())
+                                .executes(this::debugPlayer)))
+                .then(Commands.literal("autorod").requires(this::isAdmin)
+                        .executes(this::autorodSave)
+                        .then(Commands.literal("wand").executes(this::autorodWand))
+                        .then(Commands.literal("info").executes(this::autorodInfo))
+                        .then(Commands.literal("clear").executes(this::autorodClear)))
+                .then(Commands.literal("rod")
+                        .executes(this::rodClaim)
+                        .then(Commands.literal("claim")
+                                .executes(this::rodClaim))
+                        .then(Commands.literal("info")
+                                .executes(this::rodInfo))
+                        .then(Commands.literal("name")
+                                .requires(source -> source.getSender().hasPermission("openfish.rod.name"))
+                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                        .executes(this::rodName)))
+                        .then(Commands.literal("lore")
+                                .requires(source -> source.getSender().hasPermission("openfish.rod.lore"))
+                                .then(Commands.argument("lore", StringArgumentType.greedyString())
+                                        .executes(this::rodLore)))
+                        .then(Commands.literal("enchant")
+                                .requires(source -> source.getSender().hasPermission("openfish.rod.enchant"))
+                                .then(Commands.argument("enchant", StringArgumentType.word())
+                                        .suggests(rodEnchantSuggestions())
+                                        .executes(this::rodEnchant)))
+                        .then(Commands.literal("list").requires(this::isAdmin).executes(this::rodList))
+                        .then(Commands.literal("give").requires(this::isAdmin)
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests(playerSuggestions())
+                                        .executes(this::rodGive)))
+                        .then(Commands.literal("xp").requires(this::isAdmin)
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests(playerSuggestions())
+                                        .then(Commands.argument("amount", IntegerArgumentType.integer(1, 1000000))
+                                                .executes(this::rodXpGive))))
+                        .then(Commands.literal("setxp").requires(this::isAdmin)
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests(playerSuggestions())
+                                        .then(Commands.argument("amount", IntegerArgumentType.integer(0, 100000000))
+                                                .executes(this::rodXpSet)))))
+                .then(Commands.literal("reload").requires(this::isAdmin).executes(this::reload))
+                .then(Commands.literal("help").executes(context -> {
+                    help(context.getSource().getSender());
+                    return Command.SINGLE_SUCCESS;
+                }));
+    }
+
+    private int create(CommandContext<CommandSourceStack> context, String args) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+
+        CreateRequest request;
+        try {
+            request = CreateRequest.parse(args, plugin.config().maxRadius());
+        } catch (IllegalArgumentException exception) {
+            plugin.messages().send(sender, "invalid-args", Map.of("error", safe(exception.getMessage())));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+
+        try {
+            SpotManager.CreateResult result = plugin.spots().create(player, request);
+            Spot spot = result.spot();
+            Map<String, String> placeholders = Map.of(
+                    "id", spot.id(),
+                    "name", spot.name(),
+                    "volume", Fmt.number(spot.volume()),
+                    "dims", spot.dimensions(),
+                    "quality", Integer.toString(spot.quality()),
+                    "quality-label", Spot.qualityLabel(spot.quality()),
+                    "quality-color", Spot.qualityColor(spot.quality()),
+                    "ms", Long.toString(result.elapsedMs())
+            );
+            plugin.messages().send(sender, "created", placeholders);
+            sender.sendMessage(plugin.messages().component("created-tp", placeholders));
+            play(sender, UiSound.SUCCESS);
+            return Command.SINGLE_SUCCESS;
+        } catch (SpotException exception) {
+            plugin.messages().send(sender, exception.messageKey(), exception.placeholders());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+    }
+
+    private int configList(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+
+        List<OpenFishConfig.Setting> settings = new ArrayList<>(plugin.config().settings());
+        LinkedHashMap<String, List<String>> groups = new LinkedHashMap<>();
+        for (OpenFishConfig.Setting setting : settings) {
+            groups.computeIfAbsent(groupOf(setting.path()), ignored -> new ArrayList<>()).add(setting.path());
+        }
+        List<String> messageKeys = new ArrayList<>(plugin.config().messageKeys());
+        for (int index = 0; index < messageKeys.size(); index += 8) {
+            groups.put("messages " + (index / 8 + 1),
+                    messageKeys.subList(index, Math.min(messageKeys.size(), index + 8)));
+        }
+
+        int count = settings.size() + messageKeys.size();
+        plugin.messages().send(sender, "config-header", Map.of("count", Integer.toString(count)));
+        for (Map.Entry<String, List<String>> entry : groups.entrySet()) {
+            String keys = entry.getValue().stream()
+                    .map(key -> "<click:suggest_command:'/openfish config " + key + " '><aqua>" + key + "</aqua></click>")
+                    .collect(Collectors.joining("<gray>, "));
+            plugin.messages().send(sender, "config-group", Map.of("group", entry.getKey(), "keys", keys));
+        }
+        plugin.messages().send(sender, "config-hint", Map.of());
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static String groupOf(String path) {
+        int dot = path.lastIndexOf('.');
+        return dot < 0 ? "general" : path.substring(0, dot);
+    }
+
+    private int configShow(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        String key = StringArgumentType.getString(context, "key");
+        OpenFishConfig.Setting setting = plugin.config().setting(key);
+        if (setting == null) {
+            plugin.messages().send(sender, "config-unknown", Map.of("key", key));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        plugin.messages().send(sender, "config-value", Map.of(
+                "key", setting.path(),
+                "value", setting.current(plugin.config().raw()),
+                "type", setting.type(),
+                "default", setting.defaultValue()
+        ));
+        plugin.messages().send(sender, "config-description", Map.of("description", setting.description()));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int configSet(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        String key = StringArgumentType.getString(context, "key");
+        String value = StringArgumentType.getString(context, "value");
+        if (plugin.config().setting(key) == null) {
+            plugin.messages().send(sender, "config-unknown", Map.of("key", key));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        try {
+            String applied = plugin.config().set(key, value);
+            plugin.messages().send(sender, "config-set", Map.of("key", key, "value", applied));
+            play(sender, UiSound.SUCCESS);
+            return Command.SINGLE_SUCCESS;
+        } catch (IllegalArgumentException exception) {
+            plugin.messages().send(sender, "config-invalid", Map.of("error", safe(exception.getMessage())));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+    }
+
+    private int gui(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        plugin.gui().openMain(player);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int list(CommandContext<CommandSourceStack> context, int requestedPage) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        List<Spot> spots = new ArrayList<>(plugin.spots().all());
+        int perPage = 10;
+        int pages = Math.max(1, (spots.size() + perPage - 1) / perPage);
+        int page = Math.max(1, Math.min(pages, requestedPage));
+        plugin.messages().send(sender, "list-header", Map.of("count", Integer.toString(spots.size())));
+
+        int start = (page - 1) * perPage;
+        for (int index = 0; index < perPage; index++) {
+            int spotIndex = start + index;
+            if (spotIndex >= spots.size()) {
+                break;
+            }
+            Spot spot = spots.get(spotIndex);
+            plugin.messages().send(sender, "list-entry", Map.of(
+                    "id", spot.id(),
+                    "name", spot.name(),
+                    "world", spot.worldName(),
+                    "volume", Fmt.number(spot.volume()),
+                    "quality-color", Spot.qualityColor(spot.quality()),
+                    "quality-label", Spot.qualityLabel(spot.quality()),
+                    "state", spot.enabled() ? "<green>Enabled" : "<red>Disabled"
+            ));
+        }
+        if (pages > 1) {
+            plugin.messages().send(sender, "list-footer", Map.of(
+                    "page", Integer.toString(page),
+                    "pages", Integer.toString(pages)
+            ));
+        }
+        play(sender, UiSound.PAGE);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int teleport(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        Spot spot = plugin.spots().find(StringArgumentType.getString(context, "spot"));
+        if (spot == null) {
+            plugin.messages().send(sender, "spot-not-found", Map.of("spot", StringArgumentType.getString(context, "spot")));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        try {
+            plugin.spots().teleport(player, spot);
+            plugin.messages().send(sender, "teleported", Map.of("id", spot.id()));
+            play(sender, UiSound.TELEPORT);
+            return Command.SINGLE_SUCCESS;
+        } catch (SpotException exception) {
+            plugin.messages().send(sender, exception.messageKey(), exception.placeholders());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+    }
+
+    private int deleteAsk(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        String id = StringArgumentType.getString(context, "spot");
+        Spot spot = plugin.spots().find(id);
+        if (spot == null) {
+            plugin.messages().send(sender, "spot-not-found", Map.of("spot", id));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        plugin.messages().send(sender, "delete-confirm", Map.of("id", spot.id()));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int deleteConfirm(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        if (plugin.spots().isReadOnly()) {
+            plugin.messages().send(sender, "storage-readonly", Map.of());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        String id = StringArgumentType.getString(context, "spot");
+        Spot spot = plugin.spots().find(id);
+        if (spot == null) {
+            plugin.messages().send(sender, "spot-not-found", Map.of("spot", id));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        plugin.spots().delete(spot);
+        plugin.messages().send(sender, "deleted", Map.of("id", spot.id()));
+        play(sender, UiSound.DELETE);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int rename(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        String id = StringArgumentType.getString(context, "spot");
+        String name = StringArgumentType.getString(context, "name");
+        Spot spot = plugin.spots().find(id);
+        if (spot == null) {
+            plugin.messages().send(sender, "spot-not-found", Map.of("spot", id));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        try {
+            plugin.spots().rename(spot, name);
+            plugin.messages().send(sender, "renamed", Map.of("id", spot.id(), "name", name));
+            play(sender, UiSound.SUCCESS);
+            return Command.SINGLE_SUCCESS;
+        } catch (SpotException exception) {
+            plugin.messages().send(sender, exception.messageKey(), exception.placeholders());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+    }
+
+    private int toggle(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        if (plugin.spots().isReadOnly()) {
+            plugin.messages().send(sender, "storage-readonly", Map.of());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        String id = StringArgumentType.getString(context, "spot");
+        Spot spot = plugin.spots().find(id);
+        if (spot == null) {
+            plugin.messages().send(sender, "spot-not-found", Map.of("spot", id));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        plugin.spots().toggle(spot);
+        plugin.messages().send(sender, "toggled", Map.of(
+                "id", spot.id(),
+                "state", spot.enabled() ? "enabled" : "disabled"
+        ));
+        play(sender, UiSound.TOGGLE);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int statsSelf(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        showStats(sender, plugin.stats().getOrCreate(player.getUniqueId(), player.getName()));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int statsOther(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        String name = StringArgumentType.getString(context, "player");
+        Player online = Bukkit.getPlayerExact(name);
+        PlayerStats stats = online != null
+                ? plugin.stats().getOrCreate(online.getUniqueId(), online.getName())
+                : plugin.stats().findByName(name);
+        if (stats == null) {
+            plugin.messages().send(sender, "stats-not-found", Map.of("player", name));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        showStats(sender, stats);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int toggleAlerts(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!sender.hasPermission("openfish.alerts")) {
+            plugin.messages().send(sender, "no-permission", Map.of());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        boolean enabled = !stats.alertsEnabled();
+        stats.setAlertsEnabled(enabled);
+        plugin.stats().markDirty();
+        plugin.stats().saveAsync();
+        plugin.messages().send(player, enabled ? "alerts-enabled" : "alerts-disabled", Map.of());
+        if (enabled && !plugin.config().autoFishAlerts()) {
+            plugin.messages().send(player, "alerts-global-disabled", Map.of());
+        }
+        play(player, UiSound.TOGGLE);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int debugOverview(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
+        online.sort(Comparator.comparing(Player::getName, String.CASE_INSENSITIVE_ORDER));
+        List<DebugEntry> tracked = new ArrayList<>();
+        for (Player player : online) {
+            AutoFishDetector.Evaluation evaluation = plugin.autoFish().evaluate(player.getUniqueId());
+            AfkDetector.Status status = plugin.afk().status(player);
+            if (evaluation.analysis().cycles() > 0 || status.session()) {
+                tracked.add(new DebugEntry(player, evaluation, status));
+            }
+        }
+
+        plugin.messages().send(sender, "debug-header", Map.of(
+                "players", Integer.toString(online.size()),
+                "tracked", Integer.toString(tracked.size())
+        ));
+        plugin.messages().send(sender, "debug-settings-autofish", Map.of(
+                "alerts", onOff(plugin.config().autoFishAlerts()),
+                "debug", onOff(plugin.config().autoFishDebug()),
+                "min-catches", Integer.toString(plugin.config().autoFishMinCatches()),
+                "limit", Integer.toString(plugin.autoFish().sampleLimit()),
+                "window", Long.toString(AutoFishDetector.SAMPLE_WINDOW_MILLIS / 1000L)
+        ));
+        plugin.messages().send(sender, "debug-settings-timing", Map.of(
+                "min-interval", Long.toString(plugin.config().autoFishMinIntervalMs()),
+                "max-interval", Long.toString(plugin.config().autoFishMaxIntervalMs()),
+                "deviation", Long.toString(plugin.config().autoFishMaxDeviationMs()),
+                "look", decimal(plugin.config().autoFishMaxLookChange()),
+                "cooldown", Integer.toString(plugin.config().autoFishAlertCooldownSeconds())
+        ));
+        plugin.messages().send(sender, "debug-settings-afk", Map.of(
+                "minutes", Integer.toString(plugin.config().afkMinutes()),
+                "grace", Integer.toString(plugin.config().afkGraceSeconds())
+        ));
+        if (tracked.isEmpty()) {
+            plugin.messages().send(sender, "debug-empty", Map.of());
+            return Command.SINGLE_SUCCESS;
+        }
+        for (DebugEntry entry : tracked) {
+            AutoFishDetector.Analysis analysis = entry.evaluation().analysis();
+            String recast = timingText(analysis.meanRecastMs(), analysis.recastDeviationMs(),
+                    analysis.cycles());
+            if (entry.evaluation().verdict() == AutoFishDetector.Verdict.STALE_WINDOW) {
+                recast += " <red>(stale)";
+            }
+            plugin.messages().send(sender, "debug-entry", Map.of(
+                    "player", entry.player().getName(),
+                    "cycles", Integer.toString(analysis.cycles()),
+                    "recast", recast,
+                    "afk", afkSummary(entry.status())
+            ));
+        }
+        int untracked = online.size() - tracked.size();
+        if (untracked > 0) {
+            plugin.messages().send(sender, "debug-untracked", Map.of("count", Integer.toString(untracked)));
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int debugPlayer(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        String name = StringArgumentType.getString(context, "player");
+        Player target = Bukkit.getPlayerExact(name);
+        if (target == null) {
+            plugin.messages().send(sender, "debug-player-offline", Map.of("player", name));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+
+        long now = System.currentTimeMillis();
+        AutoFishDetector.Evaluation evaluation = plugin.autoFish().evaluate(target.getUniqueId());
+        AutoFishDetector.Analysis analysis = evaluation.analysis();
+        long lastAlertAt = evaluation.lastAlertAt();
+        AfkDetector.Status afk = plugin.afk().status(target);
+
+        plugin.messages().send(sender, "debug-player-header", Map.of("player", target.getName()));
+        plugin.messages().send(sender, "debug-autofish-state", Map.of(
+                "alerts", onOff(plugin.config().autoFishAlerts()),
+                "debug", onOff(plugin.config().autoFishDebug()),
+                "limit", Integer.toString(evaluation.sampleLimit()),
+                "window", Long.toString(AutoFishDetector.SAMPLE_WINDOW_MILLIS / 1000L)
+        ));
+        if (analysis.cycles() == 0) {
+            plugin.messages().send(sender, "debug-no-catches", Map.of());
+        } else {
+            long sinceEvent = Math.max(0L, now - analysis.lastEventAt());
+            String lastEvent = "<white>" + duration(sinceEvent) + " ago</white>";
+            if (evaluation.verdict() == AutoFishDetector.Verdict.STALE_WINDOW) {
+                lastEvent += " <red>(stale, cleared on the next cycle)";
+            }
+            plugin.messages().send(sender, "debug-catches", Map.of(
+                    "cycles", Integer.toString(analysis.cycles()),
+                    "max", Integer.toString(evaluation.sampleLimit()),
+                    "recast-mean", timingText(analysis.meanRecastMs(),
+                            analysis.recastDeviationMs(), analysis.cycles()),
+                    "reel-mean", timingText(analysis.meanReelMs(),
+                            analysis.reelDeviationMs(), analysis.cycles())
+            ));
+            plugin.messages().send(sender, "debug-window", Map.of(
+                    "ago", lastEvent,
+                    "look", "<white>" + decimal(analysis.lookChange()) + "</white>",
+                    "max-look", decimal(plugin.config().autoFishMaxLookChange())
+            ));
+            plugin.messages().send(sender, "debug-intervals", Map.of(
+                    "min-interval", Long.toString(plugin.config().autoFishMinIntervalMs()),
+                    "max-interval", Long.toString(plugin.config().autoFishMaxIntervalMs()),
+                    "skipped", Long.toString(analysis.skippedCycles())
+            ));
+            plugin.messages().send(sender, "debug-samples", Map.of(
+                    "recasts", analysis.recastValues().stream()
+                            .map(value -> Long.toString(value))
+                            .collect(Collectors.joining("<dark_gray>, </dark_gray>"))
+            ));
+            plugin.messages().send(sender, "debug-reels", Map.of(
+                    "reels", analysis.reelValues().stream()
+                            .map(value -> Long.toString(value))
+                            .collect(Collectors.joining("<dark_gray>, </dark_gray>"))
+            ));
+            plugin.messages().send(sender, "debug-verdict", Map.of(
+                    "verdict", verdictText(evaluation)));
+        }
+        // An alert clears the sample window, so this line must stay outside
+        // the branch above or the newest alert would disappear from the view.
+        plugin.messages().send(sender, "debug-last-alert", Map.of(
+                "ago", lastAlertAt == 0
+                        ? "<dark_gray>never</dark_gray>"
+                        : "<white>" + duration(Math.max(0L, now - lastAlertAt)) + " ago</white>",
+                "cooldown", Integer.toString(plugin.config().autoFishAlertCooldownSeconds())
+        ));
+        AutoFishDetector.AlertRecord lastAlert = evaluation.lastAlert();
+        if (lastAlert != null) {
+            plugin.messages().send(sender, "debug-last-alert-stats", Map.of(
+                    "cycles", Integer.toString(lastAlert.cycles()),
+                    "recast-mean", Long.toString(lastAlert.recastMeanMs()),
+                    "recast-dev", decimal(lastAlert.recastDeviationMs()),
+                    "reel-mean", Long.toString(lastAlert.reelMeanMs()),
+                    "look", decimal(lastAlert.lookChange())
+            ));
+        }
+
+        plugin.messages().send(sender, "debug-afk", Map.of(
+                "state", afk.session() ? "<green>tracking</green>" : "<gray>not fishing</gray>",
+                "idle", afk.session() ? duration(afk.idleMillis()) : "—",
+                "minutes", Integer.toString(plugin.config().afkMinutes())
+        ));
+        if (afk.warned()) {
+            plugin.messages().send(sender, "debug-afk-warning", Map.of(
+                    "state", "<red>active</red>",
+                    "remaining", duration(afk.graceRemainingMillis())
+            ));
+        }
+        plugin.messages().send(sender, "debug-afk-spots", Map.of(
+                "hook-spot", afk.hookSpot() == null
+                        ? "<dark_gray>none</dark_gray>" : "<white>" + afk.hookSpot() + "</white>",
+                "player-spot", afk.playerSpot() == null
+                        ? "<dark_gray>none</dark_gray>" : "<white>" + afk.playerSpot() + "</white>",
+                "hook", afk.hookValid()
+                        ? "<green>valid</green>"
+                        : "<red>" + (afk.session() ? "invalid" : "none") + "</red>",
+                "world", afk.worldDisabled()
+                        ? "<red>" + target.getWorld().getName() + " (disabled)</red>"
+                        : "<white>" + target.getWorld().getName() + "</white>"
+        ));
+        if (afk.session() && !afk.inFishingArea() && !afk.worldDisabled()) {
+            plugin.messages().send(sender, "debug-afk-outside", Map.of());
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    /** The detector owns the verdict; this only renders it. */
+    private String verdictText(AutoFishDetector.Evaluation evaluation) {
+        AutoFishDetector.Analysis analysis = evaluation.analysis();
+        return switch (evaluation.verdict()) {
+            case STALE_WINDOW -> "<red>stale window; the next catch starts fresh";
+            case NOT_ENOUGH_SAMPLES -> {
+                int missing = evaluation.requiredSamples() - analysis.cycles();
+                yield "<yellow>needs " + missing + " more cast/reel cycle"
+                        + (missing == 1 ? "" : "s");
+            }
+            case RECAST_DEVIATION_TOO_HIGH ->
+                    "<red>recast std dev above the "
+                            + plugin.config().autoFishMaxDeviationMs() + "ms limit";
+            case LOOK_CHANGE_TOO_HIGH ->
+                    "<red>view change above the " + decimal(plugin.config().autoFishMaxLookChange()) + "° limit";
+            case ALERTS_DISABLED -> "<green>checks pass</green> <dark_gray>(alerts disabled)";
+            case ALERT_COOLDOWN -> "<yellow>checks pass; alert cooldown is active";
+            case ALERT -> "<green>would alert on this sample";
+        };
+    }
+
+    private record DebugEntry(
+            Player player,
+            AutoFishDetector.Evaluation evaluation,
+            AfkDetector.Status status
+    ) {
+    }
+
+    private static String timingText(double meanMs, double deviationMs, int cycles) {
+        if (cycles == 0) {
+            return "<dark_gray>—</dark_gray>";
+        }
+        String deviation = cycles < 2
+                ? "<dark_gray>—</dark_gray>" : decimal(deviationMs) + "ms";
+        return "<white>" + Math.round(meanMs) + "ms</white> <dark_gray>± " + deviation + "</dark_gray>";
+    }
+
+    private static String afkSummary(AfkDetector.Status status) {
+        if (status.warned()) {
+            return "<red>AFK warned, " + duration(status.graceRemainingMillis()) + " left";
+        }
+        if (status.session()) {
+            return "<gray>idle <white>" + duration(status.idleMillis()) + "</white>";
+        }
+        return "<dark_gray>not fishing</dark_gray>";
+    }
+
+    private static String onOff(boolean enabled) {
+        return enabled ? "<green>on</green>" : "<red>off</red>";
+    }
+
+    private static String decimal(double value) {
+        return String.format(Locale.US, "%.1f", value);
+    }
+
+    private static String duration(long millis) {
+        long seconds = Math.max(0L, millis) / 1000L;
+        if (seconds < 60) {
+            return seconds + "s";
+        }
+        long minutes = seconds / 60;
+        if (minutes < 60) {
+            long rest = seconds % 60;
+            return rest == 0 ? minutes + "m" : minutes + "m " + rest + "s";
+        }
+        long hours = minutes / 60;
+        long rest = minutes % 60;
+        return rest == 0 ? hours + "h" : hours + "h " + rest + "m";
+    }
+
+    private void showStats(CommandSender sender, PlayerStats stats) {
+        plugin.messages().send(sender, "stats-header", Map.of("player", stats.name()));
+        plugin.messages().send(sender, "stats-total", Map.of("total", Fmt.number(stats.totalFish())));
+        plugin.messages().send(sender, "stats-rod", Map.of(
+                "level", Integer.toString(plugin.rods().getRodLevel(stats.uuid())),
+                "max", Integer.toString(plugin.config().rodMaxLevel()),
+                "xp", Long.toString(stats.xp())
+        ));
+        if (stats.biggest() == null || stats.smallest() == null) {
+            plugin.messages().send(sender, "stats-empty", Map.of());
+            return;
+        }
+        plugin.messages().send(sender, "stats-biggest", Map.of(
+                "fish", stats.biggest().speciesName(),
+                "weight", Fmt.kg(stats.biggest().weightKg()),
+                "spot", stats.biggest().spotName()
+        ));
+        plugin.messages().send(sender, "stats-smallest", Map.of(
+                "fish", stats.smallest().speciesName(),
+                "weight", Fmt.kg(stats.smallest().weightKg()),
+                "spot", stats.smallest().spotName()
+        ));
+        plugin.messages().send(sender, "stats-average", Map.of(
+                "weight", Fmt.average(stats.averageWeight())
+        ));
+    }
+
+    private int autorodSave(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        return plugin.autorod().saveSelection(player) ? Command.SINGLE_SUCCESS : 0;
+    }
+
+    private int autorodWand(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        plugin.autorod().giveWand(player);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int autorodInfo(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        plugin.autorod().status(player);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int autorodClear(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        return plugin.autorod().clear(player) ? Command.SINGLE_SUCCESS : 0;
+    }
+
+    /**
+     * `/openfish rod` is the self-service claim path for ordinary players.
+     * It gives the player their custom rod when eligible, and falls back to
+     * the normal rod overview when they already own one.
+     */
+    private int rodClaim(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        if (!plugin.rods().hasRodAccess(player)) {
+            plugin.messages().send(sender, "rod-nofish-denied", Map.of());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        if (plugin.rods().hasCustomRod(player)) {
+            return rodInfo(context);
+        }
+        if (!plugin.rods().giveCustomRod(player)) {
+            plugin.messages().send(sender, "inventory-full", Map.of());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        plugin.messages().send(sender, "rod-given", Map.of());
+        play(sender, UiSound.SUCCESS);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int rodInfo(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        if (!plugin.rods().hasRodAccess(player)) {
+            plugin.messages().send(sender, "rod-nofish-denied", Map.of());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        CustomRodView view = plugin.rods().getCustomRod(player);
+        boolean owned = plugin.rods().hasCustomRod(player);
+        plugin.messages().send(sender, "rod-info-header", Map.of("player", player.getName()));
+        if (!owned) {
+            plugin.messages().send(sender, "rod-info-not-owned", Map.of());
+        }
+        if (view.level() >= view.maxLevel()) {
+            plugin.messages().send(sender, "rod-info-level-max", Map.of(
+                    "level", Integer.toString(view.level()),
+                    "max", Integer.toString(view.maxLevel()),
+                    "xp", Long.toString(view.xp())
+            ));
+        } else {
+            plugin.messages().send(sender, "rod-info-level", Map.of(
+                    "level", Integer.toString(view.level()),
+                    "max", Integer.toString(view.maxLevel()),
+                    "xp", Long.toString(view.xp()),
+                    "next", Long.toString(view.xpForNextLevel())
+            ));
+        }
+        if (view.level() >= plugin.config().rodNameLevel()) {
+            plugin.messages().send(sender, "rod-info-name", Map.of(
+                    "name", view.customName().isBlank() ? "<dark_gray>—" : view.customName()));
+        } else {
+            plugin.messages().send(sender, "rod-info-name-locked", Map.of(
+                    "level", Integer.toString(plugin.config().rodNameLevel())));
+        }
+        if (view.level() >= plugin.config().rodLoreLevel()) {
+            plugin.messages().send(sender, "rod-info-lore", Map.of(
+                    "lore", view.customLore().isBlank() ? "<dark_gray>—" : view.customLore()));
+        } else {
+            plugin.messages().send(sender, "rod-info-lore-locked", Map.of(
+                    "level", Integer.toString(plugin.config().rodLoreLevel())));
+        }
+        plugin.messages().send(sender, "rod-info-enchants", Map.of(
+                "lure", Integer.toString(view.lureLevel()),
+                "luck", Integer.toString(view.luckLevel()),
+                "used", Integer.toString(view.enchantPointsUsed()),
+                "points", Integer.toString(view.enchantPoints())
+        ));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int rodName(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        String value = StringArgumentType.getString(context, "name").trim();
+        if (value.equalsIgnoreCase("reset")) {
+            value = "";
+        }
+        return plugin.rods().setCustomName(player, value) ? Command.SINGLE_SUCCESS : 0;
+    }
+
+    private int rodLore(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        String value = StringArgumentType.getString(context, "lore").trim();
+        if (value.equalsIgnoreCase("reset")) {
+            value = "";
+        }
+        return plugin.rods().setCustomLore(player, value) ? Command.SINGLE_SUCCESS : 0;
+    }
+
+    private int rodEnchant(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        return plugin.rods().addRodEnchant(player, StringArgumentType.getString(context, "enchant"))
+                ? Command.SINGLE_SUCCESS : 0;
+    }
+
+    private int rodList(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        plugin.messages().send(sender, "rod-list-header", Map.of());
+        plugin.messages().send(sender, "rod-list-entry", Map.of(
+                "level", Integer.toString(plugin.config().rodLoreLevel()),
+                "feature", "custom lore"));
+        plugin.messages().send(sender, "rod-list-entry", Map.of(
+                "level", Integer.toString(plugin.config().rodNameLevel()),
+                "feature", "custom name (safe names only)"));
+        int every = plugin.config().rodEnchantPointEvery();
+        plugin.messages().send(sender, "rod-list-entry", Map.of(
+                "level", Integer.toString(every),
+                "feature", "one fishing-enchant point, then one every " + every
+                        + " levels (6 points max)"));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int rodGive(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        Player target = Bukkit.getPlayerExact(StringArgumentType.getString(context, "player"));
+        if (target == null) {
+            plugin.messages().send(sender, "stats-not-found", Map.of(
+                    "player", StringArgumentType.getString(context, "player")));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        if (!plugin.rods().hasRodAccess(target)) {
+            plugin.messages().send(sender, "rod-target-nofish-denied", Map.of("player", target.getName()));
+            plugin.messages().send(target, "rod-nofish-denied", Map.of());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        if (plugin.rods().hasCustomRod(target)) {
+            plugin.messages().send(sender, "rod-already", Map.of("player", target.getName()));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        if (!plugin.rods().giveCustomRod(target)) {
+            plugin.messages().send(sender, "rod-inventory-full", Map.of("player", target.getName()));
+            plugin.messages().actionBar(target, "inventory-full", Map.of());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        plugin.messages().send(sender, "rod-given-other", Map.of("player", target.getName()));
+        plugin.messages().send(target, "rod-given", Map.of());
+        play(sender, UiSound.SUCCESS);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int rodXpGive(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        Player target = Bukkit.getPlayerExact(StringArgumentType.getString(context, "player"));
+        if (target == null) {
+            plugin.messages().send(sender, "stats-not-found", Map.of(
+                    "player", StringArgumentType.getString(context, "player")));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        long amount = IntegerArgumentType.getInteger(context, "amount");
+        long xp = plugin.rods().addFishingXp(target, amount);
+        plugin.messages().send(sender, "rod-xp-given", Map.of(
+                "player", target.getName(), "amount", Long.toString(amount), "xp", Long.toString(xp)));
+        play(sender, UiSound.SUCCESS);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int rodXpSet(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        Player target = Bukkit.getPlayerExact(StringArgumentType.getString(context, "player"));
+        if (target == null) {
+            plugin.messages().send(sender, "stats-not-found", Map.of(
+                    "player", StringArgumentType.getString(context, "player")));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        long xp = plugin.rods().setFishingXp(target, IntegerArgumentType.getInteger(context, "amount"));
+        plugin.messages().send(sender, "rod-xp-set", Map.of(
+                "player", target.getName(), "xp", Long.toString(xp)));
+        play(sender, UiSound.SUCCESS);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private SuggestionProvider<CommandSourceStack> rodEnchantSuggestions() {
+        return (context, builder) -> {
+            builder.suggest("lure");
+            builder.suggest("luck");
+            return builder.buildFuture();
+        };
+    }
+
+    private int reload(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        plugin.reloadConfig();
+        plugin.getConfig().options().copyDefaults(true);
+        plugin.messages().send(sender, "reloaded", Map.of());
+        play(sender, UiSound.SUCCESS);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private void help(CommandSender sender) {
+        plugin.gui().sendHelp(sender);
+    }
+
+    private boolean requireAdmin(CommandSender sender) {
+        if (sender.hasPermission("openfish.admin")) {
+            return true;
+        }
+        plugin.messages().send(sender, "no-permission", Map.of());
+        play(sender, UiSound.ERROR);
+        return false;
+    }
+
+    private boolean isAdmin(CommandSourceStack source) {
+        return source.getSender().hasPermission("openfish.admin");
+    }
+
+    private boolean hasAlertsPermission(CommandSourceStack source) {
+        return source.getSender().hasPermission("openfish.alerts");
+    }
+
+    private Player playerOf(CommandSender sender) {
+        if (sender instanceof Player player) {
+            return player;
+        }
+        plugin.messages().send(sender, "players-only", Map.of());
+        return null;
+    }
+
+    private void play(CommandSender sender, UiSound sound) {
+        if (sender instanceof Player player) {
+            plugin.sounds().play(player, sound);
+        }
+    }
+
+    private static String safe(String value) {
+        return value == null ? "invalid input" : value;
+    }
+
+    private SuggestionProvider<CommandSourceStack> createSuggestions() {
+        return (context, builder) -> {
+            String remaining = builder.getRemaining().toLowerCase(Locale.ROOT);
+            String prefix = remaining.startsWith("--") ? "--" : "";
+            String body = remaining.substring(prefix.length());
+            if (body.startsWith("shape=")) {
+                builder.suggest(prefix + "shape=circle");
+                builder.suggest(prefix + "shape=sphere");
+                builder.suggest(prefix + "shape=square");
+                builder.suggest(prefix + "shape=cube");
+            } else if (body.startsWith("radius=") || body.startsWith("name=")) {
+                return builder.buildFuture();
+            } else {
+                builder.suggest(prefix + "radius=");
+                builder.suggest(prefix + "shape=circle");
+                builder.suggest(prefix + "shape=sphere");
+                builder.suggest(prefix + "shape=square");
+                builder.suggest(prefix + "shape=cube");
+                builder.suggest(prefix + "name=");
+            }
+            return builder.buildFuture();
+        };
+    }
+
+    private SuggestionProvider<CommandSourceStack> configSuggestions() {
+        return (context, builder) -> {
+            String remaining = builder.getRemaining().toLowerCase(Locale.ROOT);
+            for (String key : plugin.config().allKeys()) {
+                if (key.toLowerCase(Locale.ROOT).startsWith(remaining)) {
+                    builder.suggest(key);
+                }
+            }
+            return builder.buildFuture();
+        };
+    }
+
+    private SuggestionProvider<CommandSourceStack> valueSuggestions() {
+        return (context, builder) -> {
+            String key;
+            try {
+                key = StringArgumentType.getString(context, "key");
+            } catch (IllegalArgumentException exception) {
+                return builder.buildFuture();
+            }
+            OpenFishConfig.Setting setting = plugin.config().setting(key);
+            if (setting == null) {
+                return builder.buildFuture();
+            }
+            if (setting.type().equals("boolean")) {
+                builder.suggest("true");
+                builder.suggest("false");
+            } else if (setting.path().equals("fishing.disabled-worlds")) {
+                Bukkit.getWorlds().forEach(world -> builder.suggest(world.getName()));
+            }
+            return builder.buildFuture();
+        };
+    }
+
+    private SuggestionProvider<CommandSourceStack> spotSuggestions() {
+        return (context, builder) -> {
+            String remaining = builder.getRemaining().toLowerCase(Locale.ROOT);
+            for (Spot spot : plugin.spots().all()) {
+                if (spot.id().toLowerCase(Locale.ROOT).startsWith(remaining)) {
+                    builder.suggest(spot.id());
+                }
+                if (spot.name().toLowerCase(Locale.ROOT).startsWith(remaining) && !spot.name().equals(spot.id())) {
+                    builder.suggest(spot.name());
+                }
+            }
+            return builder.buildFuture();
+        };
+    }
+
+    private SuggestionProvider<CommandSourceStack> playerSuggestions() {
+        return (context, builder) -> {
+            String remaining = builder.getRemaining().toLowerCase(Locale.ROOT);
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                if (player.getName().toLowerCase(Locale.ROOT).startsWith(remaining)) {
+                    builder.suggest(player.getName());
+                }
+            }
+            return builder.buildFuture();
+        };
+    }
+}
