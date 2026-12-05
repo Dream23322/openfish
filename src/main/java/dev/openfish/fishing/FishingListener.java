@@ -19,11 +19,15 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.player.PlayerFishEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 
 import java.time.Duration;
 import java.util.HashMap;
@@ -178,20 +182,22 @@ public final class FishingListener implements Listener {
         // OpenFish catch, so no non-fish item can reach them from fishing.
         ItemStack rod = rodOf(player, event.getHand());
         boolean openWater = event.getHook().isInOpenWater();
+
+        Junk junk = roller.rollJunk(spot);
+        if (junk != null) {
+            setCatchItem(event, player, itemEntity, plugin.junkItems().create(junk), hookLocation);
+            plugin.messages().actionBar(player, "junk-catch", Map.of(
+                    "item", junk.type().displayName(),
+                    "value", Fmt.coins(junk.value())
+            ));
+            plugin.sounds().play(player, UiSound.JUNK);
+            castLocations.remove(player.getUniqueId());
+            return;
+        }
+
         Catch caught = roller.roll(rod, openWater, isRainingAt(hookLocation), spot);
         ItemStack custom = itemFactory.create(caught);
-        try {
-            itemEntity.setItemStack(custom);
-            schedulePickup(player, itemEntity, hookLocation);
-        } catch (RuntimeException exception) {
-            event.setCancelled(true);
-            itemEntity.remove();
-            World world = hookLocation.getWorld();
-            if (world != null) {
-                Item dropped = world.dropItemNaturally(player.getLocation(), custom);
-                schedulePickup(player, dropped, hookLocation);
-            }
-        }
+        setCatchItem(event, player, itemEntity, custom, hookLocation);
 
         PlayerStats.RecordUpdate update = plugin.stats().record(player, caught);
         var reward = plugin.rods().awardCatch(player, caught);
@@ -210,6 +216,110 @@ public final class FishingListener implements Listener {
         if (baseExp > 0 && plugin.config().expMultiplier() > 0) {
             event.setExpToDrop(Math.max(1, (int) Math.round(baseExp * plugin.config().expMultiplier())));
         }
+    }
+
+    /**
+     * Puts the rolled item on the vanilla bobber, falling back to a natural drop
+     * when the entity rejects the swap.
+     */
+    private void setCatchItem(PlayerFishEvent event, Player player, Item itemEntity,
+                              ItemStack custom, Location hookLocation) {
+        try {
+            itemEntity.setItemStack(custom);
+            schedulePickup(player, itemEntity, hookLocation);
+        } catch (RuntimeException exception) {
+            event.setCancelled(true);
+            itemEntity.remove();
+            World world = hookLocation.getWorld();
+            if (world != null) {
+                Item dropped = world.dropItemNaturally(player.getLocation(), custom);
+                schedulePickup(player, dropped, hookLocation);
+            }
+        }
+    }
+
+    /**
+     * Eating is handled here instead of through vanilla so a fish can always be
+     * eaten, even at a full hunger bar and full saturation. Bigger fish restore
+     * more saturation and grant a short Regeneration burst.
+     */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onRightClick(PlayerInteractEvent event) {
+        if (event.isCancelled() || event.getHand() != EquipmentSlot.HAND) {
+            return;
+        }
+        if (event.useItemInHand() == org.bukkit.event.Event.Result.DENY) {
+            return;
+        }
+        if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) {
+            return;
+        }
+        Player player = event.getPlayer();
+        if (plugin.config().isWorldDisabled(player.getWorld().getName())) {
+            return;
+        }
+        // Right-clicking a chest or a crafting table must still open it.
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK
+                && event.getClickedBlock() != null
+                && event.getClickedBlock().getType().isInteractable()) {
+            return;
+        }
+        ItemStack held = player.getInventory().getItemInMainHand();
+        if (plugin.junkItems().isJunk(held)) {
+            event.setCancelled(true);
+            sellHeldJunk(player, held);
+            return;
+        }
+        if (!itemFactory.isCustomFish(held) || player.isSneaking()) {
+            return;
+        }
+        event.setCancelled(true);
+        eat(player, held);
+    }
+
+    private void eat(Player player, ItemStack held) {
+        FishSpecies species = itemFactory.species(held);
+        if (species == null) {
+            return;
+        }
+        double weight = itemFactory.weightKg(held);
+        double span = species.maxKg() - species.minKg();
+        double percentile = span <= 0 ? 0.5 : Math.max(0, Math.min(1, (weight - species.minKg()) / span));
+
+        int food = 2 + (int) Math.round(percentile * 4);
+        int seconds = 2 + (int) Math.round(percentile * 6);
+        player.setFoodLevel(Math.min(20, player.getFoodLevel() + food));
+        player.setSaturation((float) Math.min(20.0, player.getSaturation() + food * 0.6));
+        player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION,
+                seconds * 20, 0, true, true, true));
+
+        consumeOne(player, held);
+
+        Map<String, String> placeholders = new HashMap<>();
+        placeholders.put("fish", species.displayName());
+        placeholders.put("seconds", Integer.toString(seconds));
+        plugin.messages().actionBar(player, "fish-eaten", placeholders);
+        plugin.sounds().play(player, UiSound.EAT);
+        World world = player.getWorld();
+        world.spawnParticle(Particle.HEART, player.getLocation().add(0, 1.4, 0), 4, 0.3, 0.2, 0.3, 0.0);
+    }
+
+    private void consumeOne(Player player, ItemStack held) {
+        int amount = held.getAmount();
+        if (amount > 1) {
+            held.setAmount(amount - 1);
+            player.getInventory().setItemInMainHand(held);
+        } else {
+            player.getInventory().setItemInMainHand(null);
+        }
+    }
+
+    private void sellHeldJunk(Player player, ItemStack held) {
+        int value = plugin.fishExpiry().sell(player, held);
+        if (value <= 0) {
+            return;
+        }
+        consumeOne(player, held);
     }
 
     private void present(Player player, Catch caught, Location hookLocation,
@@ -272,6 +382,14 @@ public final class FishingListener implements Listener {
             recordShown = true;
         }
 
+        if (update.streakHit() && update.currentStreak() >= 3 && update.currentStreak() % 3 == 0) {
+            Map<String, String> streakPlaceholders = new HashMap<>(placeholders);
+            streakPlaceholders.put("streak", Integer.toString(update.currentStreak()));
+            streakPlaceholders.put("best", Integer.toString(update.bestStreak()));
+            plugin.messages().actionBar(player, "catch-streak", streakPlaceholders);
+            plugin.sounds().play(player, UiSound.GREAT);
+        }
+
         if (update.newSmallest() && update.previousSmallest() != null) {
             Map<String, String> recordPlaceholders = new HashMap<>(placeholders);
             recordPlaceholders.put("previous", recordText(update.previousSmallest()));
@@ -330,7 +448,10 @@ public final class FishingListener implements Listener {
             return;
         }
         ItemStack stack = itemEntity.getItemStack();
-        if (!itemFactory.isCustomFish(stack) || !player.isOnline()) {
+        if (!player.isOnline()) {
+            return;
+        }
+        if (!itemFactory.isCustomFish(stack) && !plugin.junkItems().isJunk(stack)) {
             return;
         }
         if (autorodCatch && !plugin.autorod().contains(player.getLocation())) {

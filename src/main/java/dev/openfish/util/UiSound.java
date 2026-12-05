@@ -13,7 +13,10 @@ public enum UiSound {
     OUTSTANDING(Sound.ENTITY_PLAYER_LEVELUP, 1.2f),
     RECORD(Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f),
     DELETE(Sound.ENTITY_ITEM_BREAK, 0.8f),
-    TOGGLE(Sound.UI_BUTTON_CLICK, 1.8f);
+    TOGGLE(Sound.UI_BUTTON_CLICK, 1.8f),
+    EAT(Sound.ENTITY_GENERIC_EAT, 1.1f),
+    SELL(Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f),
+    JUNK(Sound.ENTITY_ITEM_PICKUP, 0.6f);
 
     private final Sound sound;
     private final float pitch;

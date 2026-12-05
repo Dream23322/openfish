@@ -43,10 +43,14 @@ public final class FishItemFactory {
                 "<gray>Rating: <color:" + caught.sizeTier().color() + "><bold>"
                         + caught.sizeTier().displayName() + "</bold></color>",
                 "<dark_gray><strikethrough>                    </strikethrough>",
+                "<yellow>Right-click to eat it.",
                 "<dark_gray>OpenFish"
         );
         meta.lore(lore);
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
+        // Every fish is unique: stacking two of them would merge the weights,
+        // lengths and catch times of two different catches into one item.
+        meta.setMaxStackSize(1);
 
         if (caught.sizeTier() == SizeTier.TROPHY) {
             meta.setEnchantmentGlintOverride(true);
@@ -68,6 +72,25 @@ public final class FishItemFactory {
         }
         return stack.getItemMeta().getPersistentDataContainer()
                 .has(speciesKey, PersistentDataType.STRING);
+    }
+
+    /** Species of an OpenFish fish, or null for anything else. */
+    public FishSpecies species(ItemStack stack) {
+        if (!isCustomFish(stack)) {
+            return null;
+        }
+        return FishSpecies.byKey(stack.getItemMeta().getPersistentDataContainer()
+                .get(speciesKey, PersistentDataType.STRING));
+    }
+
+    /** Weight in kilograms of an OpenFish fish, or 0 for anything else. */
+    public double weightKg(ItemStack stack) {
+        if (!isCustomFish(stack)) {
+            return 0;
+        }
+        Double weight = stack.getItemMeta().getPersistentDataContainer()
+                .get(weightKey, PersistentDataType.DOUBLE);
+        return weight == null ? 0 : weight;
     }
 
     /**
