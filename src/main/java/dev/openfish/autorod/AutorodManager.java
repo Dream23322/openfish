@@ -35,7 +35,7 @@ public final class AutorodManager {
     private final NamespacedKey wandKey;
     private final Map<UUID, Location> firstCorner = new HashMap<>();
     private final Map<UUID, Location> secondCorner = new HashMap<>();
-    private final Map<UUID, Long> lastDamageAt = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> lastCombatAt = new ConcurrentHashMap<>();
     private final Map<UUID, Long> damageNoticeAt = new ConcurrentHashMap<>();
     private final Map<UUID, Long> inventoryNoticeAt = new ConcurrentHashMap<>();
     private final Map<UUID, Long> accessNoticeAt = new ConcurrentHashMap<>();
@@ -91,37 +91,56 @@ public final class AutorodManager {
     }
 
     private void tick() {
+        try {
+            runTick();
+        } catch (RuntimeException exception) {
+            // A repeating task that throws is cancelled by the scheduler, which
+            // would silently stop every rod in the area until a restart.
+            plugin.getLogger().log(Level.WARNING, "Autorod check failed; it will run again", exception);
+        }
+    }
+
+    private void runTick() {
         long now = System.currentTimeMillis();
-        long cooldown = plugin.config().autorodDamageCooldownSeconds() * 1000L;
-        lastDamageAt.entrySet().removeIf(entry -> now - entry.getValue() >= cooldown);
+        long cooldown = plugin.config().combatSeconds() * 1000L;
+        lastCombatAt.entrySet().removeIf(entry -> now - entry.getValue() >= cooldown);
         damageNoticeAt.entrySet().removeIf(entry -> now - entry.getValue() >= 300_000L);
         inventoryNoticeAt.entrySet().removeIf(entry -> now - entry.getValue() >= 300_000L);
         accessNoticeAt.entrySet().removeIf(entry -> now - entry.getValue() >= 300_000L);
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (!contains(player.getLocation())) {
-                if (insideArea.remove(player.getUniqueId())) {
-                    clearAreaItems(player);
-                }
-                continue;
+            try {
+                check(player);
+            } catch (RuntimeException exception) {
+                plugin.getLogger().log(Level.WARNING,
+                        "Could not hand out a rod to " + player.getName(), exception);
             }
-            insideArea.add(player.getUniqueId());
-            if (plugin.rods().hasCustomRod(player)) {
-                continue;
+        }
+    }
+
+    private void check(Player player) {
+        if (!contains(player.getLocation())) {
+            if (insideArea.remove(player.getUniqueId())) {
+                clearAreaItems(player);
             }
-            if (!plugin.rods().hasRodAccess(player)) {
-                notifyNoRodAccess(player);
-                continue;
-            }
-            if (recentlyDamaged(player)) {
-                notifyDamaged(player);
-                continue;
-            }
-            if (plugin.rods().giveCustomRod(player)) {
-                plugin.messages().send(player, "autorod-rod", Map.of());
-                plugin.sounds().play(player, UiSound.SUCCESS);
-            } else {
-                notifyInventoryFull(player);
-            }
+            return;
+        }
+        insideArea.add(player.getUniqueId());
+        if (plugin.rods().hasCustomRod(player)) {
+            return;
+        }
+        if (!plugin.rods().hasRodAccess(player)) {
+            notifyNoRodAccess(player);
+            return;
+        }
+        if (inCombat(player)) {
+            notifyInCombat(player);
+            return;
+        }
+        if (plugin.rods().giveCustomRod(player)) {
+            plugin.messages().send(player, "autorod-rod", Map.of());
+            plugin.sounds().play(player, UiSound.SUCCESS);
+        } else {
+            notifyInventoryFull(player);
         }
     }
 
@@ -186,28 +205,30 @@ public final class AutorodManager {
         plugin.messages().actionBar(player, "rod-nofish-denied", Map.of());
     }
 
-    public boolean recentlyDamaged(Player player) {
-        long last = lastDamageAt.getOrDefault(player.getUniqueId(), 0L);
-        long cooldown = plugin.config().autorodDamageCooldownSeconds() * 1000L;
-        return last > 0 && System.currentTimeMillis() - last < cooldown;
+    /** True while the player is still inside the out-of-combat window. */
+    public boolean inCombat(Player player) {
+        long last = lastCombatAt.getOrDefault(player.getUniqueId(), 0L);
+        long cooldown = plugin.config().combatSeconds() * 1000L;
+        return last > 0 && cooldown > 0 && System.currentTimeMillis() - last < cooldown;
     }
 
-    private void notifyDamaged(Player player) {
+    private void notifyInCombat(Player player) {
         long now = System.currentTimeMillis();
         long previous = damageNoticeAt.getOrDefault(player.getUniqueId(), 0L);
         if (now - previous < 5000L) {
             return;
         }
         damageNoticeAt.put(player.getUniqueId(), now);
-        long remaining = Math.max(1, plugin.config().autorodDamageCooldownSeconds()
-                - (now - lastDamageAt.getOrDefault(player.getUniqueId(), now)) / 1000L);
+        long remaining = Math.max(1, plugin.config().combatSeconds()
+                - (now - lastCombatAt.getOrDefault(player.getUniqueId(), now)) / 1000L);
         plugin.messages().actionBar(player, "autorod-damaged", Map.of(
                 "seconds", Long.toString(remaining)
         ));
     }
 
-    public void recordDamage(Player player) {
-        lastDamageAt.put(player.getUniqueId(), System.currentTimeMillis());
+    /** Records that the player took part in combat, restarting the out-of-combat window. */
+    public void recordCombat(Player player) {
+        lastCombatAt.put(player.getUniqueId(), System.currentTimeMillis());
     }
 
     public boolean isProtected(Player player) {
@@ -388,6 +409,7 @@ public final class AutorodManager {
         secondCorner.remove(uuid);
         damageNoticeAt.remove(uuid);
         inventoryNoticeAt.remove(uuid);
+        accessNoticeAt.remove(uuid);
         insideArea.remove(uuid);
     }
 
