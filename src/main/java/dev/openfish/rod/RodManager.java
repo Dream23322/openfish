@@ -725,6 +725,39 @@ public final class RodManager implements OpenFishApi {
                 + plugin.config().rodLevelCostPerLevel() * (target - 1L);
     }
 
+    /** Outcome of taking coins for one rod level. */
+    public record LevelCharge(boolean bought, long cost, long balance, int level) {
+    }
+
+    /**
+     * Takes the coins for one level. The XP is applied by the caller so the
+     * event pipeline still runs; if that pipeline vetoes the level, the caller
+     * puts the coins back with {@link #refundLevel}.
+     */
+    public LevelCharge chargeLevel(PlayerStats stats, int level) {
+        if (stats == null) {
+            return new LevelCharge(false, 0, 0, level);
+        }
+        if (level >= maxLevel()) {
+            return new LevelCharge(false, 0, stats.coins(), level);
+        }
+        long cost = levelCost(level);
+        if (!stats.spendCoins(cost)) {
+            return new LevelCharge(false, cost, stats.coins(), level);
+        }
+        plugin.stats().markDirty();
+        return new LevelCharge(true, cost, stats.coins(), level);
+    }
+
+    /** Returns coins taken by {@link #chargeLevel} when the level was not granted. */
+    public void refundLevel(PlayerStats stats, long cost) {
+        if (stats == null || cost <= 0) {
+            return;
+        }
+        stats.addCoins(cost);
+        plugin.stats().markDirty();
+    }
+
     /**
      * Buys one rod level with junk coins. The level is granted as regular XP so
      * the XP event, the level-up announcement and the item refresh all use the
@@ -750,29 +783,26 @@ public final class RodManager implements OpenFishApi {
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        long cost = levelCost(level);
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
-        if (stats.coins() < cost) {
+        LevelCharge charge = chargeLevel(stats, level);
+        if (!charge.bought()) {
             plugin.messages().send(player, "rod-buy-no-coins", Map.of(
-                    "cost", Fmt.coins(cost),
+                    "cost", Fmt.coins(charge.cost()),
                     "balance", Fmt.coins(stats.coins())));
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        stats.spendCoins(cost);
-        plugin.stats().markDirty();
         XpAward award = applyXp(player, Math.max(1, plugin.config().rodXpPerLevel()));
         if (award.gained() <= 0) {
             // A listener cancelled the XP event: put the coins back.
-            stats.addCoins(cost);
-            plugin.stats().markDirty();
+            refundLevel(stats, charge.cost());
             plugin.messages().send(player, "rod-buy-cancelled", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
         notifyLevelAward(player, award);
         plugin.messages().send(player, "rod-buy-done", Map.of(
-                "cost", Fmt.coins(cost),
+                "cost", Fmt.coins(charge.cost()),
                 "level", Integer.toString(award.newLevel()),
                 "balance", Fmt.coins(stats.coins())));
         plugin.sounds().play(player, UiSound.OUTSTANDING);
