@@ -33,12 +33,15 @@ public final class OpenFishConfig {
     }
 
     private void register() {
+        integer("combat.out-of-combat-seconds", 60, 0, 600, "Seconds a player must be out of combat (no damage dealt or taken) before the autorod area hands out a rod.");
+
         bool("fishing.require-spot", false, "Only allow fishing inside a registered spot.");
         integer("fishing.nofish-cooldown", 3, 0, 60, "Seconds between blocked-fishing action bar notices.");
         decimal("fishing.exp-multiplier", 1.5, 0, 10, "Multiplier applied to experience dropped by a catch.");
         bool("fishing.compact-catches", true, "Show one compact catch action bar instead of catch and record chat; a level-up action bar follows the catch.");
         integer("fishing.catch-pickup-seconds", 3, 1, 60, "Seconds before an uncollected custom catch is moved into the catcher's inventory.");
-        integer("fishing.fish-lifetime-seconds", 180, 10, 3600, "Seconds a caught fish stays in a player's inventory before OpenFish clears it.");
+        integer("fishing.fish-lifetime-seconds", 180, 10, 3600, "Seconds a caught fish or piece of junk stays in a player's inventory before OpenFish clears it.");
+        decimal("fishing.junk-chance", 0.15, 0, 1, "Chance that a catch is a piece of junk worth coins instead of a fish.");
         integer("fishing.afk-minutes", 5, 1, 60, "Minutes without moving while fishing in a spot before the AFK warning.");
         integer("fishing.afk-grace-seconds", 15, 1, 120, "Seconds a warned AFK fisher has to move before being kicked.");
         list("fishing.disabled-worlds", "Worlds where OpenFish does nothing at all.");
@@ -58,6 +61,9 @@ public final class OpenFishConfig {
 
         integer("gui.click-cooldown", 200, 0, 2000, "Click cooldown inside OpenFish menus.");
         integer("stats.leaderboard-size", 10, 1, 45, "Entries shown in leaderboards.");
+        integer("stats.history-size", 30, 1, 100, "Catches kept per player for the catch-history menu.");
+
+        integer("leaderboards.refresh-seconds", 10, 1, 300, "Seconds between automatic refreshes of the placeable leaderboards.");
         bool("sounds.enabled", true, "Play OpenFish sounds.");
         decimal("sounds.volume", 0.7, 0, 1, "Sound volume.");
 
@@ -72,7 +78,6 @@ public final class OpenFishConfig {
         integer("anticheat.alert-cooldown-seconds", 300, 10, 3600, "Minimum seconds between AutoFish alerts for one player.");
 
         bool("autorod.prevent-damage", false, "Cancel damage for players inside the autorod area.");
-        integer("autorod.damage-cooldown-seconds", 60, 0, 600, "Seconds after damage before the autorod area gives a rod.");
         integer("autorod.check-interval-ticks", 40, 10, 200, "How often the autorod area checks for players without a rod.");
         integer("autorod.max-volume", 100000, 1, 1000000, "Maximum blocks in the autorod cuboid.");
 
@@ -85,6 +90,8 @@ public final class OpenFishConfig {
         integer("rods.lore-level", 5, 1, 100, "Level required to edit the custom rod lore.");
         integer("rods.name-level", 10, 1, 100, "Level required to edit the custom rod name.");
         integer("rods.enchant-point-every", 2, 1, 100, "Every N rod levels grants one fishing-enchant point (up to 6 points).");
+        integer("rods.level-cost-base", 100, 0, 100000, "Coins needed to buy the first rod level with junk money.");
+        integer("rods.level-cost-per-level", 50, 0, 100000, "Extra coins added to the price of each rod level above the first.");
     }
 
     private void bool(String path, boolean def, String description) {
@@ -258,6 +265,11 @@ public final class OpenFishConfig {
         }
     }
 
+    /** Seconds a player must be out of combat before an autorod is handed out. */
+    public int combatSeconds() {
+        return clamp(raw().getInt("combat.out-of-combat-seconds", 60), 0, 600);
+    }
+
     public boolean requireSpot() {
         return raw().getBoolean("fishing.require-spot", false);
     }
@@ -280,6 +292,10 @@ public final class OpenFishConfig {
 
     public int fishLifetimeSeconds() {
         return clamp(raw().getInt("fishing.fish-lifetime-seconds", 180), 10, 3600);
+    }
+
+    public double junkChance() {
+        return clamp(raw().getDouble("fishing.junk-chance", 0.15), 0, 1);
     }
 
     public int afkMinutes() {
@@ -352,6 +368,14 @@ public final class OpenFishConfig {
         return clamp(raw().getInt("stats.leaderboard-size", 10), 1, 45);
     }
 
+    public int historySize() {
+        return clamp(raw().getInt("stats.history-size", 30), 1, 100);
+    }
+
+    public int leaderboardRefreshSeconds() {
+        return clamp(raw().getInt("leaderboards.refresh-seconds", 10), 1, 300);
+    }
+
     public boolean soundsEnabled() {
         return raw().getBoolean("sounds.enabled", true);
     }
@@ -400,10 +424,6 @@ public final class OpenFishConfig {
         return raw().getBoolean("autorod.prevent-damage", false);
     }
 
-    public int autorodDamageCooldownSeconds() {
-        return clamp(raw().getInt("autorod.damage-cooldown-seconds", 60), 0, 600);
-    }
-
     public int autorodCheckIntervalTicks() {
         return clamp(raw().getInt("autorod.check-interval-ticks", 40), 10, 200);
     }
@@ -446,6 +466,14 @@ public final class OpenFishConfig {
 
     public int rodEnchantPointEvery() {
         return clamp(raw().getInt("rods.enchant-point-every", 2), 1, 100);
+    }
+
+    public long rodLevelCostBase() {
+        return clamp(raw().getLong("rods.level-cost-base", 100L), 0L, 100000L);
+    }
+
+    public long rodLevelCostPerLevel() {
+        return clamp(raw().getLong("rods.level-cost-per-level", 50L), 0L, 100000L);
     }
 
     private static int clamp(int value, int min, int max) {

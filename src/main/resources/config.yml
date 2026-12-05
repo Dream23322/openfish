@@ -1,5 +1,12 @@
 # OpenFish configuration
 # Messages use MiniMessage: https://docs.advntr.dev/minimessage/format.html
+combat:
+  # Seconds a player must be out of combat before the autorod area hands out a
+  # rod. Only real combat counts: damage from mobs, players, projectiles and
+  # explosions, plus damage the player deals. Drowning, falling, cactus, lava
+  # and hunger are ignored on purpose so fishing players are never locked out.
+  out-of-combat-seconds: 60
+
 fishing:
   # When true, fish can only be caught inside a registered spot.
   require-spot: false
@@ -13,8 +20,12 @@ fishing:
   compact-catches: true
   # Seconds before an uncollected custom catch is moved into the catcher's inventory.
   catch-pickup-seconds: 3
-  # Seconds a caught fish stays in a player's inventory before OpenFish clears it.
+  # Seconds a caught fish or piece of junk stays in a player's inventory before
+  # OpenFish clears it. Junk is sold automatically when it is cleared.
   fish-lifetime-seconds: 180
+  # Chance that a catch is junk instead of a fish. Junk is worth coins, and
+  # coins buy rod levels.
+  junk-chance: 0.15
   # Minutes without moving while fishing in a spot before the AFK warning.
   afk-minutes: 5
   # Seconds a warned AFK fisher has to move before being kicked.
@@ -49,6 +60,13 @@ gui:
 
 stats:
   leaderboard-size: 10
+  # Catches kept per player for the catch-history menu.
+  history-size: 30
+
+leaderboards:
+  # Seconds between automatic refreshes of the placeable leaderboards.
+  # Create one with /openfish leaderboard create <best_streak|level|biggest|total>
+  refresh-seconds: 10
 
 sounds:
   enabled: true
@@ -70,8 +88,7 @@ anticheat:
 autorod:
   # Cancel damage for players standing inside the autorod area.
   prevent-damage: false
-  # A player must be damage-free for this long before receiving a rod.
-  damage-cooldown-seconds: 60
+  # A player must be out of combat (see combat.out-of-combat-seconds) first.
   check-interval-ticks: 40
   max-volume: 100000
 
@@ -81,8 +98,14 @@ rods:
   internal-xp: true
   max-level: 30
   xp-per-level: 250
+  # Bonus XP per kilogram, applied on a logarithmic curve so a whale is worth a
+  # big catch rather than the whole level track.
   xp-per-kg: 4
   quality-bonus: 0.5
+  # Coins needed to buy the next rod level with junk money. The price is
+  # level-cost-base + level-cost-per-level * (level - 1).
+  level-cost-base: 100
+  level-cost-per-level: 50
   lore-level: 5
   name-level: 10
   # Every N rod levels grants one fishing-enchant point. Six points max
@@ -143,6 +166,26 @@ messages:
   catch-actionbar: "<aqua><weight> <gray><fish>"
   catch-compact: "<aqua>+<xp>XP</aqua> <dark_gray>|</dark_gray> <gray><length-compact></gray> <dark_gray>(<weight-compact>)</dark_gray> <dark_gray>|</dark_gray> <white><fish-key></white>"
   catch-compact-no-xp: "<gray><length-compact></gray> <dark_gray>(<weight-compact>)</dark_gray> <dark_gray>|</dark_gray> <white><fish-key></white>"
+  catch-streak: "<gold><bold><streak>x STREAK</bold></gold> <gray>keep it going! <dark_gray>(best <white><best></white>)"
+  fish-eaten: "<green>Ate <white><fish></white> <dark_gray>| <gray>Regeneration for <white><seconds>s</white>"
+  junk-catch: "<gray>Fished up <white><item></white> <dark_gray>| <gold><value>"
+  junk-sold: "<gold>+<value></gold> <gray>from junk <dark_gray>(<stacks> sold)<dark_gray> <dark_gray>| <gray>Balance: <gold><balance>"
+  junk-none: "<gray>You are not carrying any junk to sell."
+  rod-buy-done: "<green>Bought a rod level for <gold><cost></gold> <dark_gray>| <gray>Level <white><level></white> <dark_gray>| <gray>Balance: <gold><balance>"
+  rod-buy-no-coins: "<red>That level costs <gold><cost></gold><red>; you have <gold><balance></gold>."
+  rod-buy-max: "<red>Your rod is already at the maximum level <white><max></white>."
+  rod-buy-cancelled: "<red>That upgrade was blocked; your coins were refunded."
+  leaderboard-created: "<green>Placed the <aqua><type></aqua> <gray>(<white><id></white>) at <white><x>, <y>, <z></white>."
+  leaderboard-failed: "<red>The leaderboard display could not be placed here."
+  leaderboard-removed: "<green>Removed the <aqua><type></aqua> <gray>(<white><id></white>)."
+  leaderboard-none: "<red>No leaderboard is close enough to remove. Stand within 10 blocks of one."
+  leaderboard-cleared: "<green>Removed <white><count></white> leaderboard(s)."
+  leaderboard-refreshed: "<green>Refreshed <white><count></white> leaderboard(s)."
+  leaderboard-limit: "<red>This server already has the maximum of <white><max></white> leaderboards."
+  leaderboard-invalid-type: "<red>Choose one of <white><types></white>."
+  leaderboard-list-empty: "<gray>No leaderboards are placed yet. Run <white>/openfish leaderboard create level</white>."
+  leaderboard-list-header: "<aqua><bold>Leaderboards</bold> <dark_gray>» <gray><count> placed"
+  leaderboard-list-entry: "<gray><white><id></white> <dark_gray>| <gray><type> <dark_gray>| <white><world></white> <dark_gray>| <white><x>, <y>, <z>"
   rod-level-up-compact: "<gold><bold>!! You are now fishing level <level> !!</bold></gold>"
   title-big: "<gold><bold>BIG FISH!</bold></gold>"
   subtitle-big: "<yellow><fish> <gray>- <aqua><weight>"
@@ -192,7 +235,7 @@ messages:
   autorod-info: "<gray>Autorod area: <white><world></white> <dark_gray>| <white><dims></white> <dark_gray>| <white><volume></white> blocks <dark_gray>| damage: <damage>"
   autorod-too-large: "<red>That autorod area has <white><volume></white> blocks; the maximum is <white><max></white>."
   autorod-world-mismatch: "<red>Both autorod corners must be in the same world."
-  autorod-damaged: "<red>You were damaged recently; the autorod is available in <white><seconds>s</white>."
+  autorod-damaged: "<red>You are still in combat; the autorod is available in <white><seconds>s</white>."
   autorod-rod: "<green>You received your custom fishing rod."
   autorod-items-cleared: "<gray>Your OpenFish rod and fish were cleared when you left the autorod area."
   rod-info-header: "<aqua><bold>Custom Rod</bold> <dark_gray>» <white><player>"
