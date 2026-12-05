@@ -2,6 +2,7 @@ package dev.openfish.autorod;
 
 import dev.openfish.OpenFishPlugin;
 import dev.openfish.util.FileUtil;
+import dev.openfish.util.TaskGuard;
 import dev.openfish.util.Text;
 import dev.openfish.util.UiSound;
 import org.bukkit.Bukkit;
@@ -33,6 +34,7 @@ public final class AutorodManager {
     private final OpenFishPlugin plugin;
     private final Path file;
     private final NamespacedKey wandKey;
+    private final TaskGuard guard;
     private final Map<UUID, Location> firstCorner = new HashMap<>();
     private final Map<UUID, Location> secondCorner = new HashMap<>();
     private final Map<UUID, Long> lastCombatAt = new ConcurrentHashMap<>();
@@ -47,6 +49,7 @@ public final class AutorodManager {
         this.plugin = plugin;
         this.file = plugin.getDataFolder().toPath().resolve("autorod.yml");
         this.wandKey = new NamespacedKey(plugin, "autorod-wand");
+        this.guard = new TaskGuard("autorod check", plugin.getLogger());
     }
 
     public void load() {
@@ -87,17 +90,13 @@ public final class AutorodManager {
             Bukkit.getScheduler().cancelTask(taskId);
         }
         long ticks = Math.max(10, plugin.config().autorodCheckIntervalTicks());
-        taskId = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, ticks, ticks).getTaskId();
+        // The guard keeps the repeating task alive if a check ever throws, which
+        // would otherwise silently stop every rod in the area until a restart.
+        taskId = Bukkit.getScheduler().runTaskTimer(plugin, guard.wrap(this::runTick), ticks, ticks).getTaskId();
     }
 
-    private void tick() {
-        try {
-            runTick();
-        } catch (RuntimeException exception) {
-            // A repeating task that throws is cancelled by the scheduler, which
-            // would silently stop every rod in the area until a restart.
-            plugin.getLogger().log(Level.WARNING, "Autorod check failed; it will run again", exception);
-        }
+    public TaskGuard health() {
+        return guard;
     }
 
     private void runTick() {
@@ -207,7 +206,11 @@ public final class AutorodManager {
 
     /** True while the player is still inside the out-of-combat window. */
     public boolean inCombat(Player player) {
-        long last = lastCombatAt.getOrDefault(player.getUniqueId(), 0L);
+        return player != null && inCombat(player.getUniqueId());
+    }
+
+    public boolean inCombat(UUID playerId) {
+        long last = lastCombatAt.getOrDefault(playerId, 0L);
         long cooldown = plugin.config().combatSeconds() * 1000L;
         return last > 0 && cooldown > 0 && System.currentTimeMillis() - last < cooldown;
     }
@@ -228,7 +231,15 @@ public final class AutorodManager {
 
     /** Records that the player took part in combat, restarting the out-of-combat window. */
     public void recordCombat(Player player) {
-        lastCombatAt.put(player.getUniqueId(), System.currentTimeMillis());
+        if (player != null) {
+            recordCombat(player.getUniqueId());
+        }
+    }
+
+    public void recordCombat(UUID playerId) {
+        if (playerId != null) {
+            lastCombatAt.put(playerId, System.currentTimeMillis());
+        }
     }
 
     public boolean isProtected(Player player) {
