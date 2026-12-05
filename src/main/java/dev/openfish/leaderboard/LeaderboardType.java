@@ -4,15 +4,17 @@ import java.util.Locale;
 
 /** Which ranking a placeable leaderboard shows. */
 public enum LeaderboardType {
-    BEST_STREAK("BEST STREAK", "Best streak of good catches"),
-    FISHING_LEVEL("LEVEL", "Fishing rod level"),
-    BIGGEST("BIGGEST FISH", "Heaviest single catch"),
-    TOTAL_FISH("TOTAL FISH", "Most fish caught");
+    BEST_STREAK("best_streak", "BEST STREAK", "Best streak of good catches"),
+    FISHING_LEVEL("level", "LEVEL", "Fishing rod level"),
+    BIGGEST("biggest", "BIGGEST FISH", "Heaviest single catch"),
+    TOTAL_FISH("total", "TOTAL FISH", "Most fish caught");
 
+    private final String commandName;
     private final String title;
     private final String description;
 
-    LeaderboardType(String title, String description) {
+    LeaderboardType(String commandName, String title, String description) {
+        this.commandName = commandName;
         this.title = title;
         this.description = description;
     }
@@ -26,21 +28,33 @@ public enum LeaderboardType {
         return description;
     }
 
-    /** Lower-case command name, for example {@code best_streak}. */
+    /** Short command name advertised by suggestions and the help text. */
     public String commandName() {
-        return name().toLowerCase(Locale.ROOT);
+        return commandName;
     }
 
+    /**
+     * Accepts the short command name, the enum name and a couple of natural
+     * aliases, so {@code level}, {@code fishing_level} and {@code LEVEL} all
+     * resolve to the same board.
+     */
     public static LeaderboardType parse(String value) {
         if (value == null) {
             return null;
         }
-        String normalized = value.trim().toUpperCase(Locale.ROOT).replace('-', '_').replace(' ', '_');
+        String normalized = value.trim().toUpperCase(Locale.ROOT)
+                .replace('-', '_')
+                .replace(' ', '_');
         for (LeaderboardType type : values()) {
-            if (type.name().equals(normalized)) {
+            if (type.name().equals(normalized) || type.commandName.equalsIgnoreCase(normalized)) {
                 return type;
             }
         }
-        return null;
+        return switch (normalized) {
+            case "STREAK" -> BEST_STREAK;
+            case "LEVELS", "ROD_LEVEL" -> FISHING_LEVEL;
+            case "FISH", "TOTAL_FISH_CAUGHT" -> TOTAL_FISH;
+            default -> null;
+        };
     }
 }

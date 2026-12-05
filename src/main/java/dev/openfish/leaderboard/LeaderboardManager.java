@@ -3,6 +3,7 @@ package dev.openfish.leaderboard;
 import dev.openfish.OpenFishPlugin;
 import dev.openfish.stats.StatsManager;
 import dev.openfish.util.FileUtil;
+import dev.openfish.util.TaskGuard;
 import dev.openfish.util.Text;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -49,6 +50,7 @@ public final class LeaderboardManager {
     private final OpenFishPlugin plugin;
     private final Path file;
     private final NamespacedKey boardKey;
+    private final TaskGuard guard;
     private final Map<String, Board> boards = new LinkedHashMap<>();
     private int taskId = -1;
 
@@ -56,6 +58,7 @@ public final class LeaderboardManager {
         this.plugin = plugin;
         this.file = plugin.getDataFolder().toPath().resolve("leaderboards.yml");
         this.boardKey = new NamespacedKey(plugin, "leaderboard-id");
+        this.guard = new TaskGuard("leaderboard refresh", plugin.getLogger());
     }
 
     public void load() {
@@ -104,8 +107,12 @@ public final class LeaderboardManager {
     public void startTask() {
         stopTask();
         long ticks = Math.max(20L, plugin.config().leaderboardRefreshSeconds() * 20L);
-        taskId = Bukkit.getScheduler().runTaskTimer(plugin, this::refreshAll, ticks, ticks).getTaskId();
+        taskId = Bukkit.getScheduler().runTaskTimer(plugin, guard.wrap(this::refreshAll), ticks, ticks).getTaskId();
         refreshAll();
+    }
+
+    public TaskGuard health() {
+        return guard;
     }
 
     public void stopTask() {
@@ -139,28 +146,85 @@ public final class LeaderboardManager {
             location.setYaw(0);
             location.setPitch(0);
         }
-        World world = location.getWorld();
-        if (world == null) {
-            return false;
-        }
-        String id = UUID.randomUUID().toString().substring(0, 8);
-        Board board = new Board(id, type, world.getName(),
-                location.getX(), location.getY(), location.getZ(), null);
-        boards.put(id, board);
-        TextDisplay display = render(board);
-        if (display == null) {
-            boards.remove(id);
+        String id = createAt(location, type);
+        if (id == null) {
             plugin.messages().send(player, "leaderboard-failed", Map.of());
             return false;
         }
+        reportCreated(player, type, id, location);
+        return true;
+    }
+
+    /**
+     * Places a board at an exact location. This is the path console and command
+     * blocks use: they cannot look at a block, so they pass coordinates.
+     * Returns the board id, or null when the board could not be created.
+     */
+    public String createAt(Location location, LeaderboardType type) {
+        if (location == null || type == null || location.getWorld() == null
+                || boards.size() >= MAX_BOARDS) {
+            return null;
+        }
+        // An explicit placement may name a chunk nobody has visited yet, for
+        // example from the console. Load it once so the display can spawn; the
+        // periodic refresh deliberately never force-loads chunks.
+        World world = location.getWorld();
+        if (!world.isChunkLoaded(location.getBlockX() >> 4, location.getBlockZ() >> 4)) {
+            world.getChunkAt(location.getBlockX() >> 4, location.getBlockZ() >> 4);
+        }
+        String id = UUID.randomUUID().toString().substring(0, 8);
+        Board board = new Board(id, type, location.getWorld().getName(),
+                location.getX(), location.getY(), location.getZ(), null);
+        boards.put(id, board);
+        if (render(board) == null) {
+            boards.remove(id);
+            return null;
+        }
         save();
-        plugin.messages().send(player, "leaderboard-created", Map.of(
+        return id;
+    }
+
+    private void reportCreated(CommandSender sender, LeaderboardType type, String id, Location location) {
+        plugin.messages().send(sender, "leaderboard-created", Map.of(
                 "type", type.title(),
                 "id", id,
                 "x", Integer.toString(location.getBlockX()),
                 "y", Integer.toString(location.getBlockY()),
                 "z", Integer.toString(location.getBlockZ())
         ));
+    }
+
+    /** Sender-facing helper for the console path, which already has a location. */
+    public boolean createAt(CommandSender sender, Location location, LeaderboardType type) {
+        if (boards.size() >= MAX_BOARDS) {
+            plugin.messages().send(sender, "leaderboard-limit", Map.of(
+                    "max", Integer.toString(MAX_BOARDS)));
+            return false;
+        }
+        String id = createAt(location, type);
+        if (id == null) {
+            plugin.messages().send(sender, "leaderboard-failed", Map.of());
+            return false;
+        }
+        reportCreated(sender, type, id, location);
+        return true;
+    }
+
+    /** Ids of the placed boards, for command completion and console use. */
+    public List<String> ids() {
+        return List.copyOf(boards.keySet());
+    }
+
+    /** Removes one board by id, which is the path console and command blocks use. */
+    public boolean removeById(CommandSender sender, String id) {
+        Board board = boards.get(id);
+        if (board == null) {
+            plugin.messages().send(sender, "leaderboard-unknown", Map.of("id", String.valueOf(id)));
+            return false;
+        }
+        String type = board.type().title();
+        remove(board);
+        plugin.messages().send(sender, "leaderboard-removed", Map.of("id", id, "type", type));
         return true;
     }
 
@@ -202,11 +266,44 @@ public final class LeaderboardManager {
 
     private void remove(Board board) {
         boards.remove(board.id());
-        Entity entity = board.entityId() == null ? null : Bukkit.getEntity(board.entityId());
+        Entity entity = liveEntity(board);
         if (entity != null) {
             entity.remove();
         }
         save();
+    }
+
+    /**
+     * Resolves the display that belongs to a board and removes the reason it can
+     * go missing: the entity id only resolves while its chunk is loaded, so a
+     * board placed in a chunk nobody has visited since the restart would be
+     * deleted from the file but leave its display floating in the world.
+     */
+    private Entity liveEntity(Board board) {
+        Entity entity = board.entityId() == null ? null : Bukkit.getEntity(board.entityId());
+        if (entity != null) {
+            return entity;
+        }
+        World world = Bukkit.getWorld(board.world());
+        Location location = board.location();
+        if (world == null || location == null) {
+            return null;
+        }
+        if (!world.isChunkLoaded(location.getBlockX() >> 4, location.getBlockZ() >> 4)) {
+            world.getChunkAt(location.getBlockX() >> 4, location.getBlockZ() >> 4);
+            entity = board.entityId() == null ? null : Bukkit.getEntity(board.entityId());
+            if (entity != null) {
+                return entity;
+            }
+        }
+        for (Entity nearby : world.getNearbyEntities(location, 1.5, 4.0, 1.5)) {
+            if (nearby instanceof TextDisplay display
+                    && board.id().equals(display.getPersistentDataContainer()
+                    .get(boardKey, PersistentDataType.STRING))) {
+                return display;
+            }
+        }
+        return null;
     }
 
     public void list(CommandSender sender) {
@@ -255,10 +352,17 @@ public final class LeaderboardManager {
                 return null;
             }
             String id = board.id();
-            display = world.spawn(location, TextDisplay.class, spawned -> {
-                style(spawned);
-                spawned.getPersistentDataContainer().set(boardKey, PersistentDataType.STRING, id);
-            });
+            try {
+                display = world.spawn(location, TextDisplay.class, spawned -> {
+                    style(spawned);
+                    spawned.getPersistentDataContainer().set(boardKey, PersistentDataType.STRING, id);
+                });
+            } catch (RuntimeException exception) {
+                plugin.getLogger().log(Level.WARNING, "Could not place leaderboard " + id
+                        + " at " + world.getName() + " " + location.getBlockX() + ","
+                        + location.getBlockY() + "," + location.getBlockZ(), exception);
+                return null;
+            }
             board.setEntityId(display.getUniqueId());
             save();
         }
