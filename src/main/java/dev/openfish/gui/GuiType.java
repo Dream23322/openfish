@@ -6,6 +6,7 @@ public enum GuiType {
     SPOTS,
     SPOT,
     STATS,
+    HISTORY,
     TOP,
     CONFIG,
     CONFIRM_DELETE

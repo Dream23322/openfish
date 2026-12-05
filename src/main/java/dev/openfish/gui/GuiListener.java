@@ -77,11 +77,15 @@ public final class GuiListener implements Listener {
             case "main-rod" -> plugin.gui().openRod(player);
             case "rod-enchant" -> handleRodEnchant(player, arg);
             case "rod-rename" -> beginRename(player);
+            case "rod-buy-level" -> handleBuyLevel(player);
+            case "rod-sell-junk" -> handleSellJunk(player);
             case "main-stats" -> {
                 PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
                 plugin.gui().openStats(player, stats);
             }
             case "main-top" -> plugin.gui().openTop(player, GuiManager.TopMode.BIGGEST, 1);
+            case "main-history", "stats-history" -> plugin.gui().openHistory(player, parse(arg, 1));
+            case "page-history" -> plugin.gui().openHistory(player, parse(arg, 1));
             case "main-config" -> plugin.gui().openConfig(player, 1);
             case "main-help" -> {
                 player.closeInventory();
@@ -109,6 +113,20 @@ public final class GuiListener implements Listener {
         if (plugin.rods().addRodEnchant(player, type)) {
             plugin.gui().openRod(player);
         }
+    }
+
+    private void handleBuyLevel(Player player) {
+        plugin.rods().buyRodLevel(player);
+        plugin.gui().openRod(player);
+    }
+
+    private void handleSellJunk(Player player) {
+        int sold = plugin.fishExpiry().sellAll(player);
+        if (sold <= 0) {
+            plugin.messages().send(player, "junk-none", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+        }
+        plugin.gui().openRod(player);
     }
 
     /**
@@ -258,6 +276,9 @@ public final class GuiListener implements Listener {
             plugin.gui().openSpot(player, arg.substring("spot:".length()));
         } else if ("spots".equals(arg)) {
             plugin.gui().openSpots(player, 1);
+        } else if ("stats".equals(arg)) {
+            PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+            plugin.gui().openStats(player, stats);
         } else {
             plugin.gui().openMain(player);
         }
