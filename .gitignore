@@ -1,0 +1,13 @@
+# Build output
+target/
+
+# IDE
+.idea/
+*.iml
+
+# Agent workspace
+.freebuff
+
+# OS
+.DS_Store
+Thumbs.db
