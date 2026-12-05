@@ -46,6 +46,10 @@ public final class LeaderboardManager {
     private static final int MAX_BOARDS = 50;
     private static final double REMOVE_RADIUS = 10.0;
     private static final int SEPARATOR_LENGTH = 30;
+    /** Written when the last board is removed, so the file is never 0 bytes. */
+    private static final String EMPTY_FILE =
+            "# OpenFish leaderboards: none are placed.\n"
+                    + "# Create one with /openfish leaderboard create <type> [world x y z].\n";
 
     private final OpenFishPlugin plugin;
     private final Path file;
@@ -443,6 +447,24 @@ public final class LeaderboardManager {
     }
 
     private boolean save() {
+        try {
+            FileUtil.writeAtomic(file, fileContent());
+            return true;
+        } catch (IOException exception) {
+            plugin.getLogger().log(Level.SEVERE, "Could not write leaderboards.yml", exception);
+            return false;
+        }
+    }
+
+    /**
+     * The file body for the current boards. An empty board set writes an
+     * explanatory comment instead of an empty document, which is what a cleared
+     * file used to look like once every board had been removed.
+     */
+    String fileContent() {
+        if (boards.isEmpty()) {
+            return EMPTY_FILE;
+        }
         YamlConfiguration yaml = new YamlConfiguration();
         for (Board board : boards.values()) {
             String base = "boards." + board.id() + ".";
@@ -455,13 +477,7 @@ public final class LeaderboardManager {
                 yaml.set(base + "entity", board.entityId().toString());
             }
         }
-        try {
-            FileUtil.writeAtomic(file, yaml.saveToString());
-            return true;
-        } catch (IOException exception) {
-            plugin.getLogger().log(Level.SEVERE, "Could not write leaderboards.yml", exception);
-            return false;
-        }
+        return yaml.saveToString();
     }
 
     private static final class Board {
