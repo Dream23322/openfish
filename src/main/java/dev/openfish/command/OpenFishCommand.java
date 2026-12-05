@@ -11,6 +11,7 @@ import dev.openfish.anticheat.AfkDetector;
 import dev.openfish.anticheat.AutoFishDetector;
 import dev.openfish.api.CustomRodView;
 import dev.openfish.config.OpenFishConfig;
+import dev.openfish.leaderboard.LeaderboardType;
 import dev.openfish.spot.CreateRequest;
 import dev.openfish.spot.Spot;
 import dev.openfish.spot.SpotException;
@@ -163,6 +164,16 @@ public final class OpenFishCommand {
                         .then(Commands.literal("wand").executes(this::autorodWand))
                         .then(Commands.literal("info").executes(this::autorodInfo))
                         .then(Commands.literal("clear").executes(this::autorodClear)))
+                .then(Commands.literal("leaderboard").requires(this::isAdmin)
+                        .executes(this::leaderboardList)
+                        .then(Commands.literal("create")
+                                .then(Commands.argument("type", StringArgumentType.word())
+                                        .suggests(leaderboardSuggestions())
+                                        .executes(this::leaderboardCreate)))
+                        .then(Commands.literal("remove").executes(this::leaderboardRemove))
+                        .then(Commands.literal("list").executes(this::leaderboardList))
+                        .then(Commands.literal("refresh").executes(this::leaderboardRefresh))
+                        .then(Commands.literal("clear").executes(this::leaderboardClear)))
                 .then(Commands.literal("rod")
                         .executes(this::rodClaim)
                         .then(Commands.literal("claim")
@@ -868,6 +879,71 @@ public final class OpenFishCommand {
         return plugin.autorod().clear(player) ? Command.SINGLE_SUCCESS : 0;
     }
 
+    private int leaderboardCreate(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        LeaderboardType type = LeaderboardType.parse(
+                StringArgumentType.getString(context, "type"));
+        if (type == null) {
+            plugin.messages().send(sender, "leaderboard-invalid-type", Map.of(
+                    "types", "best_streak, level, biggest, total"));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        return plugin.leaderboards().create(player, type) ? Command.SINGLE_SUCCESS : 0;
+    }
+
+    private int leaderboardRemove(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        return plugin.leaderboards().removeNearest(player) ? Command.SINGLE_SUCCESS : 0;
+    }
+
+    private int leaderboardClear(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        int removed = plugin.leaderboards().clear();
+        plugin.messages().send(sender, "leaderboard-cleared", Map.of(
+                "count", Integer.toString(removed)));
+        play(sender, removed > 0 ? UiSound.DELETE : UiSound.ERROR);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int leaderboardList(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        plugin.leaderboards().list(sender);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int leaderboardRefresh(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        plugin.leaderboards().refreshAll();
+        plugin.messages().send(sender, "leaderboard-refreshed", Map.of(
+                "count", Integer.toString(plugin.leaderboards().count())));
+        play(sender, UiSound.SUCCESS);
+        return Command.SINGLE_SUCCESS;
+    }
+
     /**
      * `/openfish rod` is the self-service claim path for ordinary players.
      * It gives the player their custom rod when eligible, and falls back to
@@ -1079,6 +1155,18 @@ public final class OpenFishCommand {
                 "player", target.getName(), "xp", Long.toString(xp)));
         play(sender, UiSound.SUCCESS);
         return Command.SINGLE_SUCCESS;
+    }
+
+    private SuggestionProvider<CommandSourceStack> leaderboardSuggestions() {
+        return (context, builder) -> {
+            String remaining = builder.getRemaining().toLowerCase(Locale.ROOT);
+            for (LeaderboardType type : LeaderboardType.values()) {
+                if (type.commandName().startsWith(remaining)) {
+                    builder.suggest(type.commandName());
+                }
+            }
+            return builder.buildFuture();
+        };
     }
 
     private SuggestionProvider<CommandSourceStack> rodEnchantSuggestions() {

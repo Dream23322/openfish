@@ -1,0 +1,425 @@
+package dev.openfish.leaderboard;
+
+import dev.openfish.OpenFishPlugin;
+import dev.openfish.stats.StatsManager;
+import dev.openfish.util.FileUtil;
+import dev.openfish.util.Text;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.Color;
+import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.TextDisplay;
+import org.bukkit.persistence.PersistentDataType;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.logging.Level;
+
+/**
+ * Placeable floating leaderboards.
+ *
+ * <p>Each board is a {@link TextDisplay} entity holding the whole top ten as one
+ * multi-line component, so it costs a single entity per board and reads exactly
+ * like the hologram boards players expect. Boards are stored in
+ * {@code leaderboards.yml} and refreshed on a timer; a display that was removed
+ * (chunk edits, world tools) is respawned the next time its chunk is loaded.</p>
+ */
+public final class LeaderboardManager {
+    private static final int MAX_BOARDS = 50;
+    private static final double REMOVE_RADIUS = 10.0;
+    private static final int SEPARATOR_LENGTH = 30;
+
+    private final OpenFishPlugin plugin;
+    private final Path file;
+    private final NamespacedKey boardKey;
+    private final Map<String, Board> boards = new LinkedHashMap<>();
+    private int taskId = -1;
+
+    public LeaderboardManager(OpenFishPlugin plugin) {
+        this.plugin = plugin;
+        this.file = plugin.getDataFolder().toPath().resolve("leaderboards.yml");
+        this.boardKey = new NamespacedKey(plugin, "leaderboard-id");
+    }
+
+    public void load() {
+        boards.clear();
+        if (!Files.exists(file)) {
+            return;
+        }
+        YamlConfiguration yaml = new YamlConfiguration();
+        try {
+            yaml.load(file.toFile());
+        } catch (IOException | InvalidConfigurationException exception) {
+            plugin.getLogger().log(Level.WARNING,
+                    "Could not read leaderboards.yml; no boards are active", exception);
+            return;
+        }
+        ConfigurationSection section = yaml.getConfigurationSection("boards");
+        if (section == null) {
+            return;
+        }
+        for (String key : section.getKeys(false)) {
+            ConfigurationSection entry = section.getConfigurationSection(key);
+            if (entry == null) {
+                continue;
+            }
+            LeaderboardType type = LeaderboardType.parse(entry.getString("type"));
+            String world = entry.getString("world");
+            if (type == null || world == null || world.isBlank()) {
+                plugin.getLogger().warning("Skipping incomplete leaderboard entry " + key);
+                continue;
+            }
+            UUID entity = null;
+            String rawEntity = entry.getString("entity");
+            if (rawEntity != null) {
+                try {
+                    entity = UUID.fromString(rawEntity);
+                } catch (IllegalArgumentException exception) {
+                    entity = null;
+                }
+            }
+            boards.put(key, new Board(key, type, world,
+                    entry.getDouble("x"), entry.getDouble("y"), entry.getDouble("z"), entity));
+        }
+        plugin.getLogger().info("Loaded " + boards.size() + " leaderboard(s)");
+    }
+
+    public void startTask() {
+        stopTask();
+        long ticks = Math.max(20L, plugin.config().leaderboardRefreshSeconds() * 20L);
+        taskId = Bukkit.getScheduler().runTaskTimer(plugin, this::refreshAll, ticks, ticks).getTaskId();
+        refreshAll();
+    }
+
+    public void stopTask() {
+        if (taskId != -1) {
+            Bukkit.getScheduler().cancelTask(taskId);
+            taskId = -1;
+        }
+    }
+
+    public void shutdown() {
+        stopTask();
+    }
+
+    public int count() {
+        return boards.size();
+    }
+
+    /** Creates a board above the block the player is looking at. */
+    public boolean create(Player player, LeaderboardType type) {
+        if (boards.size() >= MAX_BOARDS) {
+            plugin.messages().send(player, "leaderboard-limit", Map.of(
+                    "max", Integer.toString(MAX_BOARDS)));
+            return false;
+        }
+        Block target = player.getTargetBlockExact(6);
+        Location location;
+        if (target != null) {
+            location = target.getLocation().add(0.5, 1.25, 0.5);
+        } else {
+            location = player.getLocation().add(0, 2.5, 0);
+            location.setYaw(0);
+            location.setPitch(0);
+        }
+        World world = location.getWorld();
+        if (world == null) {
+            return false;
+        }
+        String id = UUID.randomUUID().toString().substring(0, 8);
+        Board board = new Board(id, type, world.getName(),
+                location.getX(), location.getY(), location.getZ(), null);
+        boards.put(id, board);
+        TextDisplay display = render(board);
+        if (display == null) {
+            boards.remove(id);
+            plugin.messages().send(player, "leaderboard-failed", Map.of());
+            return false;
+        }
+        save();
+        plugin.messages().send(player, "leaderboard-created", Map.of(
+                "type", type.title(),
+                "id", id,
+                "x", Integer.toString(location.getBlockX()),
+                "y", Integer.toString(location.getBlockY()),
+                "z", Integer.toString(location.getBlockZ())
+        ));
+        return true;
+    }
+
+    /** Removes the board closest to the player, within a small radius. */
+    public boolean removeNearest(Player player) {
+        Location location = player.getLocation();
+        Board nearest = null;
+        double best = Double.MAX_VALUE;
+        for (Board board : boards.values()) {
+            Location boardLocation = board.location();
+            if (boardLocation == null || location.getWorld() == null
+                    || !location.getWorld().getName().equals(board.world())) {
+                continue;
+            }
+            double distance = boardLocation.distanceSquared(location);
+            if (distance < best && Math.sqrt(distance) <= REMOVE_RADIUS) {
+                best = distance;
+                nearest = board;
+            }
+        }
+        if (nearest == null) {
+            plugin.messages().send(player, "leaderboard-none", Map.of());
+            return false;
+        }
+        remove(nearest);
+        plugin.messages().send(player, "leaderboard-removed", Map.of("id", nearest.id(),
+                "type", nearest.type().title()));
+        return true;
+    }
+
+    public int clear() {
+        int removed = 0;
+        for (Board board : new ArrayList<>(boards.values())) {
+            remove(board);
+            removed++;
+        }
+        return removed;
+    }
+
+    private void remove(Board board) {
+        boards.remove(board.id());
+        Entity entity = board.entityId() == null ? null : Bukkit.getEntity(board.entityId());
+        if (entity != null) {
+            entity.remove();
+        }
+        save();
+    }
+
+    public void list(CommandSender sender) {
+        if (boards.isEmpty()) {
+            plugin.messages().send(sender, "leaderboard-list-empty", Map.of());
+            return;
+        }
+        plugin.messages().send(sender, "leaderboard-list-header", Map.of(
+                "count", Integer.toString(boards.size())));
+        for (Board board : boards.values()) {
+            plugin.messages().send(sender, "leaderboard-list-entry", Map.of(
+                    "id", board.id(),
+                    "type", board.type().title(),
+                    "world", board.world(),
+                    "x", Integer.toString((int) Math.floor(board.x())),
+                    "y", Integer.toString((int) Math.floor(board.y())),
+                    "z", Integer.toString((int) Math.floor(board.z()))
+            ));
+        }
+    }
+
+    /** Rewrites every board whose chunk is loaded. */
+    public void refreshAll() {
+        for (Board board : new ArrayList<>(boards.values())) {
+            try {
+                render(board);
+            } catch (RuntimeException exception) {
+                plugin.getLogger().log(Level.WARNING,
+                        "Could not refresh leaderboard " + board.id(), exception);
+            }
+        }
+    }
+
+    private TextDisplay render(Board board) {
+        World world = Bukkit.getWorld(board.world());
+        if (world == null) {
+            return null;
+        }
+        Location location = board.location();
+        if (location == null) {
+            return null;
+        }
+        TextDisplay display = existing(world, location, board);
+        if (display == null) {
+            if (!world.isChunkLoaded(location.getBlockX() >> 4, location.getBlockZ() >> 4)) {
+                return null;
+            }
+            String id = board.id();
+            display = world.spawn(location, TextDisplay.class, spawned -> {
+                style(spawned);
+                spawned.getPersistentDataContainer().set(boardKey, PersistentDataType.STRING, id);
+            });
+            board.setEntityId(display.getUniqueId());
+            save();
+        }
+        display.text(text(board.type()));
+        return display;
+    }
+
+    /**
+     * Finds the display belonging to this board. The stored UUID only resolves
+     * while its chunk is loaded, so a nearby scan catches a display whose entity
+     * id changed after a world copy or a server crash.
+     */
+    private TextDisplay existing(World world, Location location, Board board) {
+        if (board.entityId() != null) {
+            Entity entity = Bukkit.getEntity(board.entityId());
+            if (entity instanceof TextDisplay display && display.isValid()) {
+                return display;
+            }
+        }
+        for (Entity nearby : world.getNearbyEntities(location, 1.5, 4.0, 1.5)) {
+            if (nearby instanceof TextDisplay display
+                    && board.id().equals(display.getPersistentDataContainer()
+                    .get(boardKey, PersistentDataType.STRING))) {
+                style(display);
+                board.setEntityId(display.getUniqueId());
+                return display;
+            }
+        }
+        return null;
+    }
+
+    private void style(TextDisplay display) {
+        display.setBillboard(Display.Billboard.CENTER);
+        display.setAlignment(TextDisplay.TextAlignment.CENTER);
+        display.setSeeThrough(false);
+        display.setShadowed(true);
+        display.setDefaultBackground(false);
+        display.setBackgroundColor(Color.fromARGB(0, 0, 0, 0));
+        display.setLineWidth(240);
+        display.setPersistent(true);
+        display.setInvulnerable(true);
+        display.setGravity(false);
+    }
+
+    private Component text(LeaderboardType type) {
+        List<StatsManager.LeaderboardEntry> entries = entries(type);
+        List<Component> lines = new ArrayList<>();
+        lines.add(Text.parse("<aqua><bold>" + type.title() + "</bold></aqua>"));
+        lines.add(Text.parse("<dark_gray>" + "-".repeat(SEPARATOR_LENGTH) + "</dark_gray>"));
+        if (entries.isEmpty()) {
+            lines.add(Text.parse("<gray>No catches yet"));
+        } else {
+            for (int index = 0; index < entries.size(); index++) {
+                StatsManager.LeaderboardEntry entry = entries.get(index);
+                lines.add(Text.parse("<white>" + (index + 1) + ". <aqua>" + entry.name()
+                        + " <dark_gray>- <white>" + entry.value()));
+            }
+        }
+        lines.add(Text.parse("<dark_gray>" + "-".repeat(SEPARATOR_LENGTH) + "</dark_gray>"));
+        Component result = Component.empty();
+        for (int index = 0; index < lines.size(); index++) {
+            if (index > 0) {
+                result = result.append(Component.newline());
+            }
+            result = result.append(lines.get(index));
+        }
+        return result;
+    }
+
+    private List<StatsManager.LeaderboardEntry> entries(LeaderboardType type) {
+        int limit = plugin.config().leaderboardSize();
+        return switch (type) {
+            case BEST_STREAK -> plugin.stats().topByStreak(limit);
+            case FISHING_LEVEL -> plugin.stats().topByLevel(limit);
+            case BIGGEST -> plugin.stats().topByBiggest(limit);
+            case TOTAL_FISH -> plugin.stats().topByTotal(limit);
+        };
+    }
+
+    private boolean save() {
+        YamlConfiguration yaml = new YamlConfiguration();
+        for (Board board : boards.values()) {
+            String base = "boards." + board.id() + ".";
+            yaml.set(base + "type", board.type().name());
+            yaml.set(base + "world", board.world());
+            yaml.set(base + "x", board.x());
+            yaml.set(base + "y", board.y());
+            yaml.set(base + "z", board.z());
+            if (board.entityId() != null) {
+                yaml.set(base + "entity", board.entityId().toString());
+            }
+        }
+        try {
+            FileUtil.writeAtomic(file, yaml.saveToString());
+            return true;
+        } catch (IOException exception) {
+            plugin.getLogger().log(Level.SEVERE, "Could not write leaderboards.yml", exception);
+            return false;
+        }
+    }
+
+    private static final class Board {
+        private final String id;
+        private final LeaderboardType type;
+        private final String world;
+        private final double x;
+        private final double y;
+        private final double z;
+        private UUID entityId;
+
+        private Board(String id, LeaderboardType type, String world,
+                      double x, double y, double z, UUID entityId) {
+            this.id = id;
+            this.type = type;
+            this.world = world;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.entityId = entityId;
+        }
+
+        String id() {
+            return id;
+        }
+
+        LeaderboardType type() {
+            return type;
+        }
+
+        String world() {
+            return world;
+        }
+
+        double x() {
+            return x;
+        }
+
+        double y() {
+            return y;
+        }
+
+        double z() {
+            return z;
+        }
+
+        UUID entityId() {
+            return entityId;
+        }
+
+        void setEntityId(UUID entityId) {
+            this.entityId = entityId;
+        }
+
+        Location location() {
+            World bukkitWorld = Bukkit.getWorld(world);
+            return bukkitWorld == null ? null : new Location(bukkitWorld, x, y, z);
+        }
+
+        @Override
+        public String toString() {
+            return type.name().toLowerCase(Locale.ROOT) + "@" + world + " " + x + "," + y + "," + z;
+        }
+    }
+}
