@@ -2,7 +2,7 @@ name: OpenFish
 version: '${project.version}'
 main: dev.openfish.OpenFishPlugin
 api-version: '1.21'
-description: Hypixel-style fishing spots, sized catches, and per-player fishing stats.
+description: Hypixel-style fishing spots, sized catches, junk coins, catch history and leaderboards.
 author: OpenFish
 permissions:
   openfish.admin:

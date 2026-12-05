@@ -11,7 +11,9 @@ import dev.openfish.config.OpenFishConfig;
 import dev.openfish.fishing.FishExpiry;
 import dev.openfish.fishing.FishingListener;
 import dev.openfish.fishing.FishItemFactory;
+import dev.openfish.fishing.JunkItemFactory;
 import dev.openfish.gui.GuiListener;
+import dev.openfish.leaderboard.LeaderboardManager;
 import dev.openfish.gui.GuiManager;
 import dev.openfish.rod.RodListener;
 import dev.openfish.rod.RodManager;
@@ -32,7 +34,9 @@ public final class OpenFishPlugin extends JavaPlugin {
     private AutorodManager autorod;
     private ToxicWater toxicWater;
     private FishItemFactory fishItems;
+    private JunkItemFactory junkItems;
     private FishExpiry fishExpiry;
+    private LeaderboardManager leaderboards;
     private AutoFishDetector autoFish;
     private AfkDetector afk;
     private GuiManager gui;
@@ -57,8 +61,12 @@ public final class OpenFishPlugin extends JavaPlugin {
         rods = new RodManager(this);
         rods.load();
         fishItems = new FishItemFactory(this);
+        junkItems = new JunkItemFactory(this);
         fishExpiry = new FishExpiry(this, fishItems);
         fishExpiry.start();
+        leaderboards = new LeaderboardManager(this);
+        leaderboards.load();
+        leaderboards.startTask();
         autorod = new AutorodManager(this);
         autorod.load();
         autorod.startTask();
@@ -103,6 +111,16 @@ public final class OpenFishPlugin extends JavaPlugin {
             getConfig().set("rods.enchant-levels", null);
             getLogger().info("Removed obsolete rods.enchant-levels; enchant points now unlock with rods.enchant-point-every.");
         }
+        // The old key only counted damage taken and included drowning, cactus
+        // and fall damage. Carry its value over to the new out-of-combat window.
+        if (getConfig().contains("autorod.damage-cooldown-seconds")) {
+            int legacy = getConfig().getInt("autorod.damage-cooldown-seconds", 60);
+            if (!getConfig().contains("combat.out-of-combat-seconds")) {
+                getConfig().set("combat.out-of-combat-seconds", legacy);
+            }
+            getConfig().set("autorod.damage-cooldown-seconds", null);
+            getLogger().info("Moved autorod.damage-cooldown-seconds to combat.out-of-combat-seconds (" + legacy + "s).");
+        }
     }
 
     @Override
@@ -115,6 +133,9 @@ public final class OpenFishPlugin extends JavaPlugin {
         }
         getServer().getScheduler().cancelTasks(this);
         HandlerList.unregisterAll(this);
+        if (leaderboards != null) {
+            leaderboards.shutdown();
+        }
         if (stats != null) {
             stats.saveNow();
         }
@@ -149,6 +170,14 @@ public final class OpenFishPlugin extends JavaPlugin {
 
     public FishItemFactory fishItems() {
         return fishItems;
+    }
+
+    public JunkItemFactory junkItems() {
+        return junkItems;
+    }
+
+    public LeaderboardManager leaderboards() {
+        return leaderboards;
     }
 
     public FishExpiry fishExpiry() {
