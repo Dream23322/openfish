@@ -1,0 +1,173 @@
+package dev.openfish.stats;
+
+import java.util.UUID;
+
+public final class PlayerStats {
+    private final UUID uuid;
+    private String name;
+    private int totalFish;
+    private double totalWeight;
+    private CatchRecord biggest;
+    private CatchRecord smallest;
+    private CatchRecord last;
+    private long xp;
+    private String rodName;
+    private String rodLore;
+    private int lureLevel;
+    private int luckLevel;
+    private boolean alertsEnabled;
+
+    public PlayerStats(UUID uuid, String name) {
+        this(uuid, name, 0, 0, null, null, null, 0, "", "", 0, 0, false);
+    }
+
+    public PlayerStats(UUID uuid, String name, int totalFish, double totalWeight,
+                       CatchRecord biggest, CatchRecord smallest, CatchRecord last) {
+        this(uuid, name, totalFish, totalWeight, biggest, smallest, last, 0, "", "", 0, 0, false);
+    }
+
+    public PlayerStats(UUID uuid, String name, int totalFish, double totalWeight,
+                       CatchRecord biggest, CatchRecord smallest, CatchRecord last,
+                       long xp, String rodName, String rodLore, int lureLevel, int luckLevel) {
+        this(uuid, name, totalFish, totalWeight, biggest, smallest, last,
+                xp, rodName, rodLore, lureLevel, luckLevel, false);
+    }
+
+    public PlayerStats(UUID uuid, String name, int totalFish, double totalWeight,
+                       CatchRecord biggest, CatchRecord smallest, CatchRecord last,
+                       long xp, String rodName, String rodLore, int lureLevel, int luckLevel,
+                       boolean alertsEnabled) {
+        this.uuid = uuid;
+        this.name = name == null ? "?" : name;
+        this.totalFish = Math.max(0, totalFish);
+        this.totalWeight = Math.max(0, totalWeight);
+        this.biggest = biggest;
+        this.smallest = smallest;
+        this.last = last;
+        this.xp = Math.max(0, xp);
+        this.rodName = rodName == null ? "" : rodName;
+        this.rodLore = rodLore == null ? "" : rodLore;
+        this.lureLevel = Math.max(0, Math.min(3, lureLevel));
+        this.luckLevel = Math.max(0, Math.min(3, luckLevel));
+        this.alertsEnabled = alertsEnabled;
+    }
+
+    public UUID uuid() {
+        return uuid;
+    }
+
+    public String name() {
+        return name;
+    }
+
+    public void setName(String name) {
+        if (name != null && !name.isBlank()) {
+            this.name = name;
+        }
+    }
+
+    public int totalFish() {
+        return totalFish;
+    }
+
+    public double totalWeight() {
+        return totalWeight;
+    }
+
+    public double averageWeight() {
+        return totalFish == 0 ? 0 : totalWeight / totalFish;
+    }
+
+    public CatchRecord biggest() {
+        return biggest;
+    }
+
+    public CatchRecord smallest() {
+        return smallest;
+    }
+
+    public CatchRecord last() {
+        return last;
+    }
+
+    public long xp() {
+        return xp;
+    }
+
+    public void setXp(long xp) {
+        this.xp = Math.max(0, xp);
+    }
+
+    public void addXp(long amount) {
+        if (amount > 0) {
+            this.xp = Math.max(0, this.xp + amount);
+        }
+    }
+
+    public String rodName() {
+        return rodName;
+    }
+
+    public void setRodName(String rodName) {
+        this.rodName = rodName == null ? "" : rodName;
+    }
+
+    public String rodLore() {
+        return rodLore;
+    }
+
+    public void setRodLore(String rodLore) {
+        this.rodLore = rodLore == null ? "" : rodLore;
+    }
+
+    public int lureLevel() {
+        return lureLevel;
+    }
+
+    public void setLureLevel(int lureLevel) {
+        this.lureLevel = Math.max(0, Math.min(3, lureLevel));
+    }
+
+    public int luckLevel() {
+        return luckLevel;
+    }
+
+    public void setLuckLevel(int luckLevel) {
+        this.luckLevel = Math.max(0, Math.min(3, luckLevel));
+    }
+
+    public boolean alertsEnabled() {
+        return alertsEnabled;
+    }
+
+    public void setAlertsEnabled(boolean alertsEnabled) {
+        this.alertsEnabled = alertsEnabled;
+    }
+
+    public RecordUpdate add(CatchRecord record, String playerName) {
+        CatchRecord previousBiggest = biggest;
+        CatchRecord previousSmallest = smallest;
+        boolean newBiggest = biggest == null || record.weightKg() > biggest.weightKg();
+        boolean newSmallest = smallest == null || record.weightKg() < smallest.weightKg();
+
+        if (newBiggest) {
+            biggest = record;
+        }
+        if (newSmallest) {
+            smallest = record;
+        }
+        totalFish++;
+        totalWeight += record.weightKg();
+        last = record;
+        setName(playerName);
+        return new RecordUpdate(newBiggest, newSmallest, previousBiggest, previousSmallest);
+    }
+
+    public record RecordUpdate(
+            boolean newBiggest,
+            boolean newSmallest,
+            CatchRecord previousBiggest,
+            CatchRecord previousSmallest
+    ) {
+    }
+}
