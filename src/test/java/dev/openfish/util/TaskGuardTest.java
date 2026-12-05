@@ -62,8 +62,12 @@ class TaskGuardTest {
     }
 
     @Test
-    void aSuccessfulRunIsNotAFailure() {
+    void aGuardStartsIdleAndCountsOnlyFailures() {
         TaskGuard guard = new TaskGuard("test", logger);
+        assertFalse(guard.healthy(60_000L));
+        assertEquals(0, guard.runs());
+        assertTrue(guard.describe(60_000L).startsWith("idle"));
+
         guard.wrap(() -> {
         }).run();
 
@@ -105,11 +109,4 @@ class TaskGuardTest {
         assertEquals(2, guard.failures());
     }
 
-    @Test
-    void idleGuardIsNotHealthy() {
-        TaskGuard guard = new TaskGuard("test", logger);
-        assertFalse(guard.healthy(60_000L));
-        assertEquals(0, guard.runs());
-        assertTrue(guard.describe(60_000L).startsWith("idle"));
-    }
 }

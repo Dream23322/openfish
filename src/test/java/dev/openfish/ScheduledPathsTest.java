@@ -1,13 +1,13 @@
 package dev.openfish;
 
-import dev.openfish.fishing.Junk;
-import dev.openfish.fishing.JunkType;
+import dev.openfish.util.TaskGuard;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
+
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -15,20 +15,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Exercises the two repeating tasks through the scheduler instead of calling
- * their code directly: the sweep is what sells junk automatically, and the
- * autorod check is what refuses to hand out a rod while the player is still in
- * combat.
+ * Exercises the repeating tasks through the scheduler instead of calling their
+ * code directly: the sweep is what sells junk automatically, the autorod check
+ * is what refuses to hand out a rod while the player is still in combat, and a
+ * guard is what keeps a throwing task scheduled.
  */
 class ScheduledPathsTest extends PluginTestBase {
-    private static final int VALUE = 42;
-
-    private ItemStack agedJunk() {
-        long lifetime = plugin.config().fishLifetimeSeconds() * 1000L;
-        return plugin.junkItems().create(new Junk(JunkType.RUSTY_CAN, VALUE, "Test Spot",
-                System.currentTimeMillis() - lifetime - 1_000L));
-    }
-
     @Test
     void thePeriodicSweepSellsAgedJunkAndStaysAlive() {
         PlayerMock player = server.addPlayer("Angler");
@@ -38,7 +30,7 @@ class ScheduledPathsTest extends PluginTestBase {
         server.getScheduler().performTicks(21);
 
         assertNull(player.getInventory().getItem(0), "the sweep must clear the aged junk");
-        assertEquals(VALUE, plugin.stats().coins(player.getUniqueId()),
+        assertEquals(42, plugin.stats().coins(player.getUniqueId()),
                 "the sweep is what pays for junk automatically");
         assertTrue(plugin.fishExpiry().health().runs() >= 1, "the sweep task must have run");
         assertEquals(0, plugin.fishExpiry().health().failures());
@@ -47,13 +39,29 @@ class ScheduledPathsTest extends PluginTestBase {
     @Test
     void freshJunkSurvivesTheSweep() {
         PlayerMock player = server.addPlayer("Angler");
-        player.getInventory().setItem(0, plugin.junkItems().create(
-                new Junk(JunkType.RUSTY_CAN, VALUE, "Test Spot", System.currentTimeMillis())));
+        player.getInventory().setItem(0,
+                junk(dev.openfish.fishing.JunkType.RUSTY_CAN, 42, System.currentTimeMillis()));
 
         server.getScheduler().performTicks(21);
 
         assertTrue(plugin.junkItems().isJunk(player.getInventory().getItem(0)));
         assertEquals(0, plugin.stats().coins(player.getUniqueId()));
+    }
+
+    @Test
+    void aThrowingRepeatingTaskKeepsRunningOnTheScheduler() {
+        TaskGuard guard = new TaskGuard("scheduled", plugin.getLogger());
+        AtomicInteger ran = new AtomicInteger();
+        server.getScheduler().runTaskTimer(plugin, guard.wrap(() -> {
+            ran.incrementAndGet();
+            throw new IllegalStateException("boom");
+        }), 1L, 1L);
+
+        server.getScheduler().performTicks(5);
+
+        assertTrue(ran.get() >= 4, "the task must keep firing after the first failure");
+        assertEquals(ran.get(), guard.runs());
+        assertEquals(ran.get(), guard.failures(), "every one of those runs threw");
     }
 
     private void createArea(PlayerMock player) {
@@ -67,7 +75,7 @@ class ScheduledPathsTest extends PluginTestBase {
     }
 
     @Test
-    void combatBlocksRodDeliveryUntilTheWindowIsOver() {
+    void combatBlocksRodDelivery() {
         PlayerMock player = server.addPlayer("Angler");
         createArea(player);
         plugin.getConfig().set("combat.out-of-combat-seconds", 60);
@@ -78,13 +86,25 @@ class ScheduledPathsTest extends PluginTestBase {
 
         assertFalse(plugin.rods().hasCustomRod(player), "no rod while the player is still in combat");
         assertTrue(plugin.autorod().inCombat(player.getUniqueId()));
+        assertEquals(0, plugin.autorod().health().failures());
+    }
 
-        // With the window elapsed the same tick hands the rod out.
-        plugin.getConfig().set("combat.out-of-combat-seconds", 0);
+    @Test
+    void theRodArrivesOnceTheWindowActuallyElapses() throws InterruptedException {
+        PlayerMock player = server.addPlayer("Angler");
+        createArea(player);
+        plugin.getConfig().set("combat.out-of-combat-seconds", 1);
+        plugin.autorod().recordCombat(player.getUniqueId());
+
+        server.getScheduler().performTicks(41);
+        assertFalse(plugin.rods().hasCustomRod(player), "still in combat after the first check");
+
+        Thread.sleep(1_100L);
+
         server.getScheduler().performTicks(41);
 
-        assertTrue(plugin.rods().hasCustomRod(player), "the rod arrives once the window is over");
-        assertTrue(plugin.autorod().health().runs() >= 1);
+        assertTrue(plugin.rods().hasCustomRod(player),
+                "the rod has to arrive once the cooldown has really passed");
         assertEquals(0, plugin.autorod().health().failures());
     }
 

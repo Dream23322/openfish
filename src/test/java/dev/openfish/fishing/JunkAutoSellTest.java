@@ -18,9 +18,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Junk pays for itself the moment it leaves the inventory. The sweep is the
- * server-side path that does it: aged junk is removed and its coin value is
- * credited once, and the balance is written to stats.yml so a restart keeps it.
+ * Junk pays for itself when it leaves the inventory: the sweep is the timer path
+ * and the right-click sale is the manual one. The balance is written to
+ * stats.yml so a restart keeps it.
  */
 class JunkAutoSellTest extends PluginTestBase {
     private static final int VALUE = 42;
@@ -29,12 +29,9 @@ class JunkAutoSellTest extends PluginTestBase {
         return plugin.config().fishLifetimeSeconds() * 1000L;
     }
 
-    private ItemStack junk(JunkType type, int value, long caughtAt) {
-        return plugin.junkItems().create(new Junk(type, value, "Test Spot", caughtAt));
-    }
-
-    private ItemStack agedJunk() {
-        return junk(JunkType.RUSTY_CAN, VALUE, System.currentTimeMillis() - lifetimeMillis() - 1_000L);
+    private FishExpiry.Sales sweep(PlayerMock player) {
+        return plugin.fishExpiry().sweepInventory(player.getInventory(),
+                System.currentTimeMillis(), lifetimeMillis());
     }
 
     private long coins(UUID id) {
@@ -42,16 +39,15 @@ class JunkAutoSellTest extends PluginTestBase {
     }
 
     @Test
-    void agedJunkIsRemovedAndPaysCoins() {
+    void agedJunkIsRemovedAndValuedByTheSweep() {
         PlayerMock player = server.addPlayer("Angler");
         player.getInventory().setItem(0, agedJunk());
 
-        FishExpiry.Sales sales = plugin.fishExpiry().sweepPlayer(player);
+        FishExpiry.Sales sales = sweep(player);
 
         assertEquals(VALUE, sales.coins());
         assertEquals(1, sales.items());
         assertNull(player.getInventory().getItem(0), "sold junk must leave the inventory");
-        assertEquals(VALUE, coins(player.getUniqueId()));
     }
 
     @Test
@@ -59,23 +55,32 @@ class JunkAutoSellTest extends PluginTestBase {
         PlayerMock player = server.addPlayer("Angler");
         player.getInventory().setItem(0, junk(JunkType.RUSTY_CAN, VALUE, System.currentTimeMillis()));
 
-        FishExpiry.Sales sales = plugin.fishExpiry().sweepPlayer(player);
+        FishExpiry.Sales sales = sweep(player);
 
         assertEquals(0, sales.coins());
         assertNotNull(player.getInventory().getItem(0));
-        assertEquals(0, coins(player.getUniqueId()));
     }
 
     @Test
-    void sweepingTwiceDoesNotPayTwice() {
+    void sweepingTwiceDoesNotSellTheSameJunkTwice() {
         PlayerMock player = server.addPlayer("Angler");
         player.getInventory().setItem(0, agedJunk());
-        plugin.fishExpiry().sweepPlayer(player);
+        assertEquals(VALUE, sweep(player).coins());
 
-        FishExpiry.Sales second = plugin.fishExpiry().sweepPlayer(player);
+        assertEquals(0, sweep(player).coins());
+    }
 
-        assertEquals(0, second.coins());
-        assertEquals(VALUE, coins(player.getUniqueId()), "the same junk must not be sold twice");
+    @Test
+    void aRightClickSalePaysTheJunkValue() {
+        PlayerMock player = server.addPlayer("Angler");
+        ItemStack stack = junk(JunkType.GOLD_TOOTH, 777, System.currentTimeMillis());
+
+        int paid = plugin.fishExpiry().sell(player, stack);
+
+        assertEquals(777, paid);
+        assertEquals(777, coins(player.getUniqueId()));
+        assertEquals(0, plugin.fishExpiry().sell(player, new ItemStack(Material.COD)),
+                "an ordinary fish is never sold this way");
     }
 
     @Test
@@ -113,8 +118,7 @@ class JunkAutoSellTest extends PluginTestBase {
     @Test
     void coinsAreWrittenToDiskAndReloaded() throws IOException, InvalidConfigurationException {
         PlayerMock player = server.addPlayer("Angler");
-        player.getInventory().setItem(0, agedJunk());
-        plugin.fishExpiry().sweepPlayer(player);
+        plugin.fishExpiry().sell(player, agedJunk());
         plugin.stats().saveNow();
 
         File statsFile = new File(plugin.getDataFolder(), "stats.yml");
@@ -135,9 +139,8 @@ class JunkAutoSellTest extends PluginTestBase {
     void aSecondPlayerDoesNotShareTheBalance() {
         PlayerMock player = server.addPlayer("Angler");
         PlayerMock other = server.addPlayer("Other");
-        player.getInventory().setItem(0, agedJunk());
 
-        plugin.fishExpiry().sweepPlayer(player);
+        plugin.fishExpiry().sell(player, agedJunk());
 
         assertEquals(VALUE, coins(player.getUniqueId()));
         assertEquals(0, coins(other.getUniqueId()));

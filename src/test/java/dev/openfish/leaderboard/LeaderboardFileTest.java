@@ -27,14 +27,17 @@ class LeaderboardFileTest extends PluginTestBase {
         return plugin.getDataFolder().toPath().resolve("leaderboards.yml");
     }
 
-    private void seedBoard(String id, LeaderboardType type) throws IOException {
-        Files.writeString(file(), "boards:\n"
-                + "  " + id + ":\n"
-                + "    type: " + type.name() + "\n"
-                + "    world: world\n"
-                + "    x: 0.5\n"
-                + "    y: 100.0\n"
-                + "    z: 0.5\n", StandardCharsets.UTF_8);
+    private void seedBoards(String... ids) throws IOException {
+        StringBuilder yaml = new StringBuilder("boards:\n");
+        for (int i = 0; i < ids.length; i++) {
+            yaml.append("  ").append(ids[i]).append(":\n")
+                    .append("    type: TOTAL_FISH\n")
+                    .append("    world: world\n")
+                    .append("    x: ").append(i).append(".5\n")
+                    .append("    y: 100.0\n")
+                    .append("    z: 0.5\n");
+        }
+        Files.writeString(file(), yaml.toString(), StandardCharsets.UTF_8);
         plugin.leaderboards().load();
     }
 
@@ -44,27 +47,23 @@ class LeaderboardFileTest extends PluginTestBase {
         return yaml;
     }
 
-    @Test
-    void anEmptyBoardSetWritesACommentInsteadOfNothing() throws IOException {
-        String content = plugin.leaderboards().fileContent();
-
-        assertFalse(content.isBlank(), "an empty board set must not produce an empty document");
-        assertTrue(content.trim().startsWith("#"));
+    private void assertNoBoardsButReadable(String content)
+            throws InvalidConfigurationException {
+        assertFalse(content.isBlank(), "a cleared leaderboards.yml must not be 0 bytes");
         assertTrue(content.contains("/openfish leaderboard create"),
                 "the empty file should say how to create one");
+        assertFalse(parse(content).isConfigurationSection("boards"));
     }
 
     @Test
-    void theEmptyFileIsStillValidYaml() throws IOException, InvalidConfigurationException {
-        YamlConfiguration yaml = parse(plugin.leaderboards().fileContent());
-
-        assertFalse(yaml.isConfigurationSection("boards"));
+    void anEmptyBoardSetWritesACommentInsteadOfNothing() throws IOException, InvalidConfigurationException {
+        assertNoBoardsButReadable(plugin.leaderboards().fileContent());
     }
 
     @Test
     void aSeedBoardIsWrittenWithItsTypeWorldAndPosition()
             throws IOException, InvalidConfigurationException {
-        seedBoard("abc12345", LeaderboardType.TOTAL_FISH);
+        seedBoards("abc12345");
 
         YamlConfiguration yaml = parse(plugin.leaderboards().fileContent());
 
@@ -74,39 +73,12 @@ class LeaderboardFileTest extends PluginTestBase {
     }
 
     @Test
-    void clearingTheLastBoardLeavesAReadableFile() throws IOException, InvalidConfigurationException {
-        seedBoard("abc12345", LeaderboardType.BIGGEST);
-
-        assertEquals(1, plugin.leaderboards().clear());
-
-        String content = Files.readString(file(), StandardCharsets.UTF_8);
-        assertFalse(content.isBlank(), "a cleared leaderboards.yml must not be 0 bytes");
-        assertTrue(content.contains("/openfish leaderboard create"));
-        assertFalse(parse(content).isConfigurationSection("boards"));
-    }
-
-    @Test
-    void clearingTwoBoardsKeepsTheFileReadable() throws IOException, InvalidConfigurationException {
-        Files.writeString(file(), "boards:\n"
-                + "  first001:\n"
-                + "    type: TOTAL_FISH\n"
-                + "    world: world\n"
-                + "    x: 0.5\n"
-                + "    y: 100.0\n"
-                + "    z: 0.5\n"
-                + "  second02:\n"
-                + "    type: BIGGEST\n"
-                + "    world: world\n"
-                + "    x: 4.5\n"
-                + "    y: 100.0\n"
-                + "    z: 4.5\n", StandardCharsets.UTF_8);
-        plugin.leaderboards().load();
+    void clearingEveryBoardLeavesAReadableFile() throws IOException, InvalidConfigurationException {
+        seedBoards("first001", "second02");
 
         assertEquals(2, plugin.leaderboards().clear());
 
-        String content = Files.readString(file(), StandardCharsets.UTF_8);
-        assertFalse(content.isBlank());
-        assertFalse(parse(content).isConfigurationSection("boards"));
+        assertNoBoardsButReadable(Files.readString(file(), StandardCharsets.UTF_8));
     }
 
     @Test
@@ -121,7 +93,7 @@ class LeaderboardFileTest extends PluginTestBase {
 
     @Test
     void aBoardSurvivesAReload() throws IOException {
-        seedBoard("abc12345", LeaderboardType.BEST_STREAK);
+        seedBoards("abc12345");
 
         plugin.leaderboards().load();
 

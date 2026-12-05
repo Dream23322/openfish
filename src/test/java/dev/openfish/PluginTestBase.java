@@ -1,5 +1,8 @@
 package dev.openfish;
 
+import dev.openfish.fishing.Junk;
+import dev.openfish.fishing.JunkType;
+import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.mockbukkit.mockbukkit.MockBukkit;
@@ -26,5 +29,16 @@ public abstract class PluginTestBase {
     @AfterEach
     void stopOpenFish() {
         MockBukkit.unmock();
+    }
+
+    /** One piece of junk with an explicit price and catch time. */
+    protected ItemStack junk(JunkType type, int value, long caughtAt) {
+        return plugin.junkItems().create(new Junk(type, value, "Test Spot", caughtAt));
+    }
+
+    /** Junk that has been in the inventory for longer than a catch lives. */
+    protected ItemStack agedJunk() {
+        long lifetime = plugin.config().fishLifetimeSeconds() * 1000L;
+        return junk(JunkType.RUSTY_CAN, 42, System.currentTimeMillis() - lifetime - 1_000L);
     }
 }

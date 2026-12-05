@@ -9,7 +9,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 
 import java.util.Map;
 
@@ -174,14 +173,4 @@ public final class FishExpiry {
         plugin.sounds().play(player, UiSound.SELL);
     }
 
-    /** Clears aged items from a player immediately, used by tests and admin tooling. */
-    public Sales sweepPlayer(Player player) {
-        PlayerInventory inventory = player.getInventory();
-        Sales sales = sweepInventory(inventory, System.currentTimeMillis(),
-                plugin.config().fishLifetimeSeconds() * 1000L);
-        if (sales.any()) {
-            credit(player, sales);
-        }
-        return sales;
-    }
 }
