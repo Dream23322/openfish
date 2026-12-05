@@ -1,5 +1,6 @@
 package dev.openfish;
 
+import dev.openfish.fishing.JunkType;
 import dev.openfish.util.TaskGuard;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -39,8 +40,7 @@ class ScheduledPathsTest extends PluginTestBase {
     @Test
     void freshJunkSurvivesTheSweep() {
         PlayerMock player = server.addPlayer("Angler");
-        player.getInventory().setItem(0,
-                junk(dev.openfish.fishing.JunkType.RUSTY_CAN, 42, System.currentTimeMillis()));
+        player.getInventory().setItem(0, junk(JunkType.RUSTY_CAN, 42, System.currentTimeMillis()));
 
         server.getScheduler().performTicks(21);
 
@@ -86,7 +86,19 @@ class ScheduledPathsTest extends PluginTestBase {
 
         assertFalse(plugin.rods().hasCustomRod(player), "no rod while the player is still in combat");
         assertTrue(plugin.autorod().inCombat(player.getUniqueId()));
+        assertTrue(plugin.autorod().health().runs() >= 1, "the rod check must run through its guard");
         assertEquals(0, plugin.autorod().health().failures());
+    }
+
+    @Test
+    void theLeaderboardRefreshRunsThroughItsGuard() {
+        // The refresh interval is 10 seconds, and the first refresh at enable
+        // time is not scheduled, so this waits for a real timer run.
+        server.getScheduler().performTicks(201);
+
+        assertTrue(plugin.leaderboards().health().runs() >= 1,
+                "the leaderboard refresh must run through its guard");
+        assertEquals(0, plugin.leaderboards().health().failures());
     }
 
     @Test

@@ -260,21 +260,30 @@ public final class LeaderboardManager {
     }
 
     public int clear() {
-        int removed = 0;
-        for (Board board : new ArrayList<>(boards.values())) {
-            remove(board);
-            removed++;
+        int removed = boards.size();
+        if (removed == 0) {
+            return 0;
         }
+        for (Board board : new ArrayList<>(boards.values())) {
+            boards.remove(board.id());
+            despawn(board);
+        }
+        save();
         return removed;
     }
 
     private void remove(Board board) {
         boards.remove(board.id());
+        despawn(board);
+        save();
+    }
+
+    /** Removes the display that belongs to a board, when one is loaded. */
+    private void despawn(Board board) {
         Entity entity = liveEntity(board);
         if (entity != null) {
             entity.remove();
         }
-        save();
     }
 
     /**
