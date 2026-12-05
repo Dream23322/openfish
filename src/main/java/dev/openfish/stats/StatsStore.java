@@ -9,8 +9,10 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -80,7 +82,11 @@ public final class StatsStore {
                         section.getString("rod-lore", ""),
                         section.getInt("lure-level", 0),
                         section.getInt("luck-level", 0),
-                        section.getBoolean("alerts-enabled", false)
+                        section.getBoolean("alerts-enabled", false),
+                        section.getLong("coins", 0),
+                        section.getInt("current-streak", 0),
+                        section.getInt("best-streak", 0),
+                        readHistory(section)
                 );
                 result.put(uuid, stats);
             } catch (RuntimeException exception) {
@@ -114,6 +120,50 @@ public final class StatsStore {
         );
     }
 
+    private static List<CatchRecord> readHistory(ConfigurationSection section) {
+        List<Map<?, ?>> raw = section.getMapList("history");
+        if (raw.isEmpty()) {
+            return List.of();
+        }
+        List<CatchRecord> history = new ArrayList<>(raw.size());
+        for (Map<?, ?> entry : raw) {
+            CatchRecord record = readMapRecord(entry);
+            if (record != null) {
+                history.add(record);
+            }
+        }
+        return history;
+    }
+
+    private static CatchRecord readMapRecord(Map<?, ?> entry) {
+        Object species = entry.get("species");
+        if (species == null) {
+            return null;
+        }
+        String key = String.valueOf(species);
+        return new CatchRecord(
+                key,
+                stringValue(entry.get("species-name"), key),
+                doubleValue(entry.get("weight")),
+                doubleValue(entry.get("length")),
+                stringValue(entry.get("spot-id"), ""),
+                stringValue(entry.get("spot-name"), "Open Water"),
+                longValue(entry.get("caught-at"))
+        );
+    }
+
+    private static String stringValue(Object value, String fallback) {
+        return value == null ? fallback : String.valueOf(value);
+    }
+
+    private static double doubleValue(Object value) {
+        return value instanceof Number number ? number.doubleValue() : 0;
+    }
+
+    private static long longValue(Object value) {
+        return value instanceof Number number ? number.longValue() : 0;
+    }
+
     public String toYaml(Collection<PlayerStats> players) {
         YamlConfiguration yaml = new YamlConfiguration();
         yaml.set("version", 1);
@@ -126,6 +176,9 @@ public final class StatsStore {
             yaml.set(base + "total", stats.totalFish());
             yaml.set(base + "total-weight", stats.totalWeight());
             yaml.set(base + "xp", stats.xp());
+            yaml.set(base + "coins", stats.coins());
+            yaml.set(base + "current-streak", stats.currentStreak());
+            yaml.set(base + "best-streak", stats.bestStreak());
             yaml.set(base + "rod-name", stats.rodName());
             yaml.set(base + "rod-lore", stats.rodLore());
             yaml.set(base + "lure-level", stats.lureLevel());
@@ -134,6 +187,13 @@ public final class StatsStore {
             writeRecord(yaml, base + "biggest.", stats.biggest());
             writeRecord(yaml, base + "smallest.", stats.smallest());
             writeRecord(yaml, base + "last.", stats.last());
+            List<Map<String, Object>> history = new ArrayList<>();
+            for (CatchRecord record : stats.history()) {
+                history.add(recordMap(record));
+            }
+            if (!history.isEmpty()) {
+                yaml.set(base + "history", history);
+            }
         }
         return yaml.saveToString();
     }
@@ -149,6 +209,18 @@ public final class StatsStore {
         yaml.set(base + "spot-id", record.spotId());
         yaml.set(base + "spot-name", record.spotName());
         yaml.set(base + "caught-at", record.caughtAt());
+    }
+
+    private static Map<String, Object> recordMap(CatchRecord record) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("species", record.speciesKey());
+        map.put("species-name", record.speciesName());
+        map.put("weight", record.weightKg());
+        map.put("length", record.lengthCm());
+        map.put("spot-id", record.spotId());
+        map.put("spot-name", record.spotName());
+        map.put("caught-at", record.caughtAt());
+        return map;
     }
 
     public boolean isReadOnly() {

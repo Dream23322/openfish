@@ -2,6 +2,7 @@ package dev.openfish.stats;
 
 import dev.openfish.OpenFishPlugin;
 import dev.openfish.fishing.Catch;
+import dev.openfish.fishing.SizeTier;
 import dev.openfish.util.Fmt;
 import org.bukkit.entity.Player;
 
@@ -17,6 +18,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 
 public final class StatsManager {
+    /** A catch of this rating or better keeps a catch streak alive. */
+    private static final SizeTier STREAK_MINIMUM = SizeTier.LARGE;
+
     private final OpenFishPlugin plugin;
     private final StatsStore store;
     private final Map<UUID, PlayerStats> players = new ConcurrentHashMap<>();
@@ -67,6 +71,11 @@ public final class StatsManager {
         return stats == null ? 0 : stats.xp();
     }
 
+    public long coins(UUID uuid) {
+        PlayerStats stats = players.get(uuid);
+        return stats == null ? 0 : stats.coins();
+    }
+
     public boolean alertsEnabled(UUID uuid) {
         PlayerStats stats = players.get(uuid);
         return stats != null && stats.alertsEnabled();
@@ -87,17 +96,18 @@ public final class StatsManager {
                 caught.spotName(),
                 caught.caughtAt()
         );
-        PlayerStats.RecordUpdate update = stats.add(record, player.getName());
+        boolean streakHit = caught.sizeTier().ordinal() >= STREAK_MINIMUM.ordinal();
+        PlayerStats.RecordUpdate update = stats.add(record, player.getName(), streakHit,
+                plugin.config().historySize());
         dirty.set(true);
         return update;
     }
 
     public List<LeaderboardEntry> topByBiggest(int limit) {
-        int size = Math.max(1, limit);
         return players.values().stream()
                 .filter(stats -> stats.totalFish() > 0 && stats.biggest() != null)
                 .sorted(Comparator.comparingDouble((PlayerStats stats) -> stats.biggest().weightKg()).reversed())
-                .limit(size)
+                .limit(Math.max(1, limit))
                 .map(stats -> new LeaderboardEntry(
                         stats.name(),
                         Fmt.kg(stats.biggest().weightKg()),
@@ -106,15 +116,38 @@ public final class StatsManager {
     }
 
     public List<LeaderboardEntry> topByTotal(int limit) {
-        int size = Math.max(1, limit);
         return players.values().stream()
                 .filter(stats -> stats.totalFish() > 0)
                 .sorted(Comparator.comparingInt(PlayerStats::totalFish).reversed())
-                .limit(size)
+                .limit(Math.max(1, limit))
                 .map(stats -> new LeaderboardEntry(
                         stats.name(),
                         Fmt.number(stats.totalFish()),
                         "total fish"))
+                .toList();
+    }
+
+    public List<LeaderboardEntry> topByLevel(int limit) {
+        return players.values().stream()
+                .filter(stats -> stats.totalFish() > 0 || stats.xp() > 0)
+                .sorted(Comparator.comparingLong(PlayerStats::xp).reversed())
+                .limit(Math.max(1, limit))
+                .map(stats -> new LeaderboardEntry(
+                        stats.name(),
+                        Integer.toString(plugin.rods().levelForXp(stats.xp())),
+                        "fishing level"))
+                .toList();
+    }
+
+    public List<LeaderboardEntry> topByStreak(int limit) {
+        return players.values().stream()
+                .filter(stats -> stats.bestStreak() > 0)
+                .sorted(Comparator.comparingInt(PlayerStats::bestStreak).reversed())
+                .limit(Math.max(1, limit))
+                .map(stats -> new LeaderboardEntry(
+                        stats.name(),
+                        Integer.toString(stats.bestStreak()),
+                        "best streak"))
                 .toList();
     }
 
