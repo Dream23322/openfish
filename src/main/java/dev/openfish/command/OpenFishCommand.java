@@ -23,6 +23,7 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
@@ -169,8 +170,18 @@ public final class OpenFishCommand {
                         .then(Commands.literal("create")
                                 .then(Commands.argument("type", StringArgumentType.word())
                                         .suggests(leaderboardSuggestions())
-                                        .executes(this::leaderboardCreate)))
-                        .then(Commands.literal("remove").executes(this::leaderboardRemove))
+                                        .executes(this::leaderboardCreate)
+                                        .then(Commands.argument("world", StringArgumentType.word())
+                                                .suggests(worldSuggestions())
+                                                .then(Commands.argument("x", IntegerArgumentType.integer())
+                                                        .then(Commands.argument("y", IntegerArgumentType.integer(-512, 2048))
+                                                                .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                                        .executes(this::leaderboardCreateAt)))))))
+                        .then(Commands.literal("remove")
+                                .executes(this::leaderboardRemove)
+                                .then(Commands.argument("id", StringArgumentType.word())
+                                        .suggests(leaderboardIdSuggestions())
+                                        .executes(this::leaderboardRemoveById)))
                         .then(Commands.literal("list").executes(this::leaderboardList))
                         .then(Commands.literal("refresh").executes(this::leaderboardRefresh))
                         .then(Commands.literal("clear").executes(this::leaderboardClear)))
@@ -594,6 +605,13 @@ public final class OpenFishCommand {
                 "minutes", Integer.toString(plugin.config().afkMinutes()),
                 "grace", Integer.toString(plugin.config().afkGraceSeconds())
         ));
+        plugin.messages().send(sender, "debug-tasks", Map.of(
+                "sweep", plugin.fishExpiry().health().describe(5_000L),
+                "autorod", plugin.autorod().health().describe(
+                        Math.max(10_000L, plugin.config().autorodCheckIntervalTicks() * 1_000L)),
+                "leaderboards", plugin.leaderboards().health().describe(
+                        Math.max(20_000L, plugin.config().leaderboardRefreshSeconds() * 2_000L))
+        ));
         if (tracked.isEmpty()) {
             plugin.messages().send(sender, "debug-empty", Map.of());
             return Command.SINGLE_SUCCESS;
@@ -899,16 +917,58 @@ public final class OpenFishCommand {
         return plugin.leaderboards().create(player, type) ? Command.SINGLE_SUCCESS : 0;
     }
 
+    /**
+     * Console and command-block path: the sender has no location, so the board
+     * is placed at the coordinates it passes instead of the block it looks at.
+     */
+    private int leaderboardCreateAt(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        LeaderboardType type = LeaderboardType.parse(
+                StringArgumentType.getString(context, "type"));
+        if (type == null) {
+            plugin.messages().send(sender, "leaderboard-invalid-type", Map.of(
+                    "types", "best_streak, level, biggest, total"));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        String worldName = StringArgumentType.getString(context, "world");
+        org.bukkit.World world = Bukkit.getWorld(worldName);
+        if (world == null) {
+            plugin.messages().send(sender, "leaderboard-no-world", Map.of("world", worldName));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        Location location = new Location(world,
+                IntegerArgumentType.getInteger(context, "x") + 0.5,
+                IntegerArgumentType.getInteger(context, "y"),
+                IntegerArgumentType.getInteger(context, "z") + 0.5);
+        return plugin.leaderboards().createAt(sender, location, type)
+                ? Command.SINGLE_SUCCESS : 0;
+    }
+
     private int leaderboardRemove(CommandContext<CommandSourceStack> context) {
         CommandSender sender = context.getSource().getSender();
         if (!requireAdmin(sender)) {
             return 0;
         }
-        Player player = playerOf(sender);
-        if (player == null) {
+        if (!(sender instanceof Player player)) {
+            // The console has no position, so it must name the board instead.
+            plugin.messages().send(sender, "leaderboard-remove-hint", Map.of());
             return 0;
         }
         return plugin.leaderboards().removeNearest(player) ? Command.SINGLE_SUCCESS : 0;
+    }
+
+    private int leaderboardRemoveById(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        return plugin.leaderboards().removeById(sender,
+                StringArgumentType.getString(context, "id")) ? Command.SINGLE_SUCCESS : 0;
     }
 
     private int leaderboardClear(CommandContext<CommandSourceStack> context) {
@@ -1157,6 +1217,30 @@ public final class OpenFishCommand {
         return Command.SINGLE_SUCCESS;
     }
 
+    private SuggestionProvider<CommandSourceStack> leaderboardIdSuggestions() {
+        return (context, builder) -> {
+            String remaining = builder.getRemaining().toLowerCase(Locale.ROOT);
+            for (String id : plugin.leaderboards().ids()) {
+                if (id.startsWith(remaining)) {
+                    builder.suggest(id);
+                }
+            }
+            return builder.buildFuture();
+        };
+    }
+
+    private SuggestionProvider<CommandSourceStack> worldSuggestions() {
+        return (context, builder) -> {
+            String remaining = builder.getRemaining().toLowerCase(Locale.ROOT);
+            for (org.bukkit.World world : Bukkit.getWorlds()) {
+                if (world.getName().toLowerCase(Locale.ROOT).startsWith(remaining)) {
+                    builder.suggest(world.getName());
+                }
+            }
+            return builder.buildFuture();
+        };
+    }
+
     private SuggestionProvider<CommandSourceStack> leaderboardSuggestions() {
         return (context, builder) -> {
             String remaining = builder.getRemaining().toLowerCase(Locale.ROOT);
@@ -1184,6 +1268,13 @@ public final class OpenFishCommand {
         }
         plugin.reloadConfig();
         plugin.getConfig().options().copyDefaults(true);
+        // Persist keys that a newer OpenFish added so the file on disk matches
+        // what the plugin is using after the reload.
+        plugin.saveConfig();
+        // The check intervals are captured when a task is scheduled, so a reload
+        // has to reschedule the background work for the new values to apply.
+        plugin.autorod().startTask();
+        plugin.leaderboards().startTask();
         plugin.messages().send(sender, "reloaded", Map.of());
         play(sender, UiSound.SUCCESS);
         return Command.SINGLE_SUCCESS;
