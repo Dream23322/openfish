@@ -1,15 +1,11 @@
 package dev.openfish.fishing;
 
-import dev.openfish.OpenFishPlugin;
+import dev.openfish.PluginTestBase;
 import org.bukkit.Material;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.inventory.ItemStack;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockbukkit.mockbukkit.MockBukkit;
-import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.io.File;
@@ -17,7 +13,6 @@ import java.io.IOException;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,24 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * server-side path that does it: aged junk is removed and its coin value is
  * credited once, and the balance is written to stats.yml so a restart keeps it.
  */
-class JunkAutoSellTest {
+class JunkAutoSellTest extends PluginTestBase {
     private static final int VALUE = 42;
-
-    private ServerMock server;
-    private OpenFishPlugin plugin;
-    private PlayerMock player;
-
-    @BeforeEach
-    void setUp() {
-        server = MockBukkit.mock();
-        plugin = MockBukkit.load(OpenFishPlugin.class);
-        player = server.addPlayer("Angler");
-    }
-
-    @AfterEach
-    void tearDown() {
-        MockBukkit.unmock();
-    }
 
     private long lifetimeMillis() {
         return plugin.config().fishLifetimeSeconds() * 1000L;
@@ -58,12 +37,13 @@ class JunkAutoSellTest {
         return junk(JunkType.RUSTY_CAN, VALUE, System.currentTimeMillis() - lifetimeMillis() - 1_000L);
     }
 
-    private long coins() {
-        return plugin.stats().coins(player.getUniqueId());
+    private long coins(UUID id) {
+        return plugin.stats().coins(id);
     }
 
     @Test
     void agedJunkIsRemovedAndPaysCoins() {
+        PlayerMock player = server.addPlayer("Angler");
         player.getInventory().setItem(0, agedJunk());
 
         FishExpiry.Sales sales = plugin.fishExpiry().sweepPlayer(player);
@@ -71,34 +51,36 @@ class JunkAutoSellTest {
         assertEquals(VALUE, sales.coins());
         assertEquals(1, sales.items());
         assertNull(player.getInventory().getItem(0), "sold junk must leave the inventory");
-        assertEquals(VALUE, coins());
+        assertEquals(VALUE, coins(player.getUniqueId()));
     }
 
     @Test
     void freshJunkStaysUntilItAgesOut() {
-        ItemStack fresh = junk(JunkType.RUSTY_CAN, VALUE, System.currentTimeMillis());
-        player.getInventory().setItem(0, fresh);
+        PlayerMock player = server.addPlayer("Angler");
+        player.getInventory().setItem(0, junk(JunkType.RUSTY_CAN, VALUE, System.currentTimeMillis()));
 
         FishExpiry.Sales sales = plugin.fishExpiry().sweepPlayer(player);
 
         assertEquals(0, sales.coins());
         assertNotNull(player.getInventory().getItem(0));
-        assertEquals(0, coins());
+        assertEquals(0, coins(player.getUniqueId()));
     }
 
     @Test
     void sweepingTwiceDoesNotPayTwice() {
+        PlayerMock player = server.addPlayer("Angler");
         player.getInventory().setItem(0, agedJunk());
         plugin.fishExpiry().sweepPlayer(player);
 
         FishExpiry.Sales second = plugin.fishExpiry().sweepPlayer(player);
 
         assertEquals(0, second.coins());
-        assertEquals(VALUE, coins(), "the same junk must not be sold twice");
+        assertEquals(VALUE, coins(player.getUniqueId()), "the same junk must not be sold twice");
     }
 
     @Test
     void sellAllEmptiesEveryJunkStackAndPaysTheTotal() {
+        PlayerMock player = server.addPlayer("Angler");
         player.getInventory().setItem(0, junk(JunkType.RUSTY_CAN, 10, System.currentTimeMillis()));
         player.getInventory().setItem(1, junk(JunkType.SUNKEN_COIN, 25, System.currentTimeMillis()));
         player.getInventory().setItem(2, new ItemStack(Material.COD));
@@ -109,13 +91,13 @@ class JunkAutoSellTest {
         assertNull(player.getInventory().getItem(0));
         assertNull(player.getInventory().getItem(1));
         assertEquals(Material.COD, player.getInventory().getItem(2).getType());
-        assertEquals(35, coins());
+        assertEquals(35, coins(player.getUniqueId()));
     }
 
     @Test
     void onlyJunkHasASellValue() {
-        ItemStack junk = junk(JunkType.RUSTY_CAN, VALUE, System.currentTimeMillis());
-        assertEquals(VALUE, plugin.fishExpiry().valueOf(junk));
+        assertEquals(VALUE, plugin.fishExpiry().valueOf(
+                junk(JunkType.RUSTY_CAN, VALUE, System.currentTimeMillis())));
         assertEquals(0, plugin.fishExpiry().valueOf(new ItemStack(Material.COD)));
         assertEquals(0, plugin.fishExpiry().valueOf(null));
     }
@@ -130,6 +112,7 @@ class JunkAutoSellTest {
 
     @Test
     void coinsAreWrittenToDiskAndReloaded() throws IOException, InvalidConfigurationException {
+        PlayerMock player = server.addPlayer("Angler");
         player.getInventory().setItem(0, agedJunk());
         plugin.fishExpiry().sweepPlayer(player);
         plugin.stats().saveNow();
@@ -145,19 +128,18 @@ class JunkAutoSellTest {
 
         plugin.stats().load();
 
-        assertEquals(VALUE, coins(), "coins must survive a load from disk");
+        assertEquals(VALUE, coins(id), "coins must survive a load from disk");
     }
 
     @Test
     void aSecondPlayerDoesNotShareTheBalance() {
+        PlayerMock player = server.addPlayer("Angler");
         PlayerMock other = server.addPlayer("Other");
         player.getInventory().setItem(0, agedJunk());
 
         plugin.fishExpiry().sweepPlayer(player);
 
-        assertEquals(VALUE, coins());
-        assertEquals(0, plugin.stats().coins(other.getUniqueId()));
-        assertFalse(plugin.stats().get(other.getUniqueId()) != null
-                && plugin.stats().get(other.getUniqueId()).coins() > 0);
+        assertEquals(VALUE, coins(player.getUniqueId()));
+        assertEquals(0, coins(other.getUniqueId()));
     }
 }

@@ -1,0 +1,88 @@
+package dev.openfish;
+
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.ServerMock;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Proves the upgrade path where it actually happens: the plugin boots against a
+ * config.yml written by the previous release and has to carry the configured
+ * out-of-combat cooldown over into the new key.
+ *
+ * <p>This does not use {@link PluginTestBase} on purpose: the legacy file has to
+ * be in the plugin's data folder before {@code onEnable} runs.</p>
+ */
+class BootMigrationTest {
+    private ServerMock server;
+    private OpenFishPlugin plugin;
+
+    @AfterEach
+    void tearDown() {
+        if (MockBukkit.isMocked()) {
+            MockBukkit.unmock();
+        }
+    }
+
+    private static String legacyConfig() throws IOException {
+        try (InputStream stream = BootMigrationTest.class.getClassLoader()
+                .getResourceAsStream("legacy-config-1.0.yml")) {
+            assertNotNull(stream, "the legacy config fixture must be on the test classpath");
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8)
+                    // A value that differs from the new default, otherwise the
+                    // assertion could pass even when the migration is skipped.
+                    .replace("damage-cooldown-seconds: 60", "damage-cooldown-seconds: 90");
+        }
+    }
+
+    /**
+     * MockBukkit names a plugin's data folder after {@code name-version} from
+     * plugin.yml, so the fixture has to be seeded there before the plugin is
+     * loaded.
+     */
+    private static String dataFolderName() throws IOException {
+        try (InputStream stream = BootMigrationTest.class.getClassLoader()
+                .getResourceAsStream("plugin.yml")) {
+            assertNotNull(stream, "plugin.yml must be on the test classpath");
+            YamlConfiguration description = YamlConfiguration.loadConfiguration(
+                    new InputStreamReader(stream, StandardCharsets.UTF_8));
+            return description.getString("name") + "-" + description.getString("version");
+        }
+    }
+
+    @Test
+    void aServerUpgradingFromTheOldReleaseKeepsItsCooldown() throws IOException {
+        server = MockBukkit.mock();
+        Path dataFolder = server.getPluginsFolder().toPath().resolve(dataFolderName());
+        Files.createDirectories(dataFolder);
+        Files.writeString(dataFolder.resolve("config.yml"), legacyConfig(), StandardCharsets.UTF_8);
+
+        plugin = MockBukkit.load(OpenFishPlugin.class);
+
+        assertTrue(plugin.isEnabled(), "the plugin must enable on an upgraded config");
+        assertEquals(dataFolder.toFile().getCanonicalFile(),
+                plugin.getDataFolder().getCanonicalFile(),
+                "the fixture has to sit in the data folder the plugin really reads");
+        assertEquals(90, plugin.config().combatSeconds(),
+                "the value the server was using must survive the upgrade");
+
+        String written = Files.readString(dataFolder.resolve("config.yml"), StandardCharsets.UTF_8);
+        assertTrue(written.contains("out-of-combat-seconds: 90"),
+                "the migrated value has to be written back to the file");
+        assertFalse(written.contains("damage-cooldown-seconds"),
+                "the obsolete key has to be removed from the file");
+    }
+}

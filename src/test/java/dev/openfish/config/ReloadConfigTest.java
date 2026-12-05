@@ -1,11 +1,7 @@
 package dev.openfish.config;
 
-import dev.openfish.OpenFishPlugin;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
+import dev.openfish.PluginTestBase;
 import org.junit.jupiter.api.Test;
-import org.mockbukkit.mockbukkit.MockBukkit;
-import org.mockbukkit.mockbukkit.ServerMock;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,25 +13,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /**
- * {@code /openfish reload} has to pick up edited values without rewriting
- * config.yml: saving would drop the comments and ordering an admin put in the
- * file.
+ * {@code /openfish reload} has to pick up edited values without writing
+ * config.yml: saving would rewrite the admin's file instead of leaving it alone.
  */
-class ReloadConfigTest {
-    private ServerMock server;
-    private OpenFishPlugin plugin;
-
-    @BeforeEach
-    void setUp() {
-        server = MockBukkit.mock();
-        plugin = MockBukkit.load(OpenFishPlugin.class);
-    }
-
-    @AfterEach
-    void tearDown() {
-        MockBukkit.unmock();
-    }
-
+class ReloadConfigTest extends PluginTestBase {
     private Path configFile() {
         return plugin.getDataFolder().toPath().resolve("config.yml");
     }
@@ -70,18 +51,16 @@ class ReloadConfigTest {
     }
 
     @Test
-    void reloadDoesNotWriteTheFileAtAll() throws IOException, InterruptedException {
+    void reloadDoesNotWriteTheFileAtAll() throws IOException {
         Path config = configFile();
-        Files.writeString(config, Files.readString(config, StandardCharsets.UTF_8),
-                StandardCharsets.UTF_8);
-        FileTime written = Files.getLastModifiedTime(config);
-        // Give the file system a distinct timestamp for the write a reload used
-        // to perform, so the comparison cannot pass just because it was fast.
-        Thread.sleep(25L);
+        // A write sets the modification time to now, so pinning the stamp makes
+        // a write visible no matter how fast it is.
+        FileTime pinned = FileTime.fromMillis(946_684_800_000L); // 2000-01-01
+        Files.setLastModifiedTime(config, pinned);
 
         plugin.reloadRuntimeConfig();
 
-        assertEquals(written, Files.getLastModifiedTime(config),
+        assertEquals(pinned, Files.getLastModifiedTime(config),
                 "a reload must not write config.yml");
     }
 

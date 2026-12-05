@@ -1,13 +1,9 @@
 package dev.openfish.leaderboard;
 
-import dev.openfish.OpenFishPlugin;
+import dev.openfish.PluginTestBase;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockbukkit.mockbukkit.MockBukkit;
-import org.mockbukkit.mockbukkit.ServerMock;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,21 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>Boards are seeded through leaderboards.yml and read back with the
  * manager's loader, so the test does not need a client or a display entity.</p>
  */
-class LeaderboardFileTest {
-    private ServerMock server;
-    private OpenFishPlugin plugin;
-
-    @BeforeEach
-    void setUp() {
-        server = MockBukkit.mock();
-        plugin = MockBukkit.load(OpenFishPlugin.class);
-    }
-
-    @AfterEach
-    void tearDown() {
-        MockBukkit.unmock();
-    }
-
+class LeaderboardFileTest extends PluginTestBase {
     private Path file() {
         return plugin.getDataFolder().toPath().resolve("leaderboards.yml");
     }

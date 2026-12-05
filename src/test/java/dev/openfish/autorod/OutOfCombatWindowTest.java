@@ -1,15 +1,11 @@
 package dev.openfish.autorod;
 
-import dev.openfish.OpenFishPlugin;
+import dev.openfish.PluginTestBase;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockbukkit.mockbukkit.MockBukkit;
-import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.util.UUID;
@@ -22,21 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * window is checked on the wall clock by the task, with an explicit clock for
  * the expiry assertions so the test does not have to sleep.
  */
-class OutOfCombatWindowTest {
-    private ServerMock server;
-    private OpenFishPlugin plugin;
-
-    @BeforeEach
-    void setUp() {
-        server = MockBukkit.mock();
-        plugin = MockBukkit.load(OpenFishPlugin.class);
-    }
-
-    @AfterEach
-    void tearDown() {
-        MockBukkit.unmock();
-    }
-
+class OutOfCombatWindowTest extends PluginTestBase {
     private void windowSeconds(int seconds) {
         plugin.getConfig().set("combat.out-of-combat-seconds", seconds);
     }
