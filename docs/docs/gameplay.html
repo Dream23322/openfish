@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0a0f">
+  <title>Gameplay guide — OpenFish docs</title>
+  <meta name="description" content="How OpenFish fishing spots, catch sizes, fish tiers, custom rods, junk coins, autorod areas, leaderboards and anticheat work.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs-page">
+  <div class="page-backdrop" aria-hidden="true"></div>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../index.html">
+        <img src="../assets/logo.svg" alt="" width="34" height="34">
+        <span>OpenFish</span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="../index.html">Overview</a>
+        <a href="index.html" aria-current="page">Docs</a>
+        <a href="api.html">API</a>
+        <a href="https://github.com/Dream23322/openfish">GitHub</a>
+        <a class="nav-cta" href="index.html#install">Get started</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container docs-shell">
+    <aside class="docs-sidebar">
+      <nav aria-label="Documentation">
+        <p class="sidebar-title">Documentation</p>
+        <a href="index.html">Getting started</a>
+        <a href="commands.html">Commands &amp; permissions</a>
+        <a href="configuration.html">Configuration</a>
+        <a href="gameplay.html" aria-current="page">Gameplay guide</a>
+        <a href="api.html">Developer API</a>
+        <a href="faq.html">FAQ</a>
+        <p class="sidebar-title">Reference</p>
+        <a href="../api/index.html">Javadoc</a>
+        <a href="https://github.com/Dream23322/openfish">Source code</a>
+      </nav>
+    </aside>
+
+    <main class="docs-content" id="main">
+      <h1>Gameplay guide</h1>
+      <p class="docs-lede">
+        A tour of the loop your players actually see: water becomes a spot, a bite becomes a
+        sized catch, catches become XP and coins, and both buy a better rod.
+      </p>
+
+      <h2 id="spots">Fishing spots</h2>
+      <p>
+        A spot is a saved volume of water with an id, a name, a world, a shape, a block count
+        and a quality score from 0 to 100. Spots are created by admins and stored in
+        <code>spots.yml</code>; they survive restarts and plugin reloads.
+      </p>
+
+      <p>Two creation modes:</p>
+      <ul>
+        <li><strong>Flood fill</strong> (<code>/openfish create</code>) follows connected water from the block you are looking at. Use it for natural ponds, lakes and rivers.</li>
+        <li><strong>Shapes</strong> (<code>radius=8 shape=sphere</code>) carve a circle, square, sphere or cube. Shapes need a radius and are bounded by <code>spots.max-radius</code>.</li>
+      </ul>
+
+      <p>
+        Quality is derived from the spot's size, so a larger, deeper body of water produces
+        better catches than a two-block puddle. Quality feeds the size roll and the XP
+        quality bonus. A spot can be disabled with <code>/openfish toggle</code> without being
+        deleted.
+      </p>
+
+      <p>With <code>spots.toxic-water: true</code>, standing in a spot's water deals one heart per second as generic kill damage. Armor, Protection and Resistance do not reduce it, so mark hazardous fishing grounds deliberately.</p>
+
+      <h2 id="catches">Catches, size and records</h2>
+      <p>
+        OpenFish replaces the item that comes out of the water, not the vanilla cast-and-reel
+        action. Every catch is one of two things: a fish species, or a piece of junk.
+      </p>
+
+      <p>A fish item records:</p>
+      <ul>
+        <li>the species and its rarity tier (1-10),</li>
+        <li>a rolled weight between the species' minimum and maximum,</li>
+        <li>a rolled length for that weight,</li>
+        <li>the spot where it was caught.</li>
+      </ul>
+
+      <p>
+        The size roll is a percentile inside the species range, then biased upward by spot
+        quality, Luck of the Sea, rain and kelp or seagrass in the bobber's water column.
+        The tunables are <code>sizes.quality-min</code>, <code>sizes.quality-max</code>,
+        <code>sizes.luck-bonus</code>, <code>sizes.rain-bonus</code> and
+        <code>sizes.kelp-bonus</code>.
+      </p>
+
+      <p>
+        The first catch of a species, the biggest and the smallest are tracked per player.
+        Big records can show a title and chat line, and every catch is added to the history
+        shown in <code>/openfish gui</code>.
+      </p>
+
+      <div class="tip">
+        <p><strong>Eating a catch.</strong> Right-click a custom fish to eat it. Bigger fish restore more hunger and grant a longer Regeneration burst, and the fish can be eaten even at a full hunger bar.</p>
+      </div>
+
+      <p>
+        A catch left on the ground is moved into the catcher's inventory after
+        <code>fishing.catch-pickup-seconds</code> (3 by default). If the inventory is full it
+        stays on the ground and the player gets an inventory-full action bar notice. Fish left
+        in an inventory are cleared after <code>fishing.fish-lifetime-seconds</code> (180 by
+        default); junk is sold when that happens.
+      </p>
+
+      <h2 id="tiers">Fish tiers and bait</h2>
+      <p>
+        Every species has a tier from 1 (everyday pond fish) to 10 (whales and other monsters
+        of the deep), derived from its spawn weight. Bait gates what you can hook:
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Bait level</th><th>Upgrade cost</th><th>Fish tiers</th></tr></thead>
+          <tbody>
+            <tr><td>1 (start)</td><td>—</td><td>1-2</td></tr>
+            <tr><td>2</td><td>100 coins</td><td>1-4</td></tr>
+            <tr><td>3</td><td>150 coins</td><td>1-6</td></tr>
+            <tr><td>4</td><td>200 coins</td><td>1-8</td></tr>
+            <tr><td>5</td><td>250 coins</td><td>1-10</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>The bait button in <code>/openfish gui</code> buys the next level. Bait is a player-wide upgrade, not a consumable.</p>
+
+      <h2 id="rods">Custom rods</h2>
+      <p>
+        Each player owns at most one custom rod. It is bound to them: another player cannot
+        use it, and it follows the same <code>openfish.nofish</code> gate as fishing itself.
+        Claim one with <code>/openfish rod</code>.
+      </p>
+
+      <h3 id="rod-xp">XP and levels</h3>
+      <p>
+        A catch's XP comes from the species base XP plus a logarithmic weight bonus, times the
+        spot-quality bonus, with a multiplier for larger catch ratings. By default the gap to
+        the next level starts at 250 XP and grows by 75 per level:
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>To reach</th><th>Total XP</th><th>Gap from previous level</th></tr></thead>
+          <tbody>
+            <tr><td>Level 2</td><td>250</td><td>250</td></tr>
+            <tr><td>Level 3</td><td>575</td><td>325</td></tr>
+            <tr><td>Level 4</td><td>975</td><td>400</td></tr>
+            <tr><td>Level 5</td><td>1,450</td><td>475</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>The default cap is level 30 (<code>rods.max-level</code>). The curve is controlled by <code>rods.xp-per-level</code> and <code>rods.xp-step-per-level</code>.</p>
+
+      <p>
+        Catch XP also rewards rarity. A tier-N catch is multiplied by
+        <code>1 + rods.tier-xp-bonus × (N - 1)</code>; the default
+        <code>rods.tier-xp-bonus: 0.2</code> makes a tier-10 catch worth 2.8× a tier-1
+        catch at the same weight. Bait therefore levels the rod as well as opening
+        deeper water.
+      </p>
+
+      <div class="note">
+        <p><strong>External progression.</strong> Set <code>rods.internal-xp: false</code> when another plugin should own XP. Catches then award nothing, but the API still reads and writes the same stored record and rod. See the <a href="api.html">developer API</a>.</p>
+      </div>
+
+      <h3 id="ranks">Ranks</h3>
+      <p>
+        The level track is split into six named ranks: Deckhand, Angler, Veteran,
+        Mariner, Captain and Legend. At the default 30 levels each rank covers five
+        levels. Reaching a new rank pays <code>rods.rank-reward-coins</code> (150 by
+        default), shows a title and chat line, and upgrades the rod's cosmetic rank
+        line; set <code>rods.broadcast-ranks: true</code> to tell the whole server.
+        Custom names and lore are never overwritten.
+      </p>
+
+      <h3 id="boss-bar">Progression HUD</h3>
+      <p>
+        With <code>feedback.boss-bar: true</code>, one Adventure boss bar sits at the
+        top of the screen. It shows the current level and its XP gap, fills as the
+        level completes, and takes the rank's colour. With
+        <code>feedback.boss-bar-streak: true</code> it also shows the current streak
+        and its XP bonus. The bar appears on XP gain and hides after
+        <code>feedback.boss-bar-seconds</code> (8); <code>0</code> keeps it visible
+        until logout. Level-ups flash the reward for three seconds, rank-ups flash
+        the new rank, and level 30 reads <code>FISHING MAX</code>.
+      </p>
+
+      <h3 id="streaks">Streaks</h3>
+      <p>
+        A fish keeps the catch streak and junk breaks it. Every step adds
+        <code>fishing.streak-xp-bonus</code> XP and
+        <code>fishing.streak-coin-bonus</code> junk coins (5% by default), up to
+        <code>fishing.streak-max-steps</code> steps (10). A 10, 25 and 50 streak also
+        pays <code>fishing.streak-milestone-coins</code>. The catch action bar and the
+        boss bar show the live multiplier, so Weight's extra junk chance while
+        sneaking is a real risk/reward choice.
+      </p>
+
+      <h3 id="rod-cosmetics">Name and lore</h3>
+      <p>
+        Custom lore unlocks at <code>rods.lore-level</code> (5) and a custom name at
+        <code>rods.name-level</code> (10). Both also need their permission node and must pass
+        the safe-text filters: names allow letters, numbers, spaces, underscores and dashes
+        (1-24 characters); lore allows plain letters, numbers and simple punctuation (1-80
+        characters). MiniMessage and colour codes are rejected, as are names that imitate
+        expensive items.
+      </p>
+      <p>
+        An anvil may repair or safely rename a custom rod, but it cannot add or replace its
+        enchantments. Enchanting tables and <code>/enchant</code> are denied for custom rods;
+        use the rod menu or <code>/openfish rod enchant</code> instead.
+      </p>
+
+      <h3 id="enchant-points">Enchant points</h3>
+      <p>
+        Every <code>rods.enchant-point-every</code> levels (2 by default) grants one enchant
+        point, starting at level 2. At the default 30 levels that is <strong>15 points</strong>,
+        while maxing all three enchantments costs 30. The build is a choice: spend the pool
+        where it helps your water, then change it later. Raising
+        <code>rods.max-level</code> earns three points per
+        <code>rods.max-enchant-level</code> in total. Points are spent one at a time:
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Enchantment</th><th>Effect per level</th></tr></thead>
+          <tbody>
+            <tr><td>Lure</td><td>Shortens the wait for a bite.</td></tr>
+            <tr><td>Luck of the Sea</td><td>Improves catch quality and the size roll.</td></tr>
+            <tr><td>Weight</td><td>+10% coin value on junk. While sneaking, +5 percentage points of junk chance per level.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        A rod can never keep more enchant levels than the player's stored-XP level pays for.
+        If the pool shrinks (an XP cut, an API call that lowers XP, or a config change), Lure,
+        Luck and Weight are reset and the level's whole pool becomes available again, with a
+        chat notice. The check runs on login, on the periodic rod refresh, when a rod is used
+        and when a container is opened.
+      </p>
+
+      <p>
+        <strong>Respec.</strong> <code>/openfish rod respec</code>, or double-clicking the
+        reset button at slot 31 of the rod menu, clears Lure, Luck and Weight and returns
+        every point to the pool. It costs <code>rods.respec-cost</code> (250 coins) and is
+        refused when no points are spent or the balance is too low. The rod menu shows a
+        text progress bar, the next unlock and the real <code>used/available</code> budget
+        next to the button.
+      </p>
+
+      <h2 id="junk">Junk, coins and buying levels</h2>
+      <p>
+        Each catch has a <code>fishing.junk-chance</code> chance (15% by default) to be junk
+        instead of a fish. Junk carries its own coin value. It sells itself the moment it
+        leaves the inventory: either because it expired after
+        <code>fishing.fish-lifetime-seconds</code>, because the player right-clicked it, or
+        because they used the sell button in <code>/openfish gui</code>.
+      </p>
+
+      <p>Coins buy two things:</p>
+      <ul>
+        <li><strong>Rod levels.</strong> A level costs <code>rods.level-cost-base</code> plus <code>rods.level-cost-per-level</code> for every level above the first: 100, 150, 200, ... by default.</li>
+        <li><strong>Bait.</strong> The four upgrades cost 100, 150, 200 and 250 coins.</li>
+      </ul>
+
+      <p>Bought levels go through the normal XP and upgrade event path, so a plugin that vetoes the gain also gets its coins refunded.</p>
+
+      <h2 id="collection">Collection log</h2>
+      <p>
+        Every species you catch is logged with its first-catch date, count and
+        personal-best weight and length. Open the log from slot 24 of
+        <code>/openfish gui</code>; each tier has its own page with
+        <code>caught/total</code> in the header. Uncaught species show
+        <code>???</code> with a tier and a hint.
+      </p>
+      <p>
+        The first catch of a species pays
+        <code>collection.first-catch-coins-per-tier</code> × its fish tier (5 by
+        default), plays a <code>NEW SPECIES</code> title and marks the catch line with
+        <code>NEW</code>. Completing a tier pays
+        <code>collection.tier-reward-coins</code> (200) and announces it. Two
+        achievements track 25 and all 92 species, and a <code>species</code>
+        leaderboard ranks players by unique discoveries. Set
+        <code>collection.enabled: false</code> to stop recording and paying.
+      </p>
+
+      <h2 id="autorod">Autorod areas</h2>
+      <p>An autorod area is a cuboid where OpenFish manages the player's rod for them:</p>
+      <ol>
+        <li>Run <code>/openfish autorod wand</code> and select two corners with left-click and right-click.</li>
+        <li>Run <code>/openfish autorod</code> to save the area.</li>
+        <li>A player who enters without a fishing rod receives their custom rod after being out of combat for <code>combat.out-of-combat-seconds</code> (60 by default).</li>
+        <li>Leaving the area removes the player's OpenFish rod and fish from their inventory.</li>
+      </ol>
+
+      <p>
+        Only real combat restarts the window: damage from mobs, players, projectiles and
+        explosions, and damage the player deals. Environmental damage such as drowning,
+        falling, cactus, lava and hunger is ignored, so a fisher in the water is never locked
+        out of their rod. Set <code>autorod.prevent-damage: true</code> to cancel ordinary
+        damage inside the area.
+      </p>
+
+      <p>A full inventory never causes OpenFish to drop a rod. The player is notified and can request one again once there is space.</p>
+
+      <h2 id="leaderboards">Leaderboards</h2>
+      <p>Place a floating top-ten board above the block you are looking at:</p>
+      <pre><code>/openfish leaderboard create level
+/openfish leaderboard create biggest
+/openfish leaderboard create total
+/openfish leaderboard create best_streak
+/openfish leaderboard create species</code></pre>
+
+      <p>
+        Boards are stored in <code>leaderboards.yml</code> and refreshed every
+        <code>leaderboards.refresh-seconds</code> (10 by default). Each uses
+        <code>stats.leaderboard-size</code> entries. <code>list</code>, <code>remove</code>,
+        <code>refresh</code> and <code>clear</code> manage them.
+      </p>
+
+      <p>
+        Every player can read a different ranking from the same board. Looking at a board
+        within a few blocks and swinging (left-click) cycles that player through best streak,
+        level, biggest, total and species. The toggle is per player and per board, is not
+        saved, and does not change what everyone else sees.
+      </p>
+
+      <h2 id="anticheat">Anticheat and AFK</h2>
+      <p>Two checks run on completed cast/reel cycles inside a rolling window:</p>
+      <ul>
+        <li><strong>AutoFish/Cast</strong> compares the recast delay (reel to the next cast).</li>
+        <li><strong>AutoFish/Reel</strong> compares the cast-to-reel time.</li>
+      </ul>
+
+      <p>
+        Either check flags when at least <code>anticheat.min-catches</code> cycles (8) exist in
+        a window of at most <code>anticheat.sample-size</code> cycles (15) and every sampled
+        interval spans no more than <code>anticheat.tolerance-ticks</code> (3 ticks, 150 ms).
+        Alerts go to players with <code>openfish.alerts</code> who enabled them with
+        <code>/openfish alerts</code>, and always to the console.
+      </p>
+
+      <p>
+        A manual reel less than 1.5 seconds after the cast is an early cancel (rod spam) and
+        never enters the sample window. An actual catch is always sampled, however short the
+        bite was, so a fast Lure bite still counts.
+      </p>
+
+      <p>
+        Each alert fills one segment of a strike bar. When the bar fills
+        (<code>anticheat.strikes</code>, 5 by default) it resets and
+        <code>anticheat.punish-command</code> runs from the console with
+        <code>%player%</code> replaced. Punishments are off by default: the bar still fills and
+        the command that would have run is logged instead. AFK kicks are counted the same way,
+        and <code>anticheat.afk-punish-command</code> runs after
+        <code>anticheat.afk-kicks-before-punish</code> kicks.
+      </p>
+
+      <p>
+        Separately, fishing in a spot while motionless for <code>fishing.afk-minutes</code>
+        (5) shows an AFK title; the player has <code>fishing.afk-grace-seconds</code> (15) to
+        move before being kicked.
+      </p>
+
+      <h2 id="reload">Reloading safely</h2>
+      <p>
+        OpenFish writes spots and stats when it disables, releases its listeners and scheduled
+        tasks, closes any OpenFish menu a player has open, and registers its commands again
+        when it enables. That makes <code>/openfish reload</code> and
+        <code>/plugman reload OpenFish</code> safe: only the plugin instance restarts; player
+        data and spot definitions are preserved.
+      </p>
+
+      <div class="next-links">
+        <a class="next-link" href="api.html">
+          <small>Next</small>
+          <span>Developer API →</span>
+        </a>
+        <a class="next-link" href="faq.html">
+          <small>Stuck?</small>
+          <span>FAQ &amp; troubleshooting →</span>
+        </a>
+      </div>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <a class="footer-brand" href="../index.html">
+          <img src="../assets/logo.svg" alt="" width="28" height="28">
+          <span>OpenFish</span>
+        </a>
+        <p class="footer-note">An open-source Paper fishing plugin. Not affiliated with Mojang Studios or Microsoft.</p>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="index.html">Documentation</a>
+        <a href="api.html">Developer API</a>
+        <a href="../api/index.html">Javadoc</a>
+        <a href="https://github.com/Dream23322/openfish">GitHub</a>
+        <a href="https://github.com/Dream23322/openfish/issues">Issues</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js"></script>
+</body>
+</html>

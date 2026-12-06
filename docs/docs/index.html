@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0a0f">
+  <title>Getting started — OpenFish docs</title>
+  <meta name="description" content="Install OpenFish on a Paper 1.21 server, create your first fishing spot and claim a custom rod.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs-page">
+  <div class="page-backdrop" aria-hidden="true"></div>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../index.html">
+        <img src="../assets/logo.svg" alt="" width="34" height="34">
+        <span>OpenFish</span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="../index.html">Overview</a>
+        <a href="index.html" aria-current="page">Docs</a>
+        <a href="api.html">API</a>
+        <a href="https://github.com/Dream23322/openfish">GitHub</a>
+        <a class="nav-cta" href="index.html#install">Get started</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container docs-shell">
+    <aside class="docs-sidebar">
+      <nav aria-label="Documentation">
+        <p class="sidebar-title">Documentation</p>
+        <a href="index.html" aria-current="page">Getting started</a>
+        <a href="commands.html">Commands &amp; permissions</a>
+        <a href="configuration.html">Configuration</a>
+        <a href="gameplay.html">Gameplay guide</a>
+        <a href="api.html">Developer API</a>
+        <a href="faq.html">FAQ</a>
+        <p class="sidebar-title">Reference</p>
+        <a href="../api/index.html">Javadoc</a>
+        <a href="https://github.com/Dream23322/openfish">Source code</a>
+      </nav>
+    </aside>
+
+    <main class="docs-content" id="main">
+      <h1>Getting started</h1>
+      <p class="docs-lede">
+        OpenFish is a Paper plugin: one jar, no database, no services. This page takes you
+        from a fresh build to your first spot, your first rod and your first catch.
+      </p>
+
+      <ul class="pill-row">
+        <li class="pill"><strong>Paper</strong> 1.21.x</li>
+        <li class="pill"><strong>Java</strong> 21+</li>
+        <li class="pill"><strong>Version</strong> 1.0.0</li>
+        <li class="pill"><strong>Dependencies</strong> none</li>
+      </ul>
+
+      <h2 id="requirements">Requirements</h2>
+      <ul>
+        <li><strong>Paper 1.21.x</strong> (or a compatible fork). The plugin declares <code>api-version: 1.21</code> and is built against Paper 1.21.11.</li>
+        <li><strong>Java 21 or newer</strong> on the server. OpenFish is compiled with Java 21 and uses the Paper API only.</li>
+        <li><strong>No extra plugins.</strong> Optional integrations are one-way: other plugins can call the API, but OpenFish does not require them.</li>
+      </ul>
+
+      <h2 id="install">Install</h2>
+      <p>OpenFish is built from source with Maven. You need JDK 21+ and Maven 3.9+ on the build machine.</p>
+
+      <pre><code>git clone https://github.com/Dream23322/openfish.git
+cd openfish
+mvn package</code></pre>
+
+      <p>The jar is written to <code>target/OpenFish-1.0.0.jar</code>. Copy it into the server's plugin folder and restart:</p>
+
+      <pre><code>cp target/OpenFish-1.0.0.jar /path/to/server/plugins/
+# restart the server (a first install is not a live reload)</code></pre>
+
+      <p>On startup the console should show something like:</p>
+
+      <pre><code>[OpenFish] OpenFish 1.0.0 enabled with 0 spot(s), custom rods, and autorod support</code></pre>
+
+      <div class="note">
+        <p><strong>Use a Paper build, not Spigot.</strong> OpenFish registers its command tree through Paper's Brigadier lifecycle and uses Paper's command manager for live re-enables. A Spigot server will not load it as intended.</p>
+      </div>
+
+      <h2 id="first-spot">Create your first spot</h2>
+      <p>
+        A fishing spot is a recorded volume of water with a quality score. With
+        <code>fishing.require-spot: true</code>, players can only catch fish inside one, so
+        make at least one before handing out rods.
+      </p>
+
+      <p>Stand in or next to water and flood-fill the connected body:</p>
+      <pre><code>/openfish create</code></pre>
+
+      <p>Or carve a specific shape. A radius is required for every shape except the default flood fill:</p>
+      <pre><code>/openfish create radius=8
+/openfish create radius=8 shape=sphere name=deep_pond
+/openfish create radius=6 shape=square name=harbour</code></pre>
+
+      <p>Shapes are <code>circle</code>, <code>sphere</code>, <code>square</code> and <code>cube</code>. Options accept both <code>radius=8</code> and <code>--radius 8</code>. Names are 1-24 letters, numbers, underscores or dashes.</p>
+
+      <p>Check what exists, then jump to a spot:</p>
+      <pre><code>/openfish list
+/openfish tp deep_pond</code></pre>
+
+      <p>
+        Each spot stores its volume, dimensions, quality, enabled state and world. You can
+        rename, disable or delete it later. Spots that overlap are rejected by default
+        (<code>spots.prevent-overlap</code>).
+      </p>
+
+      <h2 id="first-rod">Claim your first rod</h2>
+      <p>
+        Players get one owner-bound custom rod. Claim it once and it stays in their inventory
+        until they lose it; the autorod area can hand it back automatically.
+      </p>
+
+      <pre><code>/openfish rod
+/openfish gui</code></pre>
+
+      <p>
+        <code>/openfish rod</code> claims a rod if the player does not own one.
+        <code>/openfish gui</code> opens the player menu, where they can see progression,
+        spend enchant points, rename or re-lore their rod, buy bait, sell junk and browse catch
+        history.
+      </p>
+
+      <div class="tip">
+        <p><strong>Fishing still uses vanilla mechanics.</strong> Cast the rod, wait for the bite, reel in. OpenFish replaces what comes out of the water, not how the catch is made.</p>
+      </div>
+
+      <h2 id="verify">Verify the loop</h2>
+      <p>Catch a fish, then check your stats:</p>
+      <pre><code>/openfish stats</code></pre>
+
+      <p>You should see the catch total, the rod's level and XP, and your biggest and smallest catches. Junk catches pay coins; check the balance in <code>/openfish gui</code> and spend it on a rod level or bait.</p>
+
+      <h2 id="data">Data and reloads</h2>
+      <p>Everything is stored in the plugin data folder, <code>plugins/OpenFish/</code>:</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>File</th><th>What it holds</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>config.yml</code></td><td>All settings and messages. Written with defaults on first start.</td></tr>
+            <tr><td><code>spots.yml</code></td><td>Fishing spot definitions, including world, shape, quality and enabled state.</td></tr>
+            <tr><td><code>stats.yml</code></td><td>Player XP, coins, bait, rod cosmetics, enchant levels, catch history and records.</td></tr>
+            <tr><td><code>autorod.yml</code></td><td>The selected autorod cuboid, if one is set.</td></tr>
+            <tr><td><code>leaderboards.yml</code></td><td>Placed leaderboard positions and types.</td></tr>
+            <tr><td><code>stats-before-xp-curve-&lt;timestamp&gt;.yml</code></td><td>A one-time backup written before the XP curve migration.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p><code>/openfish reload</code> re-reads configuration, applies migrations in memory and reschedules the timer-driven tasks. Player data and spots are preserved. OpenFish also releases its listeners and tasks cleanly, so a plugin manager such as PlugManX can disable and re-enable it.</p>
+
+      <pre><code>/openfish reload
+# or, with PlugManX:
+/plugman reload OpenFish</code></pre>
+
+      <div class="warning">
+        <p><strong>Config edits need a reload.</strong> Changing <code>config.yml</code> on disk does not apply until <code>/openfish reload</code> or a restart. Changes made through <code>/openfish config</code> are written and applied immediately.</p>
+      </div>
+
+      <h2 id="upgrading">Upgrading an existing server</h2>
+      <p>
+        Upgrading from the old flat XP curve runs a one-time migration: OpenFish copies
+        <code>stats.yml</code> to a timestamped backup, keeps 75% of each player's stored XP,
+        and re-renders owned rods at the level the new curve grants. The stats file version
+        records that the cut ran, so a restart or a later format bump never takes another 25%.
+      </p>
+      <p>
+        With <code>rods.internal-xp: false</code> another plugin owns XP and the migration is
+        skipped. Rod item levels are only rewritten when <code>rods.auto-upgrade</code> is
+        <code>true</code>, because that setting hands item progression to the external plugin.
+      </p>
+
+      <div class="next-links">
+        <a class="next-link" href="commands.html">
+          <small>Next</small>
+          <span>Commands &amp; permissions →</span>
+        </a>
+        <a class="next-link" href="gameplay.html">
+          <small>Learn the loop</small>
+          <span>Gameplay guide →</span>
+        </a>
+      </div>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <a class="footer-brand" href="../index.html">
+          <img src="../assets/logo.svg" alt="" width="28" height="28">
+          <span>OpenFish</span>
+        </a>
+        <p class="footer-note">An open-source Paper fishing plugin. Not affiliated with Mojang Studios or Microsoft.</p>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="index.html">Documentation</a>
+        <a href="api.html">Developer API</a>
+        <a href="../api/index.html">Javadoc</a>
+        <a href="https://github.com/Dream23322/openfish">GitHub</a>
+        <a href="https://github.com/Dream23322/openfish/issues">Issues</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js"></script>
+</body>
+</html>

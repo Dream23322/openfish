@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0a0f">
+  <title>Developer API — OpenFish docs</title>
+  <meta name="description" content="Use the OpenFish API: progression, custom rods, coins, bait, cancellable events and external XP mode.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs-page">
+  <div class="page-backdrop" aria-hidden="true"></div>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../index.html">
+        <img src="../assets/logo.svg" alt="" width="34" height="34">
+        <span>OpenFish</span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="../index.html">Overview</a>
+        <a href="index.html">Docs</a>
+        <a href="api.html" aria-current="page">API</a>
+        <a href="https://github.com/Dream23322/openfish">GitHub</a>
+        <a class="nav-cta" href="index.html#install">Get started</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container docs-shell">
+    <aside class="docs-sidebar">
+      <nav aria-label="Documentation">
+        <p class="sidebar-title">Documentation</p>
+        <a href="index.html">Getting started</a>
+        <a href="commands.html">Commands &amp; permissions</a>
+        <a href="configuration.html">Configuration</a>
+        <a href="gameplay.html">Gameplay guide</a>
+        <a href="api.html" aria-current="page">Developer API</a>
+        <a href="faq.html">FAQ</a>
+        <p class="sidebar-title">Reference</p>
+        <a href="../api/index.html">Javadoc</a>
+        <a href="https://github.com/Dream23322/openfish">Source code</a>
+      </nav>
+    </aside>
+
+    <main class="docs-content" id="main">
+      <h1>Developer API</h1>
+      <p class="docs-lede">
+        OpenFish exposes fishing progression through a small, versioned interface. Every
+        method has a documented contract, and the events let another plugin observe or veto a
+        change before it lands.
+      </p>
+
+      <ul class="pill-row">
+        <li class="pill"><strong>API</strong> v1</li>
+        <li class="pill"><strong>Java</strong> 21</li>
+        <li class="pill"><strong>Thread</strong> server only</li>
+        <li class="pill"><strong>Javadoc</strong> included</li>
+      </ul>
+
+      <h2 id="dependency">Add the dependency</h2>
+      <p>
+        OpenFish is not published to a public Maven repository yet. Build and install it into
+        your local repository, then depend on the same version:
+      </p>
+
+      <pre><code>git clone https://github.com/Dream23322/openfish.git
+cd openfish
+mvn install</code></pre>
+
+      <pre><code>&lt;dependency&gt;
+  &lt;groupId&gt;dev.openfish&lt;/groupId&gt;
+  &lt;artifactId&gt;openfish&lt;/artifactId&gt;
+  &lt;version&gt;1.0.0&lt;/version&gt;
+  &lt;scope&gt;provided&lt;/scope&gt;
+&lt;/dependency&gt;</code></pre>
+
+      <p>Declare OpenFish as a dependency so it enables first:</p>
+
+      <pre><code># plugin.yml
+name: MyFishingPlugin
+version: 1.0.0
+main: com.example.fishing.MyFishingPlugin
+api-version: '1.21'
+depend: [OpenFish]</code></pre>
+
+      <p>Use <code>softdepend: [OpenFish]</code> instead if your plugin should still enable when OpenFish is missing, and check for it before using the API.</p>
+
+      <h2 id="getting-the-api">Getting the API</h2>
+      <p>
+        Resolve the API after OpenFish is enabled. Do not cache it across a PlugManX reload:
+        the reloaded plugin has a new classloader, so re-resolve it when OpenFish enables again.
+      </p>
+
+      <pre><code>import dev.openfish.OpenFishPlugin;
+import dev.openfish.api.OpenFishApi;
+import org.bukkit.Bukkit;
+
+OpenFishPlugin openFish =
+        (OpenFishPlugin) Bukkit.getPluginManager().getPlugin("OpenFish");
+
+if (openFish == null || !openFish.isEnabled()) {
+    getLogger().warning("OpenFish is not available; fishing progression is disabled.");
+    return;
+}
+
+OpenFishApi api = openFish.api();</code></pre>
+
+      <div class="warning">
+        <p><strong>Server thread only.</strong> Every API method touches player inventories, the synchronous event bus or the server-thread stats store. From an async task, wrap the call in <code>Bukkit.getScheduler().runTask(plugin, ...)</code>.</p>
+      </div>
+
+      <h2 id="progression">Progression</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Method</th><th>Returns</th><th>Contract</th></tr></thead>
+          <tbody>
+            <tr><td><code>getFishingXp(Player)</code><br><code>getFishingXp(UUID)</code></td><td><code>long</code></td><td>Stored fishing XP, or 0 when no record exists. The UUID overload works offline.</td></tr>
+            <tr><td><code>getRodLevel(Player)</code><br><code>getRodLevel(UUID)</code></td><td><code>int</code></td><td>The level the stored XP buys, at least 1. With external progression this is still the stored-XP level.</td></tr>
+            <tr><td><code>getMaxRodLevel()</code></td><td><code>int</code></td><td>The configured <code>rods.max-level</code>, at least 1.</td></tr>
+            <tr><td><code>getCustomRod(Player)</code><br><code>getCustomRod(UUID)</code></td><td><code>CustomRodView</code></td><td>Immutable snapshot. Does not inspect the inventory and does not create a record; an unknown UUID gets a level-1 view.</td></tr>
+            <tr><td><code>hasCustomRod(Player)</code></td><td><code>boolean</code></td><td>True when an owned custom rod is in the inventory or on the cursor. Containers are not scanned.</td></tr>
+            <tr><td><code>addFishingXp(Player, long)</code></td><td><code>long</code></td><td>Fires the XP event, applies the final amount and returns the new total. Negative amounts are ignored.</td></tr>
+            <tr><td><code>setFishingXp(Player, long)</code></td><td><code>long</code></td><td>Sets absolute XP without the XP event. Fires the upgrade event when auto-upgrade raises the level. Negative values clamp to 0.</td></tr>
+            <tr><td><code>upgradeRod(Player)</code></td><td><code>boolean</code></td><td>Applies the stored-XP level to the item. False when no rod exists or no owned rod is behind.</td></tr>
+            <tr><td><code>buyRodLevel(Player)</code></td><td><code>boolean</code></td><td>Spends coins on one level through the normal XP path. A vetoed or reduced gain rolls back both coins and partial XP.</td></tr>
+            <tr><td><code>getNextRodLevelCost(Player)</code></td><td><code>long</code></td><td>Coin price of the next level, or 0 at the maximum level.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="external-xp">External XP mode</h3>
+      <p>
+        Set <code>rods.internal-xp: false</code> in <code>config.yml</code> when another plugin
+        should own progression. Catches award no XP; the API still updates the persisted record
+        and the custom rod.
+      </p>
+
+      <pre><code>// Award XP from your own loop.
+api.addFishingXp(player, 250);
+
+// Or set an absolute total.
+long stored = api.setFishingXp(player, 12_500);
+
+// With rods.auto-upgrade: false, the item is yours to drive:
+int level = api.getRodLevel(player);
+if (api.getCustomRod(player).level() != level) {
+    api.upgradeRod(player);
+}</code></pre>
+
+      <p>
+        With <code>rods.auto-upgrade: true</code> (the default), a level increase refreshes the
+        held rod and fires <code>OpenFishRodUpgradeEvent</code> before the XP is committed.
+        With <code>false</code>, <code>setFishingXp</code> only changes stored XP; call
+        <code>refreshCustomRod</code> if you want the item's cosmetics to follow, or
+        <code>upgradeRod</code> to apply the level itself.
+      </p>
+
+      <h2 id="rods">Rods and cosmetics</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Method</th><th>Returns</th><th>Contract</th></tr></thead>
+          <tbody>
+            <tr><td><code>hasRodAccess(Player)</code></td><td><code>boolean</code></td><td>False only while <code>openfish.nofish</code> blocks fishing and the bypass is absent.</td></tr>
+            <tr><td><code>canUseRod(Player, ItemStack)</code></td><td><code>boolean</code></td><td>Normal rods and null stacks are usable; a custom rod only by its owner, with rod access.</td></tr>
+            <tr><td><code>giveCustomRod(Player)</code></td><td><code>boolean</code></td><td>Adds a rod built from stored stats. False when blocked, already owned, or the inventory is full; never drops one.</td></tr>
+            <tr><td><code>refreshCustomRod(Player)</code></td><td><code>boolean</code></td><td>Re-renders owned rods from stored stats, including the stored-XP level.</td></tr>
+            <tr><td><code>setCustomName(Player, String)</code></td><td><code>boolean</code></td><td>Needs access, <code>openfish.rod.name</code> and <code>rods.name-level</code>. Empty string resets.</td></tr>
+            <tr><td><code>setCustomLore(Player, String)</code></td><td><code>boolean</code></td><td>Needs access, <code>openfish.rod.lore</code> and <code>rods.lore-level</code>. Empty string resets.</td></tr>
+            <tr><td><code>addRodEnchant(Player, String)</code></td><td><code>boolean</code></td><td>Spends one point on <code>lure</code>, <code>luck</code> or <code>weight</code>.</td></tr>
+            <tr><td><code>featurePermission(String)</code></td><td><code>String</code></td><td>Maps <code>name</code>, <code>lore</code> or <code>enchant</code> to its permission node; other values throw <code>IllegalArgumentException</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <p><strong>Cosmetics are stored, not inventory-bound.</strong> Setting a name or lore stores the value on the player's record even if they are not holding a rod. It appears the next time the rod is rendered.</p>
+      </div>
+
+      <h2 id="economy">Coins and bait</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Method</th><th>Returns</th><th>Contract</th></tr></thead>
+          <tbody>
+            <tr><td><code>getCoins(Player)</code><br><code>getCoins(UUID)</code></td><td><code>long</code></td><td>Junk-coin balance, or 0 when no record exists.</td></tr>
+            <tr><td><code>addCoins(Player, long)</code></td><td><code>long</code></td><td>Adds coins and returns the new balance. Negative amounts are ignored; the balance saturates at <code>Long.MAX_VALUE</code>.</td></tr>
+            <tr><td><code>spendCoins(Player, long)</code></td><td><code>boolean</code></td><td>True when the balance covers the amount. Zero is a successful no-op; negative amounts return false.</td></tr>
+            <tr><td><code>getBaitLevel(Player)</code><br><code>getBaitLevel(UUID)</code></td><td><code>int</code></td><td>Bait level 1-5; unknown players read as 1.</td></tr>
+            <tr><td><code>getBaitUpgradeCost(Player)</code></td><td><code>long</code></td><td>Next bait upgrade cost, or 0 at level 5.</td></tr>
+            <tr><td><code>upgradeBait(Player)</code></td><td><code>boolean</code></td><td>Spends coins on the next bait level. No custom event is fired.</td></tr>
+            <tr><td><code>isInternalXpEnabled()</code></td><td><code>boolean</code></td><td>The current <code>rods.internal-xp</code> value.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="snapshot">CustomRodView</h2>
+      <p>The snapshot is a Java record, so every field is available through a method of the same name:</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Field</th><th>Type</th><th>Meaning</th></tr></thead>
+          <tbody>
+            <tr><td><code>owner</code></td><td><code>UUID</code></td><td>The rod owner.</td></tr>
+            <tr><td><code>xp</code></td><td><code>long</code></td><td>Stored fishing XP.</td></tr>
+            <tr><td><code>level</code></td><td><code>int</code></td><td>Displayed rod level (usually the stored-XP level).</td></tr>
+            <tr><td><code>maxLevel</code></td><td><code>int</code></td><td>Configured maximum level.</td></tr>
+            <tr><td><code>xpForNextLevel</code></td><td><code>long</code></td><td>Total XP required for the next level, not the remaining amount.</td></tr>
+            <tr><td><code>customName</code>, <code>customLore</code></td><td><code>String</code></td><td>Saved cosmetics, or empty strings.</td></tr>
+            <tr><td><code>lureLevel</code>, <code>luckLevel</code>, <code>weightLevel</code></td><td><code>int</code></td><td>Stored enchant levels.</td></tr>
+            <tr><td><code>enchantPoints</code></td><td><code>int</code></td><td>Points granted by the stored-XP level.</td></tr>
+            <tr><td><code>enchantPointsUsed</code></td><td><code>int</code></td><td>Points spent on Lure, Luck and Weight.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Two convenience methods avoid the threshold-versus-remaining confusion:</p>
+      <pre><code>CustomRodView rod = api.getCustomRod(player);
+
+long remaining = rod.xpRemaining();       // XP still needed
+boolean maxed = rod.atMaxLevel();         // level >= maxLevel
+int available = rod.enchantPointsAvailable();</code></pre>
+
+      <h2 id="events">Events</h2>
+      <p>Both events live in <code>dev.openfish.api.event</code> and run synchronously on the server thread.</p>
+
+      <h3 id="xp-event">OpenFishXpGainEvent</h3>
+      <p>
+        Fired before XP is added by catches (while internal XP is enabled),
+        <code>addFishingXp</code> and <code>buyRodLevel</code>. Change the amount or cancel the
+        gain:
+      </p>
+
+      <pre><code>import dev.openfish.api.event.OpenFishXpGainEvent;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+
+public final class DoubleXp implements Listener {
+    @EventHandler
+    public void onXp(OpenFishXpGainEvent event) {
+        if (event.getPlayer().hasPermission("myplugin.double-xp")) {
+            event.setAmount(event.getAmount() * 2);
+        }
+    }
+}</code></pre>
+
+      <p><code>setAmount</code> clamps negative values to 0. A cancelled event leaves stored XP unchanged.</p>
+
+      <h3 id="upgrade-event">OpenFishRodUpgradeEvent</h3>
+      <p>
+        Fired when a rod is about to move to a new level. For an XP-driven upgrade it fires
+        <em>before</em> the XP is committed, so cancelling rejects the whole upgrade. For an
+        explicit <code>upgradeRod</code> call it fires after the caller owns the XP; cancelling
+        rolls the stored level back to the item's current level.
+      </p>
+
+      <pre><code>@EventHandler
+public void onUpgrade(OpenFishRodUpgradeEvent event) {
+    if (event.getNewLevel() &gt; 25 &amp;&amp; !event.getPlayer().isOp()) {
+        event.setCancelled(true);
+    }
+}</code></pre>
+
+      <p>A cancelled <code>buyRodLevel</code> refunds the coins and rolls back the partial XP, so a purchase is atomic.</p>
+
+      <h2 id="example">A complete example</h2>
+      <p>A small plugin that doubles XP for a permission and exposes the current level as a placeholder:</p>
+
+      <pre><code>package com.example.fishingbonus;
+
+import dev.openfish.OpenFishPlugin;
+import dev.openfish.api.OpenFishApi;
+import dev.openfish.api.event.OpenFishXpGainEvent;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.plugin.java.JavaPlugin;
+
+public final class FishingBonus extends JavaPlugin implements Listener {
+    private OpenFishApi api;
+
+    @Override
+    public void onEnable() {
+        OpenFishPlugin openFish =
+                (OpenFishPlugin) getServer().getPluginManager().getPlugin("OpenFish");
+        if (openFish == null || !openFish.isEnabled()) {
+            getLogger().warning("OpenFish is missing; disabling.");
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+        api = openFish.api();
+        getServer().getPluginManager().registerEvents(this, this);
+    }
+
+    @EventHandler
+    public void onXp(OpenFishXpGainEvent event) {
+        if (event.getPlayer().hasPermission("fishingbonus.double")) {
+            event.setAmount(event.getAmount() * 2);
+        }
+    }
+
+    public int levelOf(Player player) {
+        return api.getRodLevel(player);
+    }
+}</code></pre>
+
+      <h2 id="rules">Rules of the road</h2>
+      <ul>
+        <li><strong>Call on the server thread.</strong> Schedule from async code.</li>
+        <li><strong>Code against the interface.</strong> Treat <code>dev.openfish.rod</code> and other internal packages as private implementation.</li>
+        <li><strong>Check return values.</strong> A <code>false</code> result means a permission, level, balance or inventory check failed; the API has already sent the configured player message.</li>
+        <li><strong>Do not mutate the inventory copy of a rod directly.</strong> Use the API so stats, tooltip and enchant data stay in sync.</li>
+        <li><strong>Reads are safe and side-effect free.</strong> <code>getCustomRod</code>, XP, level, coin and bait reads do not create a record.</li>
+      </ul>
+
+      <h2 id="javadoc">Javadoc</h2>
+      <p>
+        The full reference is generated from the source and published with this site. You can
+        also build it locally:
+      </p>
+      <pre><code>mvn javadoc:javadoc -Dsubpackages=dev.openfish.api
+# open target/reports/apidocs/index.html</code></pre>
+
+      <p><a href="../api/index.html">Browse the OpenFish API Javadoc →</a></p>
+
+      <div class="next-links">
+        <a class="next-link" href="../api/index.html">
+          <small>Reference</small>
+          <span>Open the Javadoc →</span>
+        </a>
+        <a class="next-link" href="faq.html">
+          <small>Stuck?</small>
+          <span>FAQ &amp; troubleshooting →</span>
+        </a>
+      </div>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <a class="footer-brand" href="../index.html">
+          <img src="../assets/logo.svg" alt="" width="28" height="28">
+          <span>OpenFish</span>
+        </a>
+        <p class="footer-note">An open-source Paper fishing plugin. Not affiliated with Mojang Studios or Microsoft.</p>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="index.html">Documentation</a>
+        <a href="api.html">Developer API</a>
+        <a href="../api/index.html">Javadoc</a>
+        <a href="https://github.com/Dream23322/openfish">GitHub</a>
+        <a href="https://github.com/Dream23322/openfish/issues">Issues</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js"></script>
+</body>
+</html>

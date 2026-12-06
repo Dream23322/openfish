@@ -1,0 +1,1 @@
+typeSearchIndex = [{"l":"All Classes and Interfaces","u":"allclasses-index.html","k":"18"},{"p":"dev.openfish.api","l":"CustomRodView","k":"11"},{"p":"dev.openfish.api","l":"OpenFishApi","k":"10"},{"p":"dev.openfish.api.event","l":"OpenFishRodUpgradeEvent"},{"p":"dev.openfish.api.event","l":"OpenFishXpGainEvent"}];updateSearchResults();

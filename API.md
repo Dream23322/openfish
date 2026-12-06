@@ -7,6 +7,16 @@ OpenFishPlugin openFish = (OpenFishPlugin) Bukkit.getPluginManager().getPlugin("
 OpenFishApi api = openFish.api();
 ```
 
+The contract is versioned with `OpenFishApi.API_VERSION` (currently `1`). Every public method, record component and event is documented in the source and in the generated Javadoc; code against the interface, not the internal `RodManager` implementation.
+
+## Threading and lifecycle
+
+Call every API method from the server thread. The API touches player inventories, the synchronous Bukkit event bus and the server-thread stats store. From an asynchronous task, schedule the call with `Bukkit.getScheduler().runTask(plugin, ...)`.
+
+Resolve the API after OpenFish is enabled and do not cache it across a PlugManX reload: the reloaded plugin uses a new classloader. Add `depend: [OpenFish]` (or `softdepend`) to your `plugin.yml` so the enable order is predictable.
+
+Reads do not create a stats record. `getCustomRod(UUID)`, XP, level, coin and bait reads return safe defaults for a player who has never fished.
+
 ## External progression control
 
 Set `rods.internal-xp: false` in `config.yml` when another plugin should own XP. OpenFish will no longer award XP from catches, but the API still updates the persisted player record and custom rod.
@@ -16,7 +26,9 @@ Useful methods:
 ```java
 long xp = api.getFishingXp(player);
 int level = api.getRodLevel(player);
+int maxLevel = api.getMaxRodLevel();
 CustomRodView rod = api.getCustomRod(player);
+CustomRodView offlineRod = api.getCustomRod(player.getUniqueId());
 
 api.addFishingXp(player, 50);       // fires OpenFishXpGainEvent
 api.setFishingXp(player, 1250);    // direct external control
@@ -28,17 +40,36 @@ api.canUseRod(player, heldItem);    // owner + permission check for a specific i
 long coins = api.getCoins(player);  // junk money
 api.addCoins(player, 250);          // grant junk money
 api.spendCoins(player, 100);        // false when the balance is too low
+long nextLevel = api.getNextRodLevelCost(player); // 0 at the level cap
 api.buyRodLevel(player);            // spend coins on one rod level
+
+int bait = api.getBaitLevel(player);
+long baitCost = api.getBaitUpgradeCost(player);    // 0 at bait 5
+api.upgradeBait(player);            // spend coins on the next bait level
 ```
 
 `buyRodLevel` grants the level as regular XP, so `OpenFishXpGainEvent` and
-`OpenFishRodUpgradeEvent` still run. Coins are refunded when a listener cancels
-the XP event, and the level price follows `rods.level-cost-base` plus
+`OpenFishRodUpgradeEvent` still run. Coins and any partial XP are rolled back
+when a listener cancels the XP event or reduces it below the next level, so a
+blocked purchase is atomic. The level price follows `rods.level-cost-base` plus
 `rods.level-cost-per-level` for every level above the first.
 
 `rods.auto-upgrade: true` makes `setFishingXp` refresh or upgrade the held custom rod and fire `OpenFishRodUpgradeEvent` when the level increases. With `rods.auto-upgrade: false`, `setFishingXp` only changes stored XP and leaves the item alone; call `refreshCustomRod` or `upgradeRod` when your plugin wants to apply the change.
 
 Custom rods are owner-bound and follow `openfish.nofish`: while it blocks a player's fishing (and they do not hold `openfish.nofish.bypass`), they cannot receive or use a rod. An anvil may apply a safe rename, but it cannot add or replace a custom rod's enchantments; enchanting tables and `/enchant` are denied for custom rods. Use the controlled API/commands for names, lore and enchant points.
+
+`CustomRodView.xpForNextLevel` is the absolute XP threshold for the next level, not the remaining amount. Use `xpRemaining()` for the gap, `atMaxLevel()` for the cap and `enchantPointsAvailable()` for the unspent point pool.
+
+## Javadoc
+
+Generate the reference for the supported packages:
+
+```
+mvn javadoc:javadoc -Dsubpackages=dev.openfish.api
+```
+
+The HTML lands in `target/reports/apidocs/index.html`. The project website also
+publishes the generated reference alongside a developer guide.
 
 ## Events
 
@@ -60,10 +91,16 @@ The level requirements and permissions are configurable:
 
 - `rods.lore-level` (default 5): `setCustomLore`
 - `rods.name-level` (default 10): `setCustomName`
-- `rods.enchant-point-every` (default 2): every N rod levels grants one point for `addRodEnchant("lure")` or `addRodEnchant("luck")`; six points max, enough for Lure III and Luck of the Sea III
-- `rods.max-level`, `rods.xp-per-level`, `rods.xp-per-kg`, `rods.quality-bonus` control progression.
+- `rods.max-enchant-level` (default 10, up to 50): highest Lure, Luck of the Sea and Weight level a custom rod can reach
+- `rods.enchant-point-every` (default 2): every N rod levels grants one point for `addRodEnchant("lure")`, `addRodEnchant("luck")` or `addRodEnchant("weight")`; a rod can earn three points per `rods.max-enchant-level` (30 by default), and points stop at the level cap
+- a rod can never keep more enchant levels than the player's XP level pays for. If the stored total is above the pool (after the XP curve cut, an API call that lowers XP, or a config change), the rod's Lure, Luck of the Sea and Weight are reset and the level's whole pool is available again, with a chat notice. The check runs on login, on the periodic rod refresh, whenever a rod is used, and when a container is opened; a rod found in a container is re-rendered so its old tooltip disappears too
+- the budget is always calculated from the stored XP that `getRodLevel` and `addRodEnchant` use, including with `rods.internal-xp: false`. An external plugin that drives progression through `setFishingXp` therefore gets the same repair when it lowers a level
+- `weight` is an OpenFish enchantment stored in the player's stats (the rod item carries a copy for its tooltip): every level adds 10% to the coin value of junk, so junk sells for double at Weight 10; while the player is sneaking it also adds 5 junk-chance points per level
+- Upgrading from an earlier release replaces the old level-up wording in `messages.rod-level-up` and `messages.rod-level-up-compact` with the bundled text, including a legacy `&`-coded copy in any colour; a message written without the old wording is kept
+- `rods.max-level`, `rods.xp-per-level`, `rods.xp-step-per-level`, `rods.xp-per-kg`, `rods.quality-bonus` control progression; the gap to the next level starts at `rods.xp-per-level` and widens by `rods.xp-step-per-level` (default 75) at every level.
+- Upgrading a server that used the old flat curve runs one migration: stats.yml is copied to `stats-before-xp-curve-<timestamp>.yml` first, every player keeps 75% of their stored XP, and each owned custom rod is re-rendered at the level the new curve grants, so a level 71 rod comes back at level 17 (with the defaults and `rods.max-level` at least 71; a server capped at 30 reports the highest player as level 30). The stats.yml `version` records the migration, so a restart, `/openfish reload`, or a later stats-format bump never takes another 25%. The cut runs whenever OpenFish's stored XP drives progression; with `rods.internal-xp: false` another plugin owns XP and the migration is skipped. Rod item levels are only rewritten when `rods.auto-upgrade` is true, because that setting hands item progression to the external plugin.
 
-Players spend enchant points, rename their rod and review progression in `/openfish gui`; the old `/openfish rod enchant <lure|luck>` and `/openfish rod name <name>` commands still work.
+Players spend enchant points, rename their rod and review progression in `/openfish gui`; the old `/openfish rod enchant <lure|luck|weight>` and `/openfish rod name <name>` commands still work.
 
 Names are restricted to plain letters, numbers, spaces, underscores, and dashes. MiniMessage/color codes and names that imitate expensive items are rejected. The same safe rendering is used for lore.
 
@@ -74,7 +111,7 @@ The API exposes the feature nodes through `featurePermission("name" | "lore" | "
 - `openfish.admin` (default op) - manage spots, configuration and autorod; the OpenFish GUI is available to every player
 - `openfish.nofish` (default false) - blocks fishing and custom rod use when granted; nothing grants it by default
 - `openfish.nofish.bypass` (default op) - fish and use custom rods even while `openfish.nofish` is granted; operators and wildcard holders receive this
-- `openfish.alerts` (default op) - receive opt-in AutoFish / Subcheck alerts
+- `openfish.alerts` (default op) - receive opt-in AutoFish/Cast and AutoFish/Reel alerts
 - `openfish.rod.name`, `openfish.rod.lore`, `openfish.rod.enchant` (default true) - custom rod name, lore and enchant-point features; `openfish.nofish` gates the rod itself
 
 A global wildcard grants restrictive nodes too, including `openfish.nofish`, but it also grants `openfish.nofish.bypass`, so `*` holders are not blocked. To block a wildcard holder deliberately, negate the bypass for that user or group:
@@ -91,13 +128,50 @@ Only real combat restarts that window: damage from mobs, players, projectiles an
 
 Leaving the area removes the player's OpenFish custom rod and OpenFish fish from their inventory. A full inventory never causes OpenFish to drop a rod; the player is notified and the rod can be requested again after space is available.
 
+## Catch size
+
+Every catch rolls a percentile inside its species' weight and length range.
+Spot quality, Luck of the Sea, rain and open water bias that roll; tune them
+with `sizes.quality-min`, `sizes.quality-max`, `sizes.luck-bonus` and
+`sizes.rain-bonus`. If the bobber's water column contains kelp (`KELP`,
+`KELP_PLANT`) or seagrass (`SEAGRASS`, `TALL_SEAGRASS`) at or below the bobber,
+the size-roll bias is multiplied by `1 + sizes.kelp-bonus` (default 0.20). The
+search follows the column down through water and air and stops at the first
+block that is neither; any number of plants still gives one flat bonus per
+catch.
+
+## Achievements and legendary finds
+
+`/openfish achievements` (and the Achievements button in `/openfish gui`) opens
+a persistent badge menu. Unlocks are stored in each player's `stats.yml` row
+under `achievements` and are checked after catches, when a rod level or bait
+upgrade finishes, when XP is set through the API, and when the menu opens. The
+catalog covers the first catch, 10/100/1,000 fish, a Trophy catch, a 10-catch
+streak, rod level 10, fully upgraded bait, and the two legendary finds.
+
+Every fish catch has `fishing.legendary-chance` (default `0.00001`, or 0.001%)
+to become the legendary Nemo or Dory instead of a normal species. The two are
+equally likely. The catch keeps the Clownfish or Blue Tang material and size
+range, gets an OUTSTANDING rating and an enchantment glint, and unlocks Finding
+Nemo or Finding Dory. The chance is per fish catch after the junk roll, not per
+matching base species.
+
 ## Junk, coins and catch history
 
 A catch can roll junk instead of a fish (`fishing.junk-chance`). Junk carries its
 own coin value in its item data and sells itself the moment it leaves a player's
 inventory: the inventory sweep clears it after `fishing.fish-lifetime-seconds`
 and pays for it. Players can also right-click junk to sell it immediately, or use
-the sell button in `/openfish gui`. Coins buy rod levels.
+the sell button in `/openfish gui`. Coins buy rod levels and bait.
+
+## Fish tiers and bait
+
+Every species has a rarity tier from 1 (everyday pond fish) to 10 (whales and
+other monsters of the deep), derived from its spawn weight. A player's bait
+level gates which tiers can be hooked: bait 1 catches tiers 1-2, each upgrade
+unlocks two more tiers, and bait 5 reaches every species. The four upgrades cost
+100, 150, 200 and 250 junk coins; the bait button in `/openfish gui` buys them.
+The fish item and the catch-details line show the caught species' tier.
 
 Every catch is also added to a per-player history capped by
 `stats.history-size`, which the GUI shows newest first.
@@ -110,9 +184,56 @@ floating top-ten board above the block you are looking at. Boards are stored in
 `stats.leaderboard-size` entry count. `/openfish leaderboard list` lists them,
 `remove` deletes the closest one and `clear` removes them all.
 
+Each player can read a different ranking from the same board: looking at a board
+within a few blocks and swinging (left-click) cycles that player through
+`best streak`, `level`, `biggest` and `total`. The toggle is per player and per
+board, it is not saved, and the board's configured type is still what everyone
+else sees.
+
 ## Catch pickup
 
 An OpenFish catch that is still on the ground after `fishing.catch-pickup-seconds` (default 3) is removed and added to the catcher's inventory. If the inventory is full the catch stays on the ground and the player receives an inventory-full action bar notice.
+
+## Anticheat
+
+Two checks run on completed cast/reel cycles inside a rolling window:
+
+- `AutoFish/Cast` compares the recast delay (reel to next cast).
+- `AutoFish/Reel` compares the cast-to-reel time.
+
+Either check flags when at least `anticheat.min-catches` cycles (default 8) exist
+in the window of at most `anticheat.sample-size` cycles (default 15) and every
+sampled interval spans no more than `anticheat.tolerance-ticks` (default 3
+ticks, 150 ms). Alerts go to players who hold `openfish.alerts` and enabled them
+with `/openfish alerts`, and always to the console; `anticheat.alert-cooldown-seconds`
+(default 300) spaces one player's alerts out. There is no separate server-wide
+enable switch.
+
+A manual reel less than 1.5 seconds after the cast is an early cancel (rod
+spam) and never enters the sample window. An actual catch is always sampled,
+however short the bite was, so a fast Lure bite still counts.
+
+Each alert fills one segment of a strike bar and is styled as
+`OPENFISH » <player> failed AutoFish (Cast) [|||||]`; hovering the check name
+shows that check's standard deviation. The alert line itself is fixed in code —
+the wording, check names, hover and bar cannot be configured — and it uses the
+shared `messages.prefix` exactly once. A leftover `messages.anticheat-alert` key
+is ignored, dropped in memory by `/openfish reload`, and removed from the file on
+the next enable. When the bar fills
+(`anticheat.strikes`, default 5) it resets and `anticheat.punish-command` runs
+from the console with `%player%` replaced:
+
+```yaml
+anticheat:
+  punishments: false
+  punish-command: "ban %player% 3h Automated Fishing"
+  afk-kicks-before-punish: 2
+  afk-punish-command: "ban %player% 10m Automated Fishing"
+```
+
+Punishments are off by default: the bar still fills and the command that would
+have run is logged instead. AFK kicks are counted the same way, and
+`afk-punish-command` runs after `afk-kicks-before-punish` kicks (default 2).
 
 ## Reloading
 

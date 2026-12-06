@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0a0f">
+  <title>Configuration — OpenFish docs</title>
+  <meta name="description" content="Every OpenFish config.yml setting, its default, range and effect.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs-page">
+  <div class="page-backdrop" aria-hidden="true"></div>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../index.html">
+        <img src="../assets/logo.svg" alt="" width="34" height="34">
+        <span>OpenFish</span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="../index.html">Overview</a>
+        <a href="index.html" aria-current="page">Docs</a>
+        <a href="api.html">API</a>
+        <a href="https://github.com/Dream23322/openfish">GitHub</a>
+        <a class="nav-cta" href="index.html#install">Get started</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container docs-shell">
+    <aside class="docs-sidebar">
+      <nav aria-label="Documentation">
+        <p class="sidebar-title">Documentation</p>
+        <a href="index.html">Getting started</a>
+        <a href="commands.html">Commands &amp; permissions</a>
+        <a href="configuration.html" aria-current="page">Configuration</a>
+        <a href="gameplay.html">Gameplay guide</a>
+        <a href="api.html">Developer API</a>
+        <a href="faq.html">FAQ</a>
+        <p class="sidebar-title">Reference</p>
+        <a href="../api/index.html">Javadoc</a>
+        <a href="https://github.com/Dream23322/openfish">Source code</a>
+      </nav>
+    </aside>
+
+    <main class="docs-content" id="main">
+      <h1>Configuration</h1>
+      <p class="docs-lede">
+        Everything lives in <code>plugins/OpenFish/config.yml</code>. Values can be edited on
+        disk and reloaded, or changed live with <code>/openfish config</code>. Every registered
+        setting has a type, a range, a default and a description.
+      </p>
+
+      <h2 id="how">How to change settings</h2>
+      <p>List the registered keys, inspect one, then set it:</p>
+      <pre><code>/openfish config
+/openfish config rods.max-level
+/openfish config rods.max-level 50</code></pre>
+
+      <p>
+        Validation happens before writing: integers must be inside their range, decimals must
+        be finite and in range, lists are comma-separated, and <code>messages.*</code> values
+        must parse as MiniMessage. Invalid input is rejected and the file is untouched.
+      </p>
+
+      <p>After editing <code>config.yml</code> by hand, apply it with:</p>
+      <pre><code>/openfish reload</code></pre>
+
+      <div class="note">
+        <p><strong>Comments may not survive a write.</strong> OpenFish rewrites the YAML when a setting changes. If your comments and ordering matter, keep a copy of the file outside the plugin folder.</p>
+      </div>
+
+      <p>Messages use <a href="https://docs.advntr.dev/minimessage/format.html">MiniMessage</a>. Placeholders such as <code>&lt;player&gt;</code>, <code>&lt;level&gt;</code> and <code>&lt;xp&gt;</code> are filled per message; the <code>messages.prefix</code> value is prepended where the code calls for it.</p>
+
+      <h2 id="combat">Combat</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><code>combat.out-of-combat-seconds</code></td>
+              <td><code>60</code></td>
+              <td>Seconds without real combat before the autorod area hands a rod back. Only damage from mobs, players, projectiles, explosions and damage the player deals counts; environmental damage is ignored.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="fishing">Fishing</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>fishing.require-spot</code></td><td><code>false</code></td><td>Only allow catches inside a registered spot.</td></tr>
+            <tr><td><code>fishing.nofish-cooldown</code></td><td><code>3</code></td><td>Seconds between "fishing is disabled" action bar notices.</td></tr>
+            <tr><td><code>fishing.exp-multiplier</code></td><td><code>1.5</code></td><td>Multiplier on vanilla experience dropped by a catch. This is separate from rod XP.</td></tr>
+            <tr><td><code>fishing.compact-catches</code></td><td><code>true</code></td><td>Collapse catch feedback into one action bar line, with a level-up line after it. Set false for fuller chat feedback.</td></tr>
+            <tr><td><code>fishing.catch-pickup-seconds</code></td><td><code>3</code></td><td>Seconds before an uncollected OpenFish catch is moved into the catcher's inventory. Stays on the ground if the inventory is full.</td></tr>
+            <tr><td><code>fishing.fish-lifetime-seconds</code></td><td><code>180</code></td><td>Seconds a caught fish or piece of junk stays in an inventory before OpenFish clears it. Junk is sold when cleared.</td></tr>
+            <tr><td><code>fishing.junk-chance</code></td><td><code>0.15</code></td><td>Chance that a catch is junk instead of a fish.</td></tr>
+            <tr><td><code>fishing.afk-minutes</code></td><td><code>5</code></td><td>Minutes without moving while fishing in a spot before the AFK warning.</td></tr>
+            <tr><td><code>fishing.afk-grace-seconds</code></td><td><code>15</code></td><td>Seconds a warned AFK fisher has to move before being kicked.</td></tr>
+            <tr><td><code>fishing.disabled-worlds</code></td><td><code>[]</code></td><td>Worlds where OpenFish does nothing at all. Comma-separated list.</td></tr>
+            <tr><td><code>fishing.streak-xp-bonus</code></td><td><code>0.05</code></td><td>Extra XP fraction per streak step. A fish keeps the streak; junk breaks it.</td></tr>
+            <tr><td><code>fishing.streak-coin-bonus</code></td><td><code>0.05</code></td><td>Extra junk-coin fraction per streak step.</td></tr>
+            <tr><td><code>fishing.streak-max-steps</code></td><td><code>10</code></td><td>Streak steps that still add a bonus; the multiplier caps here.</td></tr>
+            <tr><td><code>fishing.streak-milestone-coins</code></td><td><code>100</code></td><td>Coins awarded at a 10, 25 and 50 catch streak.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="sizes">Catch size</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>sizes.luck-bonus</code></td><td><code>0.04</code></td><td>Extra size multiplier per Luck of the Sea level.</td></tr>
+            <tr><td><code>sizes.rain-bonus</code></td><td><code>0.06</code></td><td>Extra size while the bobber is exposed to rain.</td></tr>
+            <tr><td><code>sizes.kelp-bonus</code></td><td><code>0.20</code></td><td>Extra size when kelp or seagrass is in the water column at or below the bobber. One flat bonus per catch, regardless of plant count.</td></tr>
+            <tr><td><code>sizes.quality-min</code></td><td><code>0.85</code></td><td>Size multiplier for a quality 0 spot. Cannot exceed <code>quality-max</code>.</td></tr>
+            <tr><td><code>sizes.quality-max</code></td><td><code>1.45</code></td><td>Size multiplier for a quality 100 spot. Cannot be below <code>quality-min</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="spots">Spots</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>spots.max-spots</code></td><td><code>100</code></td><td>Maximum number of stored fishing spots.</td></tr>
+            <tr><td><code>spots.max-volume</code></td><td><code>4096</code></td><td>Maximum water blocks in one spot.</td></tr>
+            <tr><td><code>spots.min-volume</code></td><td><code>8</code></td><td>Minimum water blocks in one spot.</td></tr>
+            <tr><td><code>spots.prevent-overlap</code></td><td><code>true</code></td><td>Reject new spots that overlap an existing one.</td></tr>
+            <tr><td><code>spots.allow-bubble-columns</code></td><td><code>true</code></td><td>Treat bubble columns as fishable water.</td></tr>
+            <tr><td><code>spots.max-radius</code></td><td><code>24</code></td><td>Maximum radius for circle and square spot creation.</td></tr>
+            <tr><td><code>spots.toxic-water</code></td><td><code>false</code></td><td>Deal one heart per second to players standing in spot water. It is generic kill damage, so armor, Protection and Resistance do not reduce it.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="ui">Interface, stats and boards</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>gui.click-cooldown</code></td><td><code>200</code></td><td>Click cooldown inside OpenFish menus, in milliseconds.</td></tr>
+            <tr><td><code>stats.leaderboard-size</code></td><td><code>10</code></td><td>Entries shown on each leaderboard.</td></tr>
+            <tr><td><code>stats.history-size</code></td><td><code>30</code></td><td>Catches kept per player for the catch-history menu.</td></tr>
+            <tr><td><code>leaderboards.refresh-seconds</code></td><td><code>10</code></td><td>Seconds between automatic refreshes of placed leaderboards.</td></tr>
+            <tr><td><code>sounds.enabled</code></td><td><code>true</code></td><td>Play OpenFish UI sounds.</td></tr>
+            <tr><td><code>sounds.volume</code></td><td><code>0.7</code></td><td>UI sound volume, from 0 to 1.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="anticheat">Anticheat and AFK</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>anticheat.debug</code></td><td><code>false</code></td><td>Log AutoFish cast/reel measurements while tuning thresholds.</td></tr>
+            <tr><td><code>anticheat.min-catches</code></td><td><code>8</code></td><td>Consistent cast/reel cycles needed before either AutoFish check can alert.</td></tr>
+            <tr><td><code>anticheat.sample-size</code></td><td><code>15</code></td><td>Rolling window of recent cycles kept for both checks.</td></tr>
+            <tr><td><code>anticheat.tolerance-ticks</code></td><td><code>3</code></td><td>A check flags when every sampled interval is within this many ticks (3 ticks = 150 ms).</td></tr>
+            <tr><td><code>anticheat.alert-cooldown-seconds</code></td><td><code>300</code></td><td>Minimum seconds between one player's alerts.</td></tr>
+            <tr><td><code>anticheat.strikes</code></td><td><code>5</code></td><td>Failed checks needed to fill the strike bar. The bar resets when it fills.</td></tr>
+            <tr><td><code>anticheat.punishments</code></td><td><code>false</code></td><td>Run the punish commands. While off, the bar still fills and the command that would run is logged instead.</td></tr>
+            <tr><td><code>anticheat.punish-command</code></td><td><code>"ban %player% 3h Automated Fishing"</code></td><td>Console command run when the AutoFish bar fills. <code>%player%</code> is replaced.</td></tr>
+            <tr><td><code>anticheat.afk-kicks-before-punish</code></td><td><code>2</code></td><td>AFK kicks before the AFK punish command runs.</td></tr>
+            <tr><td><code>anticheat.afk-punish-command</code></td><td><code>"ban %player% 10m Automated Fishing"</code></td><td>Console command run after the AFK kick limit. <code>%player%</code> is replaced.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="autorod">Autorod</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>autorod.prevent-damage</code></td><td><code>false</code></td><td>Cancel ordinary damage for players standing inside the autorod area.</td></tr>
+            <tr><td><code>autorod.check-interval-ticks</code></td><td><code>40</code></td><td>How often the area checks for players without a rod (40 ticks = 2 seconds).</td></tr>
+            <tr><td><code>autorod.max-volume</code></td><td><code>100000</code></td><td>Maximum blocks in the autorod cuboid.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="rods">Rods and progression</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>rods.auto-upgrade</code></td><td><code>true</code></td><td>Refresh a custom rod automatically when stored XP reaches a new level.</td></tr>
+            <tr><td><code>rods.internal-xp</code></td><td><code>true</code></td><td>Award XP for catches. Set false when another plugin owns progression through the API.</td></tr>
+            <tr><td><code>rods.max-level</code></td><td><code>30</code></td><td>Maximum custom rod level.</td></tr>
+            <tr><td><code>rods.tier-xp-bonus</code></td><td><code>0.2</code></td><td>Extra XP per fish tier above 1: a tier-10 catch is 2.8× a tier-1 catch.</td></tr>
+            <tr><td><code>rods.rank-reward-coins</code></td><td><code>150</code></td><td>Coins awarded at each of the six named ranks.</td></tr>
+            <tr><td><code>rods.broadcast-ranks</code></td><td><code>false</code></td><td>Broadcast rank-ups to the whole server.</td></tr>
+            <tr><td><code>rods.respec-cost</code></td><td><code>250</code></td><td>Coins needed to reset Lure, Luck and Weight and free the whole point pool.</td></tr>
+            <tr><td><code>rods.xp-per-level</code></td><td><code>250</code></td><td>XP needed to reach level 2. Every later gap adds the step below.</td></tr>
+            <tr><td><code>rods.xp-step-per-level</code></td><td><code>75</code></td><td>Extra XP added to each level gap: 250, 325, 400, ...</td></tr>
+            <tr><td><code>rods.xp-per-kg</code></td><td><code>4</code></td><td>Bonus XP per kilogram, applied on a logarithmic curve so a whale is a big catch rather than a whole level track.</td></tr>
+            <tr><td><code>rods.quality-bonus</code></td><td><code>0.5</code></td><td>Extra XP fraction at a quality 100 spot.</td></tr>
+            <tr><td><code>rods.level-cost-base</code></td><td><code>100</code></td><td>Coins needed for the first bought rod level.</td></tr>
+            <tr><td><code>rods.level-cost-per-level</code></td><td><code>50</code></td><td>Extra coins added to the price of each level above the first.</td></tr>
+            <tr><td><code>rods.lore-level</code></td><td><code>5</code></td><td>Level required to edit custom rod lore.</td></tr>
+            <tr><td><code>rods.name-level</code></td><td><code>10</code></td><td>Level required to edit the custom rod name.</td></tr>
+            <tr><td><code>rods.max-enchant-level</code></td><td><code>10</code></td><td>Highest level Lure, Luck of the Sea or Weight can reach.</td></tr>
+            <tr><td><code>rods.enchant-point-every</code></td><td><code>2</code></td><td>Every N rod levels grants one enchant point. At 30 levels that is 15 points, while all three enchants need 30; use respec to change the build.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="feedback">Feedback HUD</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>feedback.boss-bar</code></td><td><code>true</code></td><td>Show the Hypixel-style fishing level and streak bar at the top of the screen.</td></tr>
+            <tr><td><code>feedback.boss-bar-seconds</code></td><td><code>8</code></td><td>Seconds the bar stays after the last XP gain; 0 keeps it until logout.</td></tr>
+            <tr><td><code>feedback.boss-bar-streak</code></td><td><code>true</code></td><td>Append the current streak and its XP bonus to the bar.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="collection">Collection log</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>collection.enabled</code></td><td><code>true</code></td><td>Record discovered species and pay first-catch and tier-completion coins.</td></tr>
+            <tr><td><code>collection.first-catch-coins-per-tier</code></td><td><code>5</code></td><td>Coins for a species' first catch, multiplied by its fish tier.</td></tr>
+            <tr><td><code>collection.tier-reward-coins</code></td><td><code>200</code></td><td>Coins for logging every species in one tier.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="messages">Messages</h2>
+      <p>
+        Every player-facing line is a <code>messages.*</code> key in MiniMessage format.
+        <code>/openfish config</code> lists the keys in groups of eight, and any key can be set
+        from the command line:
+      </p>
+      <pre><code>/openfish config messages.prefix "&lt;gradient:#7dd3fc:#38bdf8&gt;&lt;bold&gt;OPENFISH&lt;/bold&gt;&lt;/gradient&gt; &lt;dark_gray&gt;»"
+/openfish config messages.rod-level-up "&lt;green&gt;Level &lt;level&gt;!"</code></pre>
+
+      <p>Message values are validated by parsing them as MiniMessage before they are written.</p>
+
+      <div class="note">
+        <p><strong>The anticheat alert line is fixed in code.</strong> Its wording, check names, hover and strike bar cannot be configured. A leftover <code>messages.anticheat-alert</code> key is ignored, removed from memory by <code>/openfish reload</code>, and removed from the file on the next enable.</p>
+      </div>
+
+      <h2 id="ranges">Ranges and cross-validation</h2>
+      <p>Some settings are checked against each other when set through the command:</p>
+      <ul>
+        <li><code>sizes.quality-min</code> cannot exceed <code>sizes.quality-max</code>.</li>
+        <li><code>sizes.quality-max</code> cannot be below <code>sizes.quality-min</code>.</li>
+        <li><code>spots.max-volume</code> cannot be below <code>spots.min-volume</code>.</li>
+        <li><code>spots.min-volume</code> cannot exceed <code>spots.max-volume</code>.</li>
+      </ul>
+      <p>Other integer and decimal settings enforce their own min/max range. Manual YAML edits are clamped by the typed config where possible, but the command is the safer path.</p>
+
+      <div class="next-links">
+        <a class="next-link" href="gameplay.html">
+          <small>Next</small>
+          <span>Gameplay guide →</span>
+        </a>
+        <a class="next-link" href="api.html">
+          <small>For developers</small>
+          <span>Developer API →</span>
+        </a>
+      </div>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <a class="footer-brand" href="../index.html">
+          <img src="../assets/logo.svg" alt="" width="28" height="28">
+          <span>OpenFish</span>
+        </a>
+        <p class="footer-note">An open-source Paper fishing plugin. Not affiliated with Mojang Studios or Microsoft.</p>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="index.html">Documentation</a>
+        <a href="api.html">Developer API</a>
+        <a href="../api/index.html">Javadoc</a>
+        <a href="https://github.com/Dream23322/openfish">GitHub</a>
+        <a href="https://github.com/Dream23322/openfish/issues">Issues</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js"></script>
+</body>
+</html>

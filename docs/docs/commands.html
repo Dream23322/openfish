@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0a0f">
+  <title>Commands &amp; permissions — OpenFish docs</title>
+  <meta name="description" content="Every OpenFish command, alias, permission node and default access level.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs-page">
+  <div class="page-backdrop" aria-hidden="true"></div>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../index.html">
+        <img src="../assets/logo.svg" alt="" width="34" height="34">
+        <span>OpenFish</span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="../index.html">Overview</a>
+        <a href="index.html" aria-current="page">Docs</a>
+        <a href="api.html">API</a>
+        <a href="https://github.com/Dream23322/openfish">GitHub</a>
+        <a class="nav-cta" href="index.html#install">Get started</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container docs-shell">
+    <aside class="docs-sidebar">
+      <nav aria-label="Documentation">
+        <p class="sidebar-title">Documentation</p>
+        <a href="index.html">Getting started</a>
+        <a href="commands.html" aria-current="page">Commands &amp; permissions</a>
+        <a href="configuration.html">Configuration</a>
+        <a href="gameplay.html">Gameplay guide</a>
+        <a href="api.html">Developer API</a>
+        <a href="faq.html">FAQ</a>
+        <p class="sidebar-title">Reference</p>
+        <a href="../api/index.html">Javadoc</a>
+        <a href="https://github.com/Dream23322/openfish">Source code</a>
+      </nav>
+    </aside>
+
+    <main class="docs-content" id="main">
+      <h1>Commands &amp; permissions</h1>
+      <p class="docs-lede">
+        The root command is <code>/openfish</code>, with the alias <code>/of</code>. Running it
+        without arguments shows the help that matches the sender's permissions.
+      </p>
+
+      <div class="note">
+        <p><strong>Arguments in angle brackets are required.</strong> Square brackets are optional. A vertical bar lists the accepted values. Command suggestions show spot names, config keys, players and leaderboard types as you type.</p>
+      </div>
+
+      <h2 id="players">Player commands</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Command</th><th>Permission</th><th>What it does</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>/openfish</code><br><code>/of</code></td>
+              <td>—</td>
+              <td>Show the command help.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish gui</code></td>
+              <td>—</td>
+              <td>Open the player menu: rod overview, enchant points, bait, junk selling, catch history and leaderboards.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish stats</code></td>
+              <td>—</td>
+              <td>Show your total fish, rod level and XP, collection progress, and biggest, smallest and average catches.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish rod</code><br><code>/openfish rod claim</code></td>
+              <td>—</td>
+              <td>Claim your one custom rod. If you already own it, this shows the rod overview instead.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish rod info</code></td>
+              <td>—</td>
+              <td>Show level, XP, name, lore, enchant levels and the enchant-point pool.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish rod name &lt;name&gt;</code></td>
+              <td><code>openfish.rod.name</code></td>
+              <td>Rename the rod after <code>rods.name-level</code> (default 10). Use <code>reset</code> to clear. Safe names only.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish rod lore &lt;lore&gt;</code></td>
+              <td><code>openfish.rod.lore</code></td>
+              <td>Set the rod lore after <code>rods.lore-level</code> (default 5). Use <code>reset</code> to clear. Plain text only.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish rod enchant &lt;lure|luck|weight&gt;</code></td>
+              <td><code>openfish.rod.enchant</code></td>
+              <td>Spend one enchant point on Lure, Luck of the Sea or Weight.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish rod respec</code></td>
+              <td><code>openfish.rod.enchant</code></td>
+              <td>Clear Lure, Luck and Weight for <code>rods.respec-cost</code> coins and return every point to the pool. The rod menu's reset button does the same after a second click.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish alerts</code></td>
+              <td><code>openfish.alerts</code></td>
+              <td>Toggle opt-in AutoFish cast/reel alerts for yourself.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="admin">Admin commands</h2>
+      <p>All commands below require <code>openfish.admin</code> unless the table says otherwise.</p>
+
+      <h3 id="spots">Fishing spots</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Command</th><th>What it does</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>/openfish create</code></td>
+              <td>Flood-fill the connected water body starting from the block you are looking at.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish create radius=&lt;1-24&gt; [shape=circle|sphere|square|cube] [name=&lt;slug&gt;]</code></td>
+              <td>Create a shaped spot. <code>circle</code> is the default when a radius is given. Options may use <code>--radius 8</code> form.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish list [page]</code></td>
+              <td>List spots with their world, volume, quality and enabled state. Ten per page.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish tp &lt;spot&gt;</code></td>
+              <td>Teleport to a spot's center.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish delete &lt;spot&gt;</code></td>
+              <td>Ask for confirmation, then delete the spot and its definition.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish delete &lt;spot&gt; confirm</code></td>
+              <td>Confirm a deletion. This cannot be undone.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish rename &lt;spot&gt; &lt;name&gt;</code></td>
+              <td>Rename a spot. Names are 1-24 letters, numbers, underscores or dashes.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish toggle &lt;spot&gt;</code></td>
+              <td>Enable or disable a spot without deleting it.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="players-admin">Players and progression</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Command</th><th>What it does</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>/openfish stats &lt;player&gt;</code></td>
+              <td>Show another player's stats.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish rod give &lt;player&gt;</code></td>
+              <td>Give an online player their custom rod. Fails if they already own one or have no space.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish rod xp &lt;player&gt; &lt;1-1000000&gt;</code></td>
+              <td>Add fishing XP through the normal XP event and level-up path.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish rod setxp &lt;player&gt; &lt;0-100000000&gt;</code></td>
+              <td>Set stored fishing XP directly. Useful for testing and event recovery.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish rod list</code></td>
+              <td>Show the level unlocks for lore, name and enchant points.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="config">Configuration and debugging</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Command</th><th>What it does</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>/openfish config</code></td>
+              <td>List registered setting keys grouped by section, with clickable suggestions.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish config &lt;key&gt;</code></td>
+              <td>Show a setting's current value, type, default and description.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish config &lt;key&gt; &lt;value&gt;</code></td>
+              <td>Validate, write and apply a setting immediately. Supports every setting and <code>messages.*</code> key.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish debug</code></td>
+              <td>Show tracked players, AutoFish settings, task health and AFK state.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish debug &lt;player&gt;</code></td>
+              <td>Show one player's cast/reel samples, timing verdict, strikes and AFK clock.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish reload</code></td>
+              <td>Re-read <code>config.yml</code>, apply migrations and reschedule timer tasks. Does not delete data.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="autorod">Autorod</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Command</th><th>What it does</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>/openfish autorod</code></td>
+              <td>Save the cuboid selected with the wand as the autorod area.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish autorod wand</code></td>
+              <td>Get the Autorod Wand. Left-click the first corner and right-click the second.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish autorod info</code></td>
+              <td>Show the saved area's world, size, volume and damage setting.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish autorod clear</code></td>
+              <td>Remove the saved area and delete <code>autorod.yml</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="leaderboards">Leaderboards</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Command</th><th>What it does</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>/openfish leaderboard</code><br><code>/openfish leaderboard list</code></td>
+              <td>List placed boards with id, type, world and coordinates.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish leaderboard create &lt;best_streak|level|biggest|total|species&gt;</code></td>
+              <td>Place a top-ten board above the block you are looking at.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish leaderboard create &lt;type&gt; &lt;world&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;</code></td>
+              <td>Place a board at explicit coordinates, including from the console.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish leaderboard remove</code></td>
+              <td>Remove the nearest board (stand within 10 blocks).</td>
+            </tr>
+            <tr>
+              <td><code>/openfish leaderboard remove &lt;id&gt;</code></td>
+              <td>Remove a board by id.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish leaderboard refresh</code></td>
+              <td>Refresh every board immediately instead of waiting for the timer.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish leaderboard clear</code></td>
+              <td>Remove every placed board and save the empty file.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="permissions">Permissions</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Node</th><th>Default</th><th>Effect</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>openfish.admin</code></td>
+              <td>op</td>
+              <td>Spots, configuration, autorod, leaderboards, debugging, reload and admin rod commands.</td>
+            </tr>
+            <tr>
+              <td><code>openfish.nofish</code></td>
+              <td>false</td>
+              <td>Blocks fishing and custom rod use for the holder. Negative permission; nothing grants it by default.</td>
+            </tr>
+            <tr>
+              <td><code>openfish.nofish.bypass</code></td>
+              <td>op</td>
+              <td>Fish and use custom rods even while <code>openfish.nofish</code> is granted.</td>
+            </tr>
+            <tr>
+              <td><code>openfish.alerts</code></td>
+              <td>op</td>
+              <td>Allows <code>/openfish alerts</code> and receiving opt-in AutoFish alerts.</td>
+            </tr>
+            <tr>
+              <td><code>openfish.rod.name</code></td>
+              <td>true</td>
+              <td>Rename a custom rod once the configured level is reached.</td>
+            </tr>
+            <tr>
+              <td><code>openfish.rod.lore</code></td>
+              <td>true</td>
+              <td>Set custom rod lore once the configured level is reached.</td>
+            </tr>
+            <tr>
+              <td><code>openfish.rod.enchant</code></td>
+              <td>true</td>
+              <td>Spend custom rod enchant points.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="wildcards">Wildcards and the no-fishing gate</h3>
+      <p>
+        A global wildcard such as <code>*</code> grants restrictive nodes too, including
+        <code>openfish.nofish</code>, but it also grants <code>openfish.nofish.bypass</code>, so
+        wildcard holders are not blocked. To block a wildcard holder deliberately, negate the
+        bypass for that user or group:
+      </p>
+      <pre><code>/lp user &lt;name&gt; permission set openfish.nofish.bypass false</code></pre>
+
+      <div class="note">
+        <p>Custom rods are a fishing tool, so <code>openfish.nofish</code> gates both fishing and rod delivery/use. It does not remove a rod the player already owns; it just prevents using and receiving one while the gate applies.</p>
+      </div>
+
+      <div class="next-links">
+        <a class="next-link" href="configuration.html">
+          <small>Next</small>
+          <span>Configuration reference →</span>
+        </a>
+        <a class="next-link" href="gameplay.html">
+          <small>Learn the loop</small>
+          <span>Gameplay guide →</span>
+        </a>
+      </div>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <a class="footer-brand" href="../index.html">
+          <img src="../assets/logo.svg" alt="" width="28" height="28">
+          <span>OpenFish</span>
+        </a>
+        <p class="footer-note">An open-source Paper fishing plugin. Not affiliated with Mojang Studios or Microsoft.</p>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="index.html">Documentation</a>
+        <a href="api.html">Developer API</a>
+        <a href="../api/index.html">Javadoc</a>
+        <a href="https://github.com/Dream23322/openfish">GitHub</a>
+        <a href="https://github.com/Dream23322/openfish/issues">Issues</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js"></script>
+</body>
+</html>
