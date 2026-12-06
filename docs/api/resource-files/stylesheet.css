@@ -1759,6 +1759,7 @@ h1, h2, h3, h4, h5, h6 {
     font-style: normal;
 }
 
+body.class-declaration-page .summary h2,
 body.class-declaration-page .details h2,
 body.class-use-page h2,
 body.module-declaration-page .block-list h2 {
