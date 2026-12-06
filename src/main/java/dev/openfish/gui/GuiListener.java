@@ -29,6 +29,8 @@ public final class GuiListener implements Listener {
     private final OpenFishPlugin plugin;
     private final Map<UUID, Long> cooldowns = new ConcurrentHashMap<>();
     private final Set<UUID> pendingRenames = ConcurrentHashMap.newKeySet();
+    /** Players who clicked the respec button once and may confirm within 5s. */
+    private final Map<UUID, Long> respecArmed = new ConcurrentHashMap<>();
 
     public GuiListener(OpenFishPlugin plugin) {
         this.plugin = plugin;
@@ -76,6 +78,7 @@ public final class GuiListener implements Listener {
             case "main-spots" -> plugin.gui().openSpots(player, 1);
             case "main-rod" -> plugin.gui().openRod(player);
             case "rod-enchant" -> handleRodEnchant(player, arg);
+            case "rod-bait" -> handleBaitUpgrade(player);
             case "rod-rename" -> beginRename(player);
             case "rod-buy-level" -> handleBuyLevel(player);
             case "rod-sell-junk" -> handleSellJunk(player);
@@ -84,6 +87,10 @@ public final class GuiListener implements Listener {
                 plugin.gui().openStats(player, stats);
             }
             case "main-top" -> plugin.gui().openTop(player, GuiManager.TopMode.BIGGEST, 1);
+            case "main-collection" -> plugin.gui().openCollection(player, 1);
+            case "collection-page" -> plugin.gui().openCollection(player, parse(arg, 1));
+            case "rod-respec" -> handleRespec(player);
+            case "main-achievements" -> plugin.gui().openAchievements(player);
             case "main-history", "stats-history" -> plugin.gui().openHistory(player, parse(arg, 1));
             case "page-history" -> plugin.gui().openHistory(player, parse(arg, 1));
             case "main-config" -> plugin.gui().openConfig(player, 1);
@@ -117,6 +124,29 @@ public final class GuiListener implements Listener {
 
     private void handleBuyLevel(Player player) {
         plugin.rods().buyRodLevel(player);
+        plugin.gui().openRod(player);
+    }
+
+    private void handleBaitUpgrade(Player player) {
+        plugin.rods().upgradeBait(player);
+        plugin.gui().openRod(player);
+    }
+
+    /**
+     * A respec spends coins and clears the whole enchant budget, so it takes a
+     * deliberate second click. The window is short enough that a later visit
+     * cannot complete a forgotten confirmation.
+     */
+    private void handleRespec(Player player) {
+        long now = System.currentTimeMillis();
+        Long armed = respecArmed.remove(player.getUniqueId());
+        if (armed == null || now - armed > 5_000L) {
+            respecArmed.put(player.getUniqueId(), now);
+            plugin.messages().actionBar(player, "rod-respec-confirm", Map.of());
+            plugin.sounds().play(player, UiSound.TOGGLE);
+            return;
+        }
+        plugin.rods().respecEnchants(player);
         plugin.gui().openRod(player);
     }
 
@@ -303,5 +333,6 @@ public final class GuiListener implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         cooldowns.remove(event.getPlayer().getUniqueId());
         pendingRenames.remove(event.getPlayer().getUniqueId());
+        respecArmed.remove(event.getPlayer().getUniqueId());
     }
 }

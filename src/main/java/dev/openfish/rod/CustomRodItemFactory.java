@@ -21,19 +21,22 @@ public final class CustomRodItemFactory {
     private final OpenFishPlugin plugin;
     private final NamespacedKey ownerKey;
     private final NamespacedKey levelKey;
+    private final NamespacedKey weightKey;
 
     public CustomRodItemFactory(OpenFishPlugin plugin) {
         this.plugin = plugin;
         this.ownerKey = new NamespacedKey(plugin, "custom-rod-owner");
         this.levelKey = new NamespacedKey(plugin, "custom-rod-level");
+        this.weightKey = new NamespacedKey(plugin, "custom-rod-weight");
     }
 
     public ItemStack create(CustomRodView view) {
         ItemStack stack = new ItemStack(org.bukkit.Material.FISHING_ROD);
         ItemMeta meta = stack.getItemMeta();
+        RodRank rank = RodRank.forLevel(view.level(), view.maxLevel());
 
         if (view.customName().isBlank()) {
-            meta.displayName(Text.parse("<aqua><bold>Custom Fishing Rod</bold></aqua>"));
+            meta.displayName(Text.parse("<" + rank.color() + "><bold>Custom Fishing Rod</bold>"));
         } else {
             meta.displayName(Component.text(view.customName(), NamedTextColor.WHITE, TextDecoration.BOLD)
                     .decoration(TextDecoration.ITALIC, false));
@@ -41,7 +44,15 @@ public final class CustomRodItemFactory {
 
         List<Component> lore = new ArrayList<>();
         lore.add(Text.parse("<dark_gray><strikethrough>                    </strikethrough>"));
-        lore.add(Text.parse("<gray>Level <aqua>" + view.level() + "</aqua> <dark_gray>| <gray>Fishing rod"));
+        lore.add(Text.parse("<gray>Level <aqua>" + view.level() + "</aqua> <dark_gray>| <gray>Rank <"
+                + rank.color() + ">" + rank.displayName()));
+        RodManager.Unlock nextUnlock = plugin.rods().nextUnlock(view.level());
+        if (nextUnlock == null) {
+            lore.add(Text.parse("<gold>Maximum level reached"));
+        } else {
+            lore.add(Text.parse("<dark_gray>Next: Level " + nextUnlock.level()
+                    + " <dark_gray>— <gray>" + nextUnlock.label()));
+        }
         if (view.level() >= view.maxLevel()) {
             lore.add(Text.parse("<gray>XP: <aqua>" + view.xp() + "</aqua> <dark_gray>(max level)"));
         } else {
@@ -58,6 +69,9 @@ public final class CustomRodItemFactory {
         }
         if (view.luckLevel() > 0) {
             lore.add(Text.parse("<gray>Luck of the Sea <white>" + view.luckLevel()));
+        }
+        if (view.weightLevel() > 0) {
+            lore.add(Text.parse("<gray>Weight <white>" + view.weightLevel()));
         }
 
         int loreLevel = plugin.config().rodLoreLevel();
@@ -76,6 +90,8 @@ public final class CustomRodItemFactory {
             lore.add(Text.parse("<dark_gray>Enchant points used: " + view.enchantPointsUsed()
                     + "/" + view.enchantPoints()));
         }
+        lore.add(Text.parse("<dark_gray>All three enchants need "
+                + plugin.rods().maxEnchantPoints() + " points"));
 
         lore.add(Text.parse("<dark_gray><strikethrough>                    </strikethrough>"));
         lore.add(Text.parse("<dark_gray>OpenFish"));
@@ -89,6 +105,10 @@ public final class CustomRodItemFactory {
         if (view.luckLevel() > 0) {
             meta.addEnchant(Enchantment.LUCK_OF_THE_SEA, view.luckLevel(), true);
         }
+        // Weight is an OpenFish enchantment, not a vanilla one. The item keeps
+        // a copy for its tooltip and so a stale rod is recognizable; gameplay
+        // reads the authoritative level from the player's stats.
+        applyWeightLevel(meta, view.weightLevel());
 
         meta.getPersistentDataContainer().set(ownerKey, PersistentDataType.STRING, view.owner().toString());
         meta.getPersistentDataContainer().set(levelKey, PersistentDataType.LONG, (long) view.level());
@@ -123,6 +143,25 @@ public final class CustomRodItemFactory {
         Long level = stack.getItemMeta().getPersistentDataContainer()
                 .get(levelKey, PersistentDataType.LONG);
         return level == null ? 0 : level.intValue();
+    }
+
+    /**
+     * Writes the OpenFish Weight level into an item's data. The copy is for the
+     * item's tooltip; gameplay reads the authoritative level from stats.
+     */
+    public void applyWeightLevel(ItemMeta meta, int level) {
+        meta.getPersistentDataContainer().set(weightKey, PersistentDataType.INTEGER,
+                Math.max(0, level));
+    }
+
+    /** Weight enchant level stored on a custom rod, or 0 for anything else. */
+    public int weightLevel(ItemStack stack) {
+        if (stack == null || stack.getItemMeta() == null) {
+            return 0;
+        }
+        Integer level = stack.getItemMeta().getPersistentDataContainer()
+                .get(weightKey, PersistentDataType.INTEGER);
+        return level == null ? 0 : Math.max(0, level);
     }
 
 }

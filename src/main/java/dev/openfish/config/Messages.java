@@ -30,8 +30,13 @@ public final class Messages {
         return Text.parse(raw);
     }
 
+    /** Adds the one leading prefix to a chat line. */
+    public Component prefixed(Component body) {
+        return prefix().append(Component.text(" ")).append(body);
+    }
+
     public void send(CommandSender sender, String key, Map<String, String> placeholders) {
-        sender.sendMessage(prefix().append(Component.text(" ")).append(component(key, placeholders)));
+        sender.sendMessage(prefixed(component(key, placeholders)));
     }
 
     public void sendRaw(CommandSender sender, String miniMessage) {

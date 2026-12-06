@@ -15,7 +15,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>{@code weight} is a relative spawn weight, not a percentage: the roll is
  * made against the sum of every species, so rare monsters stay rare when more
  * fish are added. Weights and size ranges are loosely based on the real animal,
- * scaled so a whale is worth roughly ten thousand cod.</p>
+ * scaled so a whale is worth roughly ten thousand cod. The spawn weight also
+ * decides the species' {@link #tier()}: tier 1 is everyday pond fish and tier
+ * 10 is the monsters of the deep, with better bait unlocking higher tiers.</p>
  */
 public enum FishSpecies {
     // --- everyday pond, lake and coastal fish -------------------------------
@@ -177,6 +179,26 @@ public enum FishSpecies {
         return baseXp;
     }
 
+    /** Lowest spawn weight for tiers 1-9; tier 10 is anything below the last. */
+    private static final int[] TIER_MIN_WEIGHT = {500, 350, 250, 180, 120, 80, 50, 25, 10};
+
+    /** Highest fish tier, shared with {@link Bait}. */
+    public static final int MAX_TIER = 10;
+
+    /**
+     * Rarity tier from 1 (everyday catches) to 10 (monsters of the deep).
+     * Deriving it from the spawn weight keeps the tier in step when a weight
+     * is retuned, instead of needing a second table to maintain.
+     */
+    public int tier() {
+        for (int index = 0; index < TIER_MIN_WEIGHT.length; index++) {
+            if (weight >= TIER_MIN_WEIGHT[index]) {
+                return index + 1;
+            }
+        }
+        return MAX_TIER;
+    }
+
     /** Mid point of the weight range, used for the item tooltip. */
     public double meanKg() {
         return (minKg + maxKg) / 2.0;
@@ -199,26 +221,30 @@ public enum FishSpecies {
         }
     }
 
-    private static final int TOTAL_WEIGHT = totalWeight();
+    public static FishSpecies random(ThreadLocalRandom random) {
+        return random(random, MAX_TIER);
+    }
 
-    private static int totalWeight() {
+    /**
+     * Rolls one species whose tier is at most {@code maxTier}. The roll is
+     * weighted only across the eligible species, so raising bait adds the new
+     * tiers without making the lower ones disappear.
+     */
+    public static FishSpecies random(ThreadLocalRandom random, int maxTier) {
+        int limit = Math.max(1, Math.min(MAX_TIER, maxTier));
         int total = 0;
         for (FishSpecies species : values()) {
-            total += species.weight;
+            if (species.tier() <= limit) {
+                total += species.weight;
+            }
         }
-        return Math.max(1, total);
-    }
-
-    public static int totalWeightOfAll() {
-        return TOTAL_WEIGHT;
-    }
-
-    public static FishSpecies random(ThreadLocalRandom random) {
-        int roll = random.nextInt(TOTAL_WEIGHT);
-        int cursor = 0;
+        int roll = random.nextInt(Math.max(1, total));
         for (FishSpecies species : values()) {
-            cursor += species.weight;
-            if (roll < cursor) {
+            if (species.tier() > limit) {
+                continue;
+            }
+            roll -= species.weight;
+            if (roll < 0) {
                 return species;
             }
         }

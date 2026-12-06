@@ -1,5 +1,6 @@
 package dev.openfish;
 
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -64,7 +65,8 @@ class BootMigrationTest {
     }
 
     @Test
-    void aServerUpgradingFromTheOldReleaseKeepsItsCooldown() throws IOException {
+    void aServerUpgradingFromTheOldReleaseKeepsItsCooldown()
+            throws IOException, InvalidConfigurationException {
         server = MockBukkit.mock();
         Path dataFolder = server.getPluginsFolder().toPath().resolve(dataFolderName());
         Files.createDirectories(dataFolder);
@@ -84,5 +86,19 @@ class BootMigrationTest {
                 "the migrated value has to be written back to the file");
         assertFalse(written.contains("damage-cooldown-seconds"),
                 "the obsolete key has to be removed from the file");
+        assertFalse(written.contains("Fishing Rod Level"),
+                "the old level-up text has to be replaced in the file");
+        assertTrue(written.contains("You are now"),
+                "the new level-up text has to be written to the file");
+        assertFalse(written.contains("fishing level <level>"),
+                "the old compact level-up text has to be replaced in the file");
+        YamlConfiguration upgraded = new YamlConfiguration();
+        upgraded.load(dataFolder.resolve("config.yml").toFile());
+        assertTrue(upgraded.getString("messages.rod-level-up-compact", "").contains("You are now"),
+                "the compact key has to be written to the file");
+        assertFalse(written.contains("anticheat-alert"),
+                "the alert is fixed in code, so the configurable key has to be gone");
+        assertFalse(written.contains("OPENFISH >>"),
+                "the old hardcoded alert wording must be gone from the written file");
     }
 }

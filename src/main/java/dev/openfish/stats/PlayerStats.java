@@ -1,10 +1,23 @@
 package dev.openfish.stats;
 
+import dev.openfish.fishing.Bait;
+
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class PlayerStats {
+    /**
+     * Absolute storage ceiling. The configured {@code rods.max-enchant-level}
+     * is enforced where points are spent, so a lowered cap never rewrites data.
+     */
+    private static final int MAX_ENCHANT_LEVEL = 50;
+
     private final UUID uuid;
     private String name;
     private int totalFish;
@@ -17,21 +30,48 @@ public final class PlayerStats {
     private String rodLore;
     private int lureLevel;
     private int luckLevel;
+    private int weightLevel;
+    private int baitLevel;
     private boolean alertsEnabled;
     private long coins;
     private int currentStreak;
     private int bestStreak;
     private final List<CatchRecord> history = new ArrayList<>();
+    private final Set<String> achievements = new LinkedHashSet<>();
+    private final Map<String, SpeciesRecord> species = new LinkedHashMap<>();
 
     public PlayerStats(UUID uuid, String name) {
-        this(uuid, name, 0, 0, null, null, null, 0, "", "", 0, 0, false, 0, 0, 0, List.of());
+        this(uuid, name, 0, 0, null, null, null, 0, "", "", 0, 0, 0, 1, false, 0, 0, 0,
+                List.of(), Set.of());
     }
 
     public PlayerStats(UUID uuid, String name, int totalFish, double totalWeight,
                        CatchRecord biggest, CatchRecord smallest, CatchRecord last,
                        long xp, String rodName, String rodLore, int lureLevel, int luckLevel,
-                       boolean alertsEnabled, long coins, int currentStreak, int bestStreak,
-                       List<CatchRecord> history) {
+                       int weightLevel, int baitLevel, boolean alertsEnabled, long coins,
+                       int currentStreak, int bestStreak, List<CatchRecord> history) {
+        this(uuid, name, totalFish, totalWeight, biggest, smallest, last, xp, rodName, rodLore,
+                lureLevel, luckLevel, weightLevel, baitLevel, alertsEnabled, coins,
+                currentStreak, bestStreak, history, Set.of());
+    }
+
+    public PlayerStats(UUID uuid, String name, int totalFish, double totalWeight,
+                       CatchRecord biggest, CatchRecord smallest, CatchRecord last,
+                       long xp, String rodName, String rodLore, int lureLevel, int luckLevel,
+                       int weightLevel, int baitLevel, boolean alertsEnabled, long coins,
+                       int currentStreak, int bestStreak, List<CatchRecord> history,
+                       Set<String> achievements) {
+        this(uuid, name, totalFish, totalWeight, biggest, smallest, last, xp, rodName, rodLore,
+                lureLevel, luckLevel, weightLevel, baitLevel, alertsEnabled, coins,
+                currentStreak, bestStreak, history, achievements, Map.of());
+    }
+
+    public PlayerStats(UUID uuid, String name, int totalFish, double totalWeight,
+                       CatchRecord biggest, CatchRecord smallest, CatchRecord last,
+                       long xp, String rodName, String rodLore, int lureLevel, int luckLevel,
+                       int weightLevel, int baitLevel, boolean alertsEnabled, long coins,
+                       int currentStreak, int bestStreak, List<CatchRecord> history,
+                       Set<String> achievements, Map<String, SpeciesRecord> speciesRecords) {
         this.uuid = uuid;
         this.name = name == null ? "?" : name;
         this.totalFish = Math.max(0, totalFish);
@@ -42,14 +82,28 @@ public final class PlayerStats {
         this.xp = Math.max(0, xp);
         this.rodName = rodName == null ? "" : rodName;
         this.rodLore = rodLore == null ? "" : rodLore;
-        this.lureLevel = Math.max(0, Math.min(3, lureLevel));
-        this.luckLevel = Math.max(0, Math.min(3, luckLevel));
+        this.lureLevel = Math.max(0, Math.min(MAX_ENCHANT_LEVEL, lureLevel));
+        this.luckLevel = Math.max(0, Math.min(MAX_ENCHANT_LEVEL, luckLevel));
+        this.weightLevel = Math.max(0, Math.min(MAX_ENCHANT_LEVEL, weightLevel));
+        this.baitLevel = Math.max(1, Math.min(Bait.MAX_LEVEL, baitLevel));
         this.alertsEnabled = alertsEnabled;
         this.coins = Math.max(0, coins);
         this.bestStreak = Math.max(0, bestStreak);
         this.currentStreak = Math.max(0, Math.min(currentStreak, this.bestStreak));
         if (history != null) {
             this.history.addAll(history);
+        }
+        if (achievements != null) {
+            for (String achievement : achievements) {
+                unlockAchievement(achievement);
+            }
+        }
+        if (speciesRecords != null) {
+            for (Map.Entry<String, SpeciesRecord> entry : speciesRecords.entrySet()) {
+                if (entry.getKey() != null && !entry.getKey().isBlank() && entry.getValue() != null) {
+                    this.species.put(entry.getKey(), entry.getValue());
+                }
+            }
         }
     }
 
@@ -101,7 +155,9 @@ public final class PlayerStats {
 
     public void addXp(long amount) {
         if (amount > 0) {
-            this.xp = Math.max(0, this.xp + amount);
+            // Saturate instead of overflowing through a negative value, which
+            // would silently reset a plugin-driven balance to zero.
+            this.xp = this.xp > Long.MAX_VALUE - amount ? Long.MAX_VALUE : this.xp + amount;
         }
     }
 
@@ -126,7 +182,7 @@ public final class PlayerStats {
     }
 
     public void setLureLevel(int lureLevel) {
-        this.lureLevel = Math.max(0, Math.min(3, lureLevel));
+        this.lureLevel = Math.max(0, Math.min(MAX_ENCHANT_LEVEL, lureLevel));
     }
 
     public int luckLevel() {
@@ -134,7 +190,23 @@ public final class PlayerStats {
     }
 
     public void setLuckLevel(int luckLevel) {
-        this.luckLevel = Math.max(0, Math.min(3, luckLevel));
+        this.luckLevel = Math.max(0, Math.min(MAX_ENCHANT_LEVEL, luckLevel));
+    }
+
+    public int weightLevel() {
+        return weightLevel;
+    }
+
+    public void setWeightLevel(int weightLevel) {
+        this.weightLevel = Math.max(0, Math.min(MAX_ENCHANT_LEVEL, weightLevel));
+    }
+
+    public int baitLevel() {
+        return baitLevel;
+    }
+
+    public void setBaitLevel(int baitLevel) {
+        this.baitLevel = Math.max(1, Math.min(Bait.MAX_LEVEL, baitLevel));
     }
 
     public boolean alertsEnabled() {
@@ -151,7 +223,7 @@ public final class PlayerStats {
 
     public void addCoins(long amount) {
         if (amount > 0) {
-            this.coins = Math.max(0, this.coins + amount);
+            this.coins = this.coins > Long.MAX_VALUE - amount ? Long.MAX_VALUE : this.coins + amount;
         }
     }
 
@@ -178,6 +250,57 @@ public final class PlayerStats {
     /** Newest first, capped by {@code stats.history-size}. */
     public List<CatchRecord> history() {
         return List.copyOf(history);
+    }
+
+    /** Stable copy of the achievement IDs this player has unlocked. */
+    public Set<String> unlockedAchievements() {
+        return Collections.unmodifiableSet(new LinkedHashSet<>(achievements));
+    }
+
+    /** Stable copy of the fishing-log entries, keyed by species enum name. */
+    public Map<String, SpeciesRecord> speciesRecords() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(species));
+    }
+
+    public SpeciesRecord speciesRecord(String speciesKey) {
+        return speciesKey == null ? null : species.get(speciesKey);
+    }
+
+    public int speciesCount() {
+        return species.size();
+    }
+
+    /**
+     * Records one catch of a species. The first catch fills the entry; later
+     * catches only raise the count and the personal bests.
+     */
+    public SpeciesUpdate recordSpecies(String speciesKey, double kg, double cm, long at) {
+        if (speciesKey == null || speciesKey.isBlank()) {
+            return new SpeciesUpdate(null, false);
+        }
+        SpeciesRecord previous = species.get(speciesKey);
+        SpeciesRecord next = previous == null
+                ? new SpeciesRecord(speciesKey, 1, kg, cm, at)
+                : previous.withCatch(kg, cm, at);
+        species.put(speciesKey, next);
+        return new SpeciesUpdate(next, previous == null);
+    }
+
+    public record SpeciesUpdate(SpeciesRecord record, boolean first) {
+    }
+
+    /** Junk breaks the catch streak; any fish keeps it. */
+    public void breakStreak() {
+        currentStreak = 0;
+    }
+
+    public boolean hasAchievement(String id) {
+        return id != null && achievements.contains(id);
+    }
+
+    /** @return true when this call unlocked a new achievement */
+    public boolean unlockAchievement(String id) {
+        return id != null && !id.isBlank() && achievements.add(id);
     }
 
     public RecordUpdate add(CatchRecord record, String playerName, boolean streakHit, int historyLimit) {

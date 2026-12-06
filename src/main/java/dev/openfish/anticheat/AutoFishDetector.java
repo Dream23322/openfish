@@ -3,83 +3,105 @@ package dev.openfish.anticheat;
 import dev.openfish.OpenFishPlugin;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
-import org.bukkit.Location;
 import org.bukkit.entity.Player;
-import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
 
 /**
- * A deliberately conservative heuristic. It flags a player only when several
- * completed cast/reel cycles show a very consistent recast delay and the view
- * is almost stationary across those cycles. Both conditions are configurable,
- * and alerts are off by default. The result is a suspicion, not proof, so the
- * alert wording says "might be using".
+ * Two consistency checks over a rolling window of completed cast/reel cycles.
  *
- * <p>Each cycle is measured as two durations: the <em>reel time</em> from the
- * cast to the catch or manual reel, and the <em>recast time</em> from that
- * catch or reel to the next cast. Recast consistency is what a fishing bot
- * exposes; the reel time is bite-dependent and is reported for context.</p>
+ * <p><b>AutoFish/Cast</b> compares the delay between a reel and the next cast.
+ * <b>AutoFish/Reel</b> compares the cast-to-reel time. A check flags when at
+ * least {@code anticheat.min-catches} samples exist (default 8) and every
+ * sampled interval sits inside a {@code anticheat.tolerance-ticks} window
+ * (default 3 ticks, 150 ms). That is what a macro replaying one timing looks
+ * like; a human's intervals drift. {@code anticheat.sample-size} (default 15)
+ * caps the rolling window, so one human pause clears the check.</p>
+ *
+ * <p>The result is a suspicion, not proof, so the alert says the player was
+ * flagged rather than accusing them. Alerts reach every player with
+ * {@code openfish.alerts} who turned them on with {@code /openfish alerts}, and
+ * always the console.</p>
+ *
+ * <p>A manual reel that ends a cast in under
+ * {@link #MIN_MANUAL_REEL_MILLIS} is an early cancel: the player is mashing
+ * the rod, not fishing. Those cycles are dropped before they reach the window.
+ * A catch is always sampled, however fast the bite was, because it arrives as
+ * a catch rather than a manual reel; only spam is exempt.</p>
  */
 public final class AutoFishDetector implements Listener {
     /** Samples older than this are dropped when the next cycle is recorded. */
     public static final long SAMPLE_WINDOW_MILLIS = 60_000L;
+    /**
+     * A manual reel sooner than this after the cast is an early cancel: the
+     * player is mashing the rod, not fishing. Catches bypass this cutoff, so a
+     * fast Lure bite is still sampled; only empty spam cycles are dropped.
+     */
+    public static final long MIN_MANUAL_REEL_MILLIS = 1_500L;
+    public static final long MILLIS_PER_TICK = 50L;
+    public static final String CAST_CHECK = "AutoFish (Cast)";
+    public static final String REEL_CHECK = "AutoFish (Reel)";
+    /**
+     * The alert body is fixed in code: the wording, the check names with their
+     * hover and the strike bar are the detection result itself, so they cannot
+     * be edited out of a config file. Only the shared messages.prefix still
+     * leads the line.
+     */
+    private static final String ALERT_BODY = "<white><player> <gray>failed <checks> <bar>";
 
     private final OpenFishPlugin plugin;
+    private final LongSupplier clock;
     private final Map<UUID, Tracker> trackers = new ConcurrentHashMap<>();
     private final Map<UUID, AlertRecord> lastAlerts = new ConcurrentHashMap<>();
+    /** Failed checks accumulated toward the punish bar, per player. */
+    private final Map<UUID, Integer> strikes = new ConcurrentHashMap<>();
 
     public AutoFishDetector(OpenFishPlugin plugin) {
+        this(plugin, System::currentTimeMillis);
+    }
+
+    /** The clock seam lets a test drive cycles without sleeping. */
+    AutoFishDetector(OpenFishPlugin plugin, LongSupplier clock) {
         this.plugin = plugin;
+        this.clock = clock;
     }
 
     /**
-     * Called when a cast starts. If the previous cast ended in a catch or a
-     * reel, this closes that cycle and records its reel and recast times.
+     * Called when a cast starts. If the previous cast ended in a catch, or in a
+     * manual reel that was not an early cancel, this closes that cycle and
+     * records its reel and recast times.
      */
     public void recordCast(Player player) {
         UUID uuid = player.getUniqueId();
-        long now = System.currentTimeMillis();
-        Location location = player.getLocation();
-        float yaw = location.getYaw();
-        float pitch = location.getPitch();
+        long now = clock.getAsLong();
         Tracker tracker = trackers.computeIfAbsent(uuid, ignored -> new Tracker());
         boolean recorded = false;
         synchronized (tracker) {
             if (tracker.pendingReelMs >= 0) {
-                long reel = tracker.pendingReelMs;
-                long recast = Math.max(0L, now - tracker.pendingReelAt);
-                long minReel = plugin.config().autoFishMinIntervalMs();
-                long maxRecast = plugin.config().autoFishMaxIntervalMs();
-                // A reel shorter than the minimum is an early cancel, and a
-                // recast longer than the maximum is a gap rather than a loop.
-                // Slow bites are still counted: the recast delay, not the
-                // bite length, is what exposes a bot.
-                if (reel < minReel || recast > maxRecast) {
-                    tracker.skippedCycles++;
-                } else {
-                    double look = tracker.poseKnown
-                            ? movement(tracker.lastCastYaw, tracker.lastCastPitch, yaw, pitch)
-                            : 0;
-                    tracker.cycles.addLast(new Cycle(now, recast, reel, look));
+                // A catch is a real cycle however fast the bite was. A manual
+                // reel under the cutoff is an early cancel: rod spam, not a
+                // fishing cycle, so it must not become a sample the replay
+                // checks can alert on.
+                if (tracker.pendingCatch || tracker.pendingReelMs >= MIN_MANUAL_REEL_MILLIS) {
+                    long recast = Math.max(0L, now - tracker.pendingReelAt);
+                    tracker.cycles.addLast(new Cycle(now, recast, tracker.pendingReelMs));
                     trim(tracker, now);
                     recorded = true;
                 }
                 tracker.pendingReelMs = -1;
+                tracker.pendingCatch = false;
             }
             tracker.castAt = now;
-            tracker.lastCastYaw = yaw;
-            tracker.lastCastPitch = pitch;
-            tracker.poseKnown = true;
             tracker.lastActivityAt = now;
         }
         if (recorded) {
@@ -88,23 +110,36 @@ public final class AutoFishDetector implements Listener {
     }
 
     /**
-     * Called on a catch or a manual reel. The first end event for a cast sets
-     * the reel time; the follow-up REEL_IN after CAUGHT_FISH is ignored
-     * because the active cast is already cleared.
+     * Called when a cast ends in a catch. A catch is a real fishing cycle
+     * however fast the bite was, so it is never treated as rod spam.
+     */
+    public void recordCatch(Player player) {
+        recordEnd(player, true);
+    }
+
+    /**
+     * Called when a cast ends without a catch: a manual reel, a ground hook or
+     * a failed attempt. The first end event for a cast sets the reel time; a
+     * second end event for the same cast is ignored because the active cast is
+     * already cleared.
      */
     public void recordReel(Player player) {
-        UUID uuid = player.getUniqueId();
-        Tracker tracker = trackers.get(uuid);
+        recordEnd(player, false);
+    }
+
+    private void recordEnd(Player player, boolean caught) {
+        Tracker tracker = trackers.get(player.getUniqueId());
         if (tracker == null) {
             return;
         }
-        long now = System.currentTimeMillis();
+        long now = clock.getAsLong();
         synchronized (tracker) {
             if (tracker.castAt <= 0) {
                 return;
             }
             tracker.pendingReelMs = Math.max(0L, now - tracker.castAt);
             tracker.pendingReelAt = now;
+            tracker.pendingCatch = caught;
             tracker.castAt = 0;
             tracker.lastActivityAt = now;
         }
@@ -122,52 +157,60 @@ public final class AutoFishDetector implements Listener {
     }
 
     private void inspect(Player player) {
-        // Samples are always collected so /openfish debug can show the raw
-        // timings while alerts are disabled. Logging follows anticheat.debug on
-        // its own; only the alert itself requires alerts to be enabled.
-        boolean alertsEnabled = plugin.config().autoFishAlerts();
-        boolean debug = plugin.config().autoFishDebug();
-        if (!alertsEnabled && !debug) {
-            return;
-        }
-
         Evaluation evaluation = evaluate(player.getUniqueId());
-        Verdict verdict = evaluation.verdict();
-        if (verdict == Verdict.STALE_WINDOW || verdict == Verdict.NOT_ENOUGH_SAMPLES) {
+        if (evaluation.verdict() == Verdict.STALE_WINDOW
+                || evaluation.verdict() == Verdict.NOT_ENOUGH_SAMPLES) {
             return;
         }
-        if (debug) {
-            logMeasurements(player, evaluation.analysis());
+        if (plugin.config().autoFishDebug()) {
+            logMeasurements(player, evaluation);
         }
-        if (!alertsEnabled || verdict != Verdict.ALERT) {
+        if (evaluation.verdict() != Verdict.ALERT) {
             return;
         }
-
-        lastAlerts.put(player.getUniqueId(), AlertRecord.of(System.currentTimeMillis(),
-                evaluation.analysis()));
+        lastAlerts.put(player.getUniqueId(), AlertRecord.of(clock.getAsLong(), evaluation));
         Tracker tracker = trackers.get(player.getUniqueId());
         if (tracker != null) {
             synchronized (tracker) {
                 tracker.cycles.clear();
             }
         }
-        alert(player, String.format(Locale.US, "consistent %.1fs recast, stationary view",
-                evaluation.analysis().meanRecastMs() / 1000.0));
+        int max = maxStrikes();
+        int filled = Math.min(max, strikes.merge(player.getUniqueId(), 1, Integer::sum));
+        alert(player, evaluation, filled, max);
+        if (filled >= max) {
+            // The bar is spent once it fills: the next failed check starts
+            // from empty, and the configured command runs (when enabled).
+            strikes.remove(player.getUniqueId());
+            Punishments.run(plugin, plugin.config().anticheatPunishCommand(), player.getName());
+        }
     }
 
-    private void logMeasurements(Player player, Analysis analysis) {
-        plugin.getLogger().info("[AutoFish] " + player.getName() + " cycles=" + analysis.cycles()
-                + " recastMean=" + Math.round(analysis.meanRecastMs()) + "ms"
-                + " recastDev=" + Math.round(analysis.recastDeviationMs()) + "ms"
-                + " reelMean=" + Math.round(analysis.meanReelMs()) + "ms"
-                + " reelDev=" + Math.round(analysis.reelDeviationMs()) + "ms"
-                + " look=" + String.format(Locale.US, "%.1f", analysis.lookChange()));
+    /** Failed checks accumulated toward the punish bar; 0 after a punishment. */
+    public int strikes(UUID uuid) {
+        return strikes.getOrDefault(uuid, 0);
+    }
+
+    public int maxStrikes() {
+        return Math.max(1, plugin.config().anticheatStrikes());
+    }
+
+    private void logMeasurements(Player player, Evaluation evaluation) {
+        Analysis analysis = evaluation.analysis();
+        plugin.getLogger().info("[AutoFish] " + player.getName()
+                + " cycles=" + analysis.cycles()
+                + " castSpread=" + analysis.castSpreadMs() + "ms"
+                + " castMean=" + analysis.castMeanMs() + "ms"
+                + " reelSpread=" + analysis.reelSpreadMs() + "ms"
+                + " reelMean=" + analysis.reelMeanMs() + "ms"
+                + " tolerance=" + evaluation.toleranceMs() + "ms"
+                + " verdict=" + evaluation.verdict());
     }
 
     /**
-     * Snapshot of the measurements behind the heuristic. The alert path and
-     * /openfish debug both call this, so the command reports exactly what the
-     * next cycle is judged on instead of a second, drifting implementation.
+     * Snapshot of the measurements behind both checks. The alert path and
+     * /openfish debug call this, so the command reports exactly the samples the
+     * next cycle is judged on.
      */
     public Analysis analyze(UUID uuid) {
         Tracker tracker = trackers.get(uuid);
@@ -176,35 +219,27 @@ public final class AutoFishDetector implements Listener {
         }
         List<Cycle> cycles;
         long lastActivityAt;
-        long skipped;
         synchronized (tracker) {
             cycles = new ArrayList<>(tracker.cycles);
             lastActivityAt = tracker.lastActivityAt;
-            skipped = tracker.skippedCycles;
         }
         if (cycles.isEmpty()) {
-            return Analysis.empty(lastActivityAt, skipped);
+            return Analysis.empty(lastActivityAt);
         }
 
         List<Long> recastValues = new ArrayList<>(cycles.size());
         List<Long> reelValues = new ArrayList<>(cycles.size());
-        double lookChange = 0;
         for (Cycle cycle : cycles) {
             recastValues.add(cycle.recastMs());
             reelValues.add(cycle.reelMs());
-            lookChange += cycle.lookChange();
         }
-        double recastMean = mean(recastValues);
-        double reelMean = mean(reelValues);
         return new Analysis(
                 cycles.size(),
-                recastMean,
-                deviation(recastValues, recastMean),
-                reelMean,
-                deviation(reelValues, reelMean),
-                lookChange,
+                spread(recastValues),
+                mean(recastValues),
+                spread(reelValues),
+                mean(reelValues),
                 lastActivityAt,
-                skipped,
                 List.copyOf(recastValues),
                 List.copyOf(reelValues)
         );
@@ -212,37 +247,87 @@ public final class AutoFishDetector implements Listener {
 
     /**
      * The single decision used by both the alert path and /openfish debug.
-     * Checks are ordered from the earliest gate to the final alert so the
-     * verdict names the first reason an alert would not fire.
+     * Gates run from the earliest condition to the alert so the verdict names
+     * the first reason an alert would not fire.
      */
     public Evaluation evaluate(UUID uuid) {
         Analysis analysis = analyze(uuid);
-        long now = System.currentTimeMillis();
+        long now = clock.getAsLong();
         int required = requiredSamples();
         int limit = sampleLimit();
+        long tolerance = toleranceMs();
         AlertRecord lastAlert = lastAlerts.get(uuid);
         long lastAlertAt = lastAlert == null ? 0L : lastAlert.at();
         boolean stale = analysis.cycles() > 0
                 && now - analysis.lastEventAt() > SAMPLE_WINDOW_MILLIS;
+
+        Check cast = check(CAST_CHECK, analysis.recastValues(), required, tolerance);
+        Check reel = check(REEL_CHECK, analysis.reelValues(), required, tolerance);
 
         Verdict verdict;
         if (stale) {
             verdict = Verdict.STALE_WINDOW;
         } else if (analysis.cycles() < required) {
             verdict = Verdict.NOT_ENOUGH_SAMPLES;
-        } else if (analysis.recastDeviationMs() > plugin.config().autoFishMaxDeviationMs()) {
-            verdict = Verdict.RECAST_DEVIATION_TOO_HIGH;
-        } else if (analysis.lookChange() > plugin.config().autoFishMaxLookChange()) {
-            verdict = Verdict.LOOK_CHANGE_TOO_HIGH;
-        } else if (!plugin.config().autoFishAlerts()) {
-            verdict = Verdict.ALERTS_DISABLED;
+        } else if (!cast.flagged() && !reel.flagged()) {
+            verdict = Verdict.NO_MATCH;
         } else if (lastAlertAt != 0 && now - lastAlertAt
                 < plugin.config().autoFishAlertCooldownSeconds() * 1000L) {
             verdict = Verdict.ALERT_COOLDOWN;
         } else {
             verdict = Verdict.ALERT;
         }
-        return new Evaluation(analysis, verdict, required, limit, lastAlertAt, lastAlert);
+        return new Evaluation(analysis, verdict, required, limit, tolerance,
+                lastAlertAt, lastAlert, cast, reel);
+    }
+
+    private static Check check(String name, List<Long> samples, int required, long tolerance) {
+        long spread = spread(samples);
+        return new Check(name, samples.size(), spread, deviation(samples), tolerance,
+                samples.size() >= required && spread <= tolerance);
+    }
+
+    /** Sample standard deviation (n-1), the number the alert hover reports. */
+    private static long deviation(List<Long> values) {
+        if (values.size() < 2) {
+            return 0L;
+        }
+        double mean = 0;
+        for (long value : values) {
+            mean += value;
+        }
+        mean /= values.size();
+        double variance = 0;
+        for (long value : values) {
+            double delta = value - mean;
+            variance += delta * delta;
+        }
+        return Math.round(Math.sqrt(variance / (values.size() - 1)));
+    }
+
+    /** Largest difference between the sampled intervals; 0 for one sample. */
+    private static long spread(List<Long> values) {
+        if (values.isEmpty()) {
+            return 0L;
+        }
+        long min = Long.MAX_VALUE;
+        long max = Long.MIN_VALUE;
+        for (long value : values) {
+            min = Math.min(min, value);
+            max = Math.max(max, value);
+        }
+        return max - min;
+    }
+
+    private static long mean(List<Long> values) {
+        if (values.isEmpty()) {
+            return 0L;
+        }
+        long total = 0;
+        for (long value : values) {
+            total += value;
+        }
+        return total / values.size();
     }
 
     public int requiredSamples() {
@@ -253,60 +338,34 @@ public final class AutoFishDetector implements Listener {
         return Math.max(plugin.config().autoFishMinCatches() + 1, plugin.config().autoFishSampleSize());
     }
 
-    private void alert(Player player, String checks) {
-        Component message = plugin.messages().component("anticheat-alert", Map.of(
-                "player", player.getName(),
-                "checks", checks
-        ));
-        boolean sent = false;
+    /** The window both checks allow, in milliseconds (ticks are 50 ms). */
+    public long toleranceMs() {
+        return plugin.config().autoFishToleranceTicks() * MILLIS_PER_TICK;
+    }
+
+    private void alert(Player player, Evaluation evaluation, int filled, int max) {
+        Component message = plugin.messages().prefixed(plugin.messages().parse(ALERT_BODY
+                .replace("<player>", player.getName())
+                .replace("<checks>", evaluation.checksMiniMessage())
+                .replace("<bar>", bar(filled, max))));
         for (Player online : Bukkit.getOnlinePlayers()) {
             if (online.hasPermission("openfish.alerts")
                     && plugin.stats().alertsEnabled(online.getUniqueId())) {
                 online.sendMessage(message);
-                sent = true;
             }
         }
         Bukkit.getConsoleSender().sendMessage(message);
-        if (!sent) {
-            plugin.getLogger().info("AutoFish alert for " + player.getName() + " (" + checks + ")");
-        }
     }
 
-    private double movement(float fromYaw, float fromPitch, float toYaw, float toPitch) {
-        return Math.abs(normalizeYaw(toYaw - fromYaw)) + Math.abs(toPitch - fromPitch);
-    }
-
-    private double normalizeYaw(double yaw) {
-        while (yaw > 180) {
-            yaw -= 360;
+    /** The strike bar: dark grey until a failed check turns a segment blue. */
+    private static String bar(int filled, int max) {
+        StringBuilder bar = new StringBuilder("<dark_gray>[</dark_gray>");
+        for (int index = 0; index < max; index++) {
+            bar.append(index < filled
+                    ? "<color:#38bdf8>|</color>"
+                    : "<dark_gray>|</dark_gray>");
         }
-        while (yaw < -180) {
-            yaw += 360;
-        }
-        return yaw;
-    }
-
-    private static double mean(List<Long> values) {
-        if (values.isEmpty()) {
-            return 0;
-        }
-        double total = 0;
-        for (long value : values) {
-            total += value;
-        }
-        return total / values.size();
-    }
-
-    private static double deviation(List<Long> values, double mean) {
-        if (values.size() < 2) {
-            return 0;
-        }
-        double variance = 0;
-        for (long value : values) {
-            double delta = value - mean;
-            variance += delta * delta;
-        }
-        return Math.sqrt(variance / (values.size() - 1));
+        return bar.append("<dark_gray>]</dark_gray>").toString();
     }
 
     @EventHandler
@@ -320,43 +379,50 @@ public final class AutoFishDetector implements Listener {
     public enum Verdict {
         STALE_WINDOW,
         NOT_ENOUGH_SAMPLES,
-        RECAST_DEVIATION_TOO_HIGH,
-        LOOK_CHANGE_TOO_HIGH,
-        ALERTS_DISABLED,
+        NO_MATCH,
         ALERT_COOLDOWN,
         ALERT
     }
 
     /**
-     * @param cycles              completed cast/reel cycles in the current window
-     * @param meanRecastMs        average catch-or-reel to next-cast delay
-     * @param recastDeviationMs   sample standard deviation of the recast delays
-     * @param meanReelMs          average cast to catch-or-reel duration
-     * @param reelDeviationMs     sample standard deviation of the reel durations
-     * @param lookChange          total yaw and pitch movement across the window
-     * @param lastEventAt         epoch millis of the newest cast or reel
-     * @param skippedCycles       cycles filtered out by the reel/recast range
-     * @param recastValues        every recast delay, oldest first, for the debug view
-     * @param reelValues          every reel duration, oldest first, for the debug view
+     * @param cycles       completed cast/reel cycles in the current window
+     * @param castSpreadMs spread of the recast delays (reel to next cast)
+     * @param castMeanMs   average recast delay
+     * @param reelSpreadMs spread of the cast-to-reel times
+     * @param reelMeanMs   average cast-to-reel time
+     * @param lastEventAt  epoch millis of the newest cast or reel
+     * @param recastValues every recast delay, oldest first, for the debug view
+     * @param reelValues   every reel duration, oldest first, for the debug view
      */
     public record Analysis(
             int cycles,
-            double meanRecastMs,
-            double recastDeviationMs,
-            double meanReelMs,
-            double reelDeviationMs,
-            double lookChange,
+            long castSpreadMs,
+            long castMeanMs,
+            long reelSpreadMs,
+            long reelMeanMs,
             long lastEventAt,
-            long skippedCycles,
             List<Long> recastValues,
             List<Long> reelValues
     ) {
         public static Analysis empty() {
-            return empty(0, 0);
+            return empty(0L);
         }
 
-        public static Analysis empty(long lastEventAt, long skippedCycles) {
-            return new Analysis(0, 0, 0, 0, 0, 0, lastEventAt, skippedCycles, List.of(), List.of());
+        public static Analysis empty(long lastEventAt) {
+            return new Analysis(0, 0, 0, 0, 0, lastEventAt, List.of(), List.of());
+        }
+    }
+
+    /**
+     * One live check: how many samples it has, how tightly they bunch, its
+     * standard deviation and the window it allows. {@code flagged} is true only
+     * with enough samples.
+     */
+    public record Check(String name, int samples, long spreadMs, long deviationMs,
+                        long toleranceMs, boolean flagged) {
+        /** Hover text for the check name in the alert. */
+        public String hoverText() {
+            return "Std dev " + deviationMs + "ms over " + samples + " samples";
         }
     }
 
@@ -368,42 +434,68 @@ public final class AutoFishDetector implements Listener {
             Verdict verdict,
             int requiredSamples,
             int sampleLimit,
+            long toleranceMs,
             long lastAlertAt,
-            AlertRecord lastAlert
+            AlertRecord lastAlert,
+            Check cast,
+            Check reel
     ) {
+        /** Names of the checks that match, for the plain debug view. */
+        public String checksText() {
+            List<String> names = new ArrayList<>(2);
+            if (cast.flagged()) {
+                names.add(cast.name());
+            }
+            if (reel.flagged()) {
+                names.add(reel.name());
+            }
+            return String.join(" + ", names);
+        }
+
+        /**
+         * The alert copy of the check names: Openfish blue, with that check's
+         * standard deviation on hover.
+         */
+        public String checksMiniMessage() {
+            StringBuilder text = new StringBuilder();
+            for (Check check : new Check[]{cast, reel}) {
+                if (!check.flagged()) {
+                    continue;
+                }
+                if (!text.isEmpty()) {
+                    text.append("<dark_gray> + </dark_gray>");
+                }
+                text.append("<hover:show_text:'").append(check.hoverText()).append("'>")
+                        .append("<color:#38bdf8>").append(check.name()).append("</color></hover>");
+            }
+            return text.toString();
+        }
     }
 
     /** What triggered the newest alert, kept after the sample window is cleared. */
     public record AlertRecord(
             long at,
             int cycles,
-            long recastMeanMs,
-            double recastDeviationMs,
-            long reelMeanMs,
-            double reelDeviationMs,
-            double lookChange
+            String checks,
+            long castSpreadMs,
+            long reelSpreadMs
     ) {
-        static AlertRecord of(long at, Analysis analysis) {
-            return new AlertRecord(at, analysis.cycles(),
-                    Math.round(analysis.meanRecastMs()), analysis.recastDeviationMs(),
-                    Math.round(analysis.meanReelMs()), analysis.reelDeviationMs(),
-                    analysis.lookChange());
+        static AlertRecord of(long at, Evaluation evaluation) {
+            return new AlertRecord(at, evaluation.analysis().cycles(), evaluation.checksText(),
+                    evaluation.analysis().castSpreadMs(), evaluation.analysis().reelSpreadMs());
         }
     }
 
     private static final class Tracker {
         private final Deque<Cycle> cycles = new ArrayDeque<>();
         private long castAt;
-        private float lastCastYaw;
-        private float lastCastPitch;
-        private boolean poseKnown;
         private long pendingReelMs = -1;
         private long pendingReelAt;
+        private boolean pendingCatch;
         private long lastActivityAt;
-        private long skippedCycles;
     }
 
     /** Completed cycle: a cast, its reel, and the delay before the next cast. */
-    private record Cycle(long at, long recastMs, long reelMs, double lookChange) {
+    private record Cycle(long at, long recastMs, long reelMs) {
     }
 }

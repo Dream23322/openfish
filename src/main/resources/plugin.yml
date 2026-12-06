@@ -15,7 +15,7 @@ permissions:
     description: Fish and use custom rods even while openfish.nofish is granted; op by default and wildcard permissions grant this.
     default: op
   openfish.alerts:
-    description: Receive opt-in AutoFish / Subcheck chat alerts; toggle with /openfish alerts.
+    description: Receive opt-in AutoFish/Cast and AutoFish/Reel chat alerts; toggle with /openfish alerts.
     default: op
   openfish.rod.name:
     description: Edit a custom rod name after the configured level.

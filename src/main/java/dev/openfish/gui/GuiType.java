@@ -6,6 +6,8 @@ public enum GuiType {
     SPOTS,
     SPOT,
     STATS,
+    COLLECTION,
+    ACHIEVEMENTS,
     HISTORY,
     TOP,
     CONFIG,

@@ -1,6 +1,8 @@
 package dev.openfish;
 
+import dev.openfish.achievements.AchievementManager;
 import dev.openfish.anticheat.AfkDetector;
+import dev.openfish.collection.CollectionManager;
 import dev.openfish.anticheat.AutoFishDetector;
 import dev.openfish.api.OpenFishApi;
 import dev.openfish.autorod.AutorodListener;
@@ -13,7 +15,9 @@ import dev.openfish.fishing.FishExpiry;
 import dev.openfish.fishing.FishingListener;
 import dev.openfish.fishing.FishItemFactory;
 import dev.openfish.fishing.JunkItemFactory;
+import dev.openfish.feedback.ProgressionBarManager;
 import dev.openfish.gui.GuiListener;
+import dev.openfish.leaderboard.LeaderboardListener;
 import dev.openfish.leaderboard.LeaderboardManager;
 import dev.openfish.gui.GuiManager;
 import dev.openfish.rod.RodListener;
@@ -38,7 +42,10 @@ public class OpenFishPlugin extends JavaPlugin {
     private Sounds sounds;
     private SpotManager spots;
     private StatsManager stats;
+    private AchievementManager achievements;
+    private CollectionManager collection;
     private RodManager rods;
+    private ProgressionBarManager progressionBars;
     private AutorodManager autorod;
     private ToxicWater toxicWater;
     private FishItemFactory fishItems;
@@ -69,9 +76,12 @@ public class OpenFishPlugin extends JavaPlugin {
 
         stats = new StatsManager(this);
         stats.load();
+        achievements = new AchievementManager(this);
+        collection = new CollectionManager(this);
 
         rods = new RodManager(this);
         rods.load();
+        progressionBars = new ProgressionBarManager(this);
         fishItems = new FishItemFactory(this);
         junkItems = new JunkItemFactory(this);
         fishExpiry = new FishExpiry(this, fishItems);
@@ -90,9 +100,11 @@ public class OpenFishPlugin extends JavaPlugin {
 
         gui = new GuiManager(this);
         getServer().getPluginManager().registerEvents(new FishingListener(this, fishItems), this);
+        getServer().getPluginManager().registerEvents(progressionBars, this);
         getServer().getPluginManager().registerEvents(new GuiListener(this), this);
         getServer().getPluginManager().registerEvents(new AutorodListener(this), this);
         getServer().getPluginManager().registerEvents(new RodListener(this), this);
+        getServer().getPluginManager().registerEvents(new LeaderboardListener(this), this);
         getServer().getPluginManager().registerEvents(autoFish, this);
         getServer().getPluginManager().registerEvents(afk, this);
         OpenFishCommand command = new OpenFishCommand(this);
@@ -124,6 +136,10 @@ public class OpenFishPlugin extends JavaPlugin {
      */
     public void reloadRuntimeConfig() {
         reloadConfig();
+        // Apply the same migrations a restart does, in memory only, so
+        // /openfish reload also heals an upgraded message and drops a retired
+        // key such as the old configurable alert until the next restart.
+        removeObsoleteSettings();
         getConfig().options().copyDefaults(true);
         // Check intervals are captured when a task is scheduled, so the timer
         // driven work has to be rescheduled for the new values to apply.
@@ -133,6 +149,9 @@ public class OpenFishPlugin extends JavaPlugin {
         if (leaderboards != null) {
             leaderboards.startTask();
         }
+        if (progressionBars != null) {
+            progressionBars.applyConfig();
+        }
     }
 
     @Override
@@ -140,6 +159,11 @@ public class OpenFishPlugin extends JavaPlugin {
         // Plugin managers such as PlugManX disable and re-enable this instance,
         // then drop its classloader. Release every server-side registration and
         // close menus that still hold objects from this classloader first.
+        if (progressionBars != null) {
+            // Boss bars live on the client. Hiding them here keeps a reload from
+            // leaving a bar owned by the discarded classloader on screen.
+            progressionBars.hideAll();
+        }
         if (gui != null) {
             gui.closeOpenMenus();
         }
@@ -176,8 +200,20 @@ public class OpenFishPlugin extends JavaPlugin {
         return stats;
     }
 
+    public AchievementManager achievements() {
+        return achievements;
+    }
+
+    public CollectionManager collection() {
+        return collection;
+    }
+
     public RodManager rods() {
         return rods;
+    }
+
+    public ProgressionBarManager progressionBars() {
+        return progressionBars;
     }
 
     public FishItemFactory fishItems() {

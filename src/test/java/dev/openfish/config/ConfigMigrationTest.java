@@ -85,6 +85,131 @@ class ConfigMigrationTest {
     }
 
     @Test
+    void theStockLevelUpMessagesAreReplacedWithTheBundledText()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.rod-level-up",
+                "<aqua>Fishing Rod Level <white><level></white> <dark_gray>| <aqua><xp> XP");
+        config.set("messages.rod-level-up-compact",
+                "<gold><bold>!! You are now fishing level <level> !!</bold></gold>");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        List<String> notes = ConfigMigrations.apply(config);
+
+        YamlConfiguration defaults = bundledDefaults();
+        assertEquals(defaults.getString("messages.rod-level-up"),
+                config.getString("messages.rod-level-up"),
+                "the stock level-up message has to become the bundled text");
+        assertEquals(defaults.getString("messages.rod-level-up-compact"),
+                config.getString("messages.rod-level-up-compact"));
+        assertTrue(notes.stream().anyMatch(note -> note.contains("level-up message")),
+                "the upgrade must be visible in the log: " + notes);
+    }
+
+    @Test
+    void theLegacyLevelUpMessagesAreReplacedWithTheBundledText()
+            throws IOException, InvalidConfigurationException {
+        String legacy = "&g[&r&f&ke&r&g] &rYou are now &bFishing Level &r&6{level}&r! &g[&r&f&ke&r&g]";
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.rod-level-up", legacy);
+        config.set("messages.rod-level-up-compact", legacy);
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        List<String> notes = ConfigMigrations.apply(config);
+
+        YamlConfiguration defaults = bundledDefaults();
+        assertEquals(defaults.getString("messages.rod-level-up"),
+                config.getString("messages.rod-level-up"),
+                "a server with the legacy ampersand text has to get the bundled text");
+        assertEquals(defaults.getString("messages.rod-level-up-compact"),
+                config.getString("messages.rod-level-up-compact"));
+        assertTrue(notes.stream().anyMatch(note -> note.contains("level-up message")),
+                "the upgrade must be visible in the log: " + notes);
+    }
+
+    @Test
+    void aLegacyLevelUpMessageIsReplacedWhateverTheColours()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.rod-level-up",
+                "&9[&r&f&ke&r&9] &rYou are now &eFishing Level &r&6{level}&r! &9[&r&f&ke&r&9]");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        ConfigMigrations.apply(config);
+
+        assertEquals(bundledDefaults().getString("messages.rod-level-up"),
+                config.getString("messages.rod-level-up"),
+                "the colour codes of an old copy must not hide it from the upgrade");
+    }
+
+    @Test
+    void anOldWordingInTheOtherLevelUpKeyIsReplaced()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.rod-level-up",
+                "<gold><bold>!! You are now fishing level <level> !!</bold></gold>");
+        config.set("messages.rod-level-up-compact",
+                "<aqua>Fishing Rod Level <white><level></white> <dark_gray>| <aqua><xp> XP");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        ConfigMigrations.apply(config);
+
+        YamlConfiguration defaults = bundledDefaults();
+        assertEquals(defaults.getString("messages.rod-level-up"),
+                config.getString("messages.rod-level-up"));
+        assertEquals(defaults.getString("messages.rod-level-up-compact"),
+                config.getString("messages.rod-level-up-compact"));
+    }
+
+    @Test
+    void anEditedLevelUpMessageIsKept() throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.rod-level-up", "<red>Level <level>!");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        ConfigMigrations.apply(config);
+
+        assertEquals("<red>Level <level>!", config.getString("messages.rod-level-up"),
+                "a message the server wrote itself must not be overwritten");
+    }
+
+    @Test
+    void anEditedCompactLevelUpMessageIsKept() throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.rod-level-up-compact", "<red>Level <level>!");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        ConfigMigrations.apply(config);
+
+        assertEquals("<red>Level <level>!",
+                config.getString("messages.rod-level-up-compact"),
+                "a compact message the server wrote itself must not be overwritten");
+    }
+
+    @Test
+    void theLevelUpUpgradeIsLoggedOnce() throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.rod-level-up",
+                "<aqua>Fishing Rod Level <white><level></white> <dark_gray>| <aqua><xp> XP");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        List<String> first = ConfigMigrations.apply(config);
+        List<String> second = ConfigMigrations.apply(config);
+
+        assertEquals(1, first.stream().filter(note -> note.contains("level-up message")).count(),
+                "the upgrade must be logged once: " + first);
+        assertEquals(0, second.stream().filter(note -> note.contains("level-up message")).count(),
+                "a repeated run must not log the upgrade again: " + second);
+    }
+
+    @Test
     void anExistingCombatSettingIsKept() {
         YamlConfiguration config = new YamlConfiguration();
         config.set("combat.out-of-combat-seconds", 45);
@@ -103,6 +228,88 @@ class ConfigMigrationTest {
         ConfigMigrations.apply(config);
 
         assertEquals(60, config.getInt("combat.out-of-combat-seconds"));
+    }
+
+    @Test
+    void theBundledConfigHasNoConfigurableAlert()
+            throws IOException, InvalidConfigurationException {
+        assertFalse(bundledDefaults().contains("messages.anticheat-alert"),
+                "the AutoFish alert is fixed in code, not a message setting");
+    }
+
+    @Test
+    void anOldConfigurableAlertIsRemoved()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+        config.set("messages.anticheat-alert",
+                "<gray>OPENFISH >> <white><player> <gray>might be using AutoFish"
+                        + " <dark_gray>(<checks>)");
+
+        List<String> notes = ConfigMigrations.apply(config);
+
+        assertFalse(config.contains("messages.anticheat-alert"),
+                "an upgraded server must not keep an alert text nothing reads");
+        assertTrue(notes.stream().anyMatch(note -> note.contains("messages.anticheat-alert")),
+                "the removal must be visible in the log: " + notes);
+    }
+
+    @Test
+    void anOldDebugMessageWithLiteralPlaceholdersIsRefreshed()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.addDefaults(bundledDefaults());
+        config.set("messages.debug-catches",
+                "<gray>mean recast <white><recast-mean>ms</white>");
+
+        ConfigMigrations.apply(config);
+
+        String migrated = config.getString("messages.debug-catches");
+        assertFalse(migrated.contains("<recast-mean>"), migrated);
+        assertTrue(migrated.contains("<cast-mean>"), migrated);
+    }
+
+    @Test
+    void aReleasedDebugStateMessageGainsTheStrikeCounter()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.addDefaults(bundledDefaults());
+        config.set("messages.debug-autofish-state",
+                "<gray>AutoFish: alerts <alerts> <dark_gray>| <gray>log <debug>"
+                        + " <dark_gray>| <gray>keeps <white><limit></white> cycles over <white><window>s");
+
+        ConfigMigrations.apply(config);
+
+        String migrated = config.getString("messages.debug-autofish-state");
+        assertTrue(migrated.contains("<strikes>"), migrated);
+        assertTrue(migrated.contains("<alerts>"),
+                "the new wording still needs the alerts placeholder: " + migrated);
+    }
+
+    @Test
+    void theBundledDebugStateMessageIsNotReportedAsMigrated()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        List<String> notes = ConfigMigrations.apply(config);
+
+        assertTrue(notes.stream().noneMatch(note -> note.contains("anticheat messages")),
+                "a current config must not log an upgrade note: " + notes);
+    }
+
+    @Test
+    void unusedAnticheatMessagesAreRemoved() {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.debug-intervals", "<gray>intervals");
+        config.set("messages.alerts-global-disabled", "<gray>off");
+
+        ConfigMigrations.apply(config);
+
+        assertFalse(config.contains("messages.debug-intervals"));
+        assertFalse(config.contains("messages.alerts-global-disabled"));
     }
 
     @Test

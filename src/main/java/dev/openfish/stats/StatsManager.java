@@ -7,6 +7,7 @@ import dev.openfish.util.Fmt;
 import org.bukkit.entity.Player;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -18,9 +19,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 
 public final class StatsManager {
-    /** A catch of this rating or better keeps a catch streak alive. */
-    private static final SizeTier STREAK_MINIMUM = SizeTier.LARGE;
-
     private final OpenFishPlugin plugin;
     private final StatsStore store;
     private final Map<UUID, PlayerStats> players = new ConcurrentHashMap<>();
@@ -34,11 +32,33 @@ public final class StatsManager {
     public void load() {
         players.clear();
         players.putAll(store.load());
+        // Version 3 added the species map without rewriting old values, so a
+        // version-2 file is current after loading. Version 1 stays pending for
+        // the XP-curve migration.
+        store.markSchemaCurrent();
         plugin.getLogger().info("Loaded stats for " + players.size() + " player(s)");
     }
 
     public boolean isReadOnly() {
         return store.isReadOnly();
+    }
+
+    /** Version the loaded stats.yml was written with. */
+    public int loadedVersion() {
+        return store.loadedVersion();
+    }
+
+    /**
+     * Copies stats.yml before the one-time XP curve migration. Returns the
+     * backup path, or null when it could not be made.
+     */
+    public Path backupBeforeXpCurveMigration() {
+        return store.backup("stats-before-xp-curve");
+    }
+
+    /** Marks the one-time XP curve migration as done so it is written to disk. */
+    public void markXpCurveMigrated() {
+        store.markMigrated();
     }
 
     public PlayerStats get(UUID uuid) {
@@ -76,6 +96,18 @@ public final class StatsManager {
         return stats == null ? 0 : stats.coins();
     }
 
+    /** Bait level of a player who has not fished yet is the starting level. */
+    public int baitLevel(UUID uuid) {
+        PlayerStats stats = players.get(uuid);
+        return stats == null ? 1 : stats.baitLevel();
+    }
+
+    /** Weight level of a player who has not fished yet is 0. */
+    public int weightLevel(UUID uuid) {
+        PlayerStats stats = players.get(uuid);
+        return stats == null ? 0 : stats.weightLevel();
+    }
+
     public boolean alertsEnabled(UUID uuid) {
         PlayerStats stats = players.get(uuid);
         return stats != null && stats.alertsEnabled();
@@ -89,15 +121,18 @@ public final class StatsManager {
         PlayerStats stats = getOrCreate(player.getUniqueId(), player.getName());
         CatchRecord record = new CatchRecord(
                 caught.species().name(),
-                caught.species().displayName(),
+                caught.displayName(),
                 caught.weightKg(),
                 caught.lengthCm(),
                 caught.spotId(),
                 caught.spotName(),
-                caught.caughtAt()
+                caught.caughtAt(),
+                caught.special()
         );
-        boolean streakHit = caught.sizeTier().ordinal() >= STREAK_MINIMUM.ordinal();
-        PlayerStats.RecordUpdate update = stats.add(record, player.getName(), streakHit,
+        // Any fish keeps a streak alive; only junk breaks it (handled by the
+        // fishing listener). The streak is now a multiplier, so it is a
+        // property of the whole fishing session rather than a trophy roll.
+        PlayerStats.RecordUpdate update = stats.add(record, player.getName(), true,
                 plugin.config().historySize());
         dirty.set(true);
         return update;
@@ -139,6 +174,18 @@ public final class StatsManager {
                 .toList();
     }
 
+    public List<LeaderboardEntry> topBySpecies(int limit) {
+        return players.values().stream()
+                .filter(stats -> stats.speciesCount() > 0)
+                .sorted(Comparator.comparingInt(PlayerStats::speciesCount).reversed())
+                .limit(Math.max(1, limit))
+                .map(stats -> new LeaderboardEntry(
+                        stats.name(),
+                        Integer.toString(stats.speciesCount()),
+                        "species discovered"))
+                .toList();
+    }
+
     public List<LeaderboardEntry> topByStreak(int limit) {
         return players.values().stream()
                 .filter(stats -> stats.bestStreak() > 0)
@@ -163,17 +210,23 @@ public final class StatsManager {
         store.writeAsync(content, () -> dirty.set(true));
     }
 
-    public void saveNow() {
+    /** Writes immediately; false means the file was not updated. */
+    public boolean saveNow() {
         dirty.set(false);
+        if (store.isReadOnly()) {
+            return false;
+        }
         String content = store.toYaml(snapshot());
         if (content == null) {
-            return;
+            return false;
         }
         try {
             store.writeNow(content);
+            return true;
         } catch (IOException exception) {
             dirty.set(true);
             plugin.getLogger().log(Level.SEVERE, "Could not write stats.yml", exception);
+            return false;
         }
     }
 

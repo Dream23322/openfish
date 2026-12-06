@@ -5,12 +5,14 @@ import dev.openfish.api.CustomRodView;
 import dev.openfish.api.OpenFishApi;
 import dev.openfish.api.event.OpenFishRodUpgradeEvent;
 import dev.openfish.api.event.OpenFishXpGainEvent;
+import dev.openfish.fishing.Bait;
 import dev.openfish.fishing.Catch;
 import dev.openfish.fishing.CatchTier;
 import dev.openfish.stats.PlayerStats;
 import dev.openfish.util.Fmt;
 import dev.openfish.util.Perms;
 import dev.openfish.util.UiSound;
+import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
@@ -18,15 +20,25 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
+/**
+ * Internal implementation of {@link OpenFishApi}.
+ *
+ * <p>Plugins must obtain the API through {@code OpenFishPlugin#api()} and code
+ * against the interface. Public methods declared here but not on the interface
+ * are implementation details used by the rest of the plugin and may change
+ * without notice.</p>
+ */
 public final class RodManager implements OpenFishApi {
     public static final String NAME_PERMISSION = "openfish.rod.name";
     public static final String LORE_PERMISSION = "openfish.rod.lore";
@@ -35,11 +47,19 @@ public final class RodManager implements OpenFishApi {
     private static final Pattern NAME_PATTERN = Pattern.compile("[A-Za-z0-9 _-]{1,24}");
     private static final Pattern LORE_PATTERN = Pattern.compile("[A-Za-z0-9 _.,!?'\"()&:+\\-]{1,80}");
     private static final long COMPACT_LEVELUP_DELAY_TICKS = 20L;
+    /** XP kept by the one-time move from the old flat curve to the widening one. */
+    private static final double XP_KEPT_ON_CURVE_MIGRATION = 0.75;
     /**
-     * Lure III plus Luck of the Sea III costs six points, so more points than
-     * that can never be spent.
+     * The old flat curve shipped with stats.yml version 1. The cut is scoped
+     * to exactly that version, so a later stats format bump (version 3, ...)
+     * can never run it again.
      */
-    private static final int MAX_ENCHANT_POINTS = 6;
+    private static final int XP_CURVE_MIGRATION_FROM_VERSION = 1;
+    /**
+     * Lure, Luck of the Sea and Weight cost one point per level, so a rod can
+     * earn three points for every level of {@code rods.max-enchant-level}.
+     */
+    private static final int ENCHANT_POINTS_PER_LEVEL = 3;
     private static final List<String> EXPENSIVE_WORDS = List.of(
             "netherite", "diamond", "emerald", "elytra", "trident", "mace", "shulker",
             "sword", "pickaxe", "helmet", "chestplate", "leggings", "boots", "totem",
@@ -64,6 +84,16 @@ public final class RodManager implements OpenFishApi {
         }
     }
 
+    /**
+     * What an over-budget enchant repair found: the level it judged by, the
+     * points the rod had spent and the points that level actually allows.
+     */
+    public record EnchantRefund(int level, int spent, int allowed) {
+        public boolean repaired() {
+            return spent > allowed;
+        }
+    }
+
     private record XpAward(long oldXp, long newXp, int oldLevel, int newLevel, boolean rodUpgraded) {
         public boolean levelUp() {
             return newLevel > oldLevel;
@@ -81,7 +111,9 @@ public final class RodManager implements OpenFishApi {
 
     public void load() {
         plugin.getLogger().info("Custom rods ready: level 1-" + maxLevel()
-                + ", " + plugin.config().rodXpPerLevel() + " XP per level");
+                + ", " + plugin.config().rodXpPerLevel() + " XP for level 2, +"
+                + plugin.config().rodXpStepPerLevel() + " XP per level after that");
+        migrateXpCurve();
         // Vanilla command paths that do not fire EnchantItemEvent (console
         // /enchant, /execute as ..., /item modify) can still write enchantments
         // into a custom rod. Re-rendering owned rods from the OpenFish view
@@ -95,7 +127,7 @@ public final class RodManager implements OpenFishApi {
                 continue;
             }
             try {
-                normalizeCustomRodEnchantments(player);
+                reconcileCustomRod(player);
             } catch (RuntimeException exception) {
                 plugin.getLogger().warning("Could not normalize custom rod for "
                         + player.getName() + ": " + exception.getMessage());
@@ -104,18 +136,35 @@ public final class RodManager implements OpenFishApi {
     }
 
     /**
-     * Removes enchantments that did not come from OpenFish while preserving the
-     * item's level and display. This is deliberately not a canonical re-render:
-     * with {@code rods.auto-upgrade: false}, external progression owns the
-     * stored level and the item must not silently follow it.
+     * Removes enchantments that did not come from OpenFish and rebuilds the
+     * tooltip when a stored rod no longer matches the stats. The item's own
+     * level is preserved: with {@code rods.auto-upgrade: false}, external
+     * progression owns it and the item must not silently follow the XP level.
+     *
+     * <p>This method does not judge the point budget; call
+     * {@link #repairExcessEnchants(Player)} first when it may be over-spent.</p>
      */
     public boolean normalizeCustomRodEnchantments(Player player) {
         return normalizeCustomRodEnchantments(player, player.getInventory());
     }
 
     /**
+     * Brings an online player's owned rods back in line with their stored
+     * stats: repairs an over-spent point budget, normalizes enchantment data
+     * and tooltips, and follows a stale item level. Safe to call from any
+     * player-facing entry point, including one where the only rod is still in
+     * a container (the container itself is normalized separately).
+     */
+    public void reconcileCustomRod(Player player) {
+        repairExcessEnchants(player);
+        normalizeCustomRodEnchantments(player);
+        reconcileRodLevel(player);
+    }
+
+    /**
      * Also used when a container is opened, so a command that wrote an
      * enchantment into a stored custom rod is repaired before it can be used.
+     * A stale tooltip is rebuilt too, not just the item's enchantment data.
      */
     public boolean normalizeCustomRodEnchantments(Player player, Inventory inventory) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
@@ -126,25 +175,107 @@ public final class RodManager implements OpenFishApi {
         if (stats.luckLevel() > 0) {
             expected.put(Enchantment.LUCK_OF_THE_SEA, stats.luckLevel());
         }
+        ItemStack[] contents = inventory.getContents();
         boolean changed = false;
-        for (ItemStack item : inventory.getContents()) {
+        for (int slot = 0; slot < contents.length; slot++) {
+            ItemStack item = contents[slot];
             if (!items.isCustomRod(item) || !player.getUniqueId().equals(items.owner(item))) {
                 continue;
             }
-            if (item.getEnchantments().equals(expected)) {
+            // Weight is stored in the item data as well as in stats. Comparing
+            // both catches a rod pulled from a container after its owner's
+            // points were reset: its old Lure, Luck and Weight (and the lore
+            // that advertises them) have to disappear together.
+            boolean enchantsMatch = item.getEnchantments().equals(expected);
+            boolean weightMatches = items.weightLevel(item) == stats.weightLevel();
+            if (enchantsMatch && weightMatches) {
                 continue;
             }
-            if (item.getItemMeta() != null) {
-                var meta = item.getItemMeta();
-                for (Enchantment enchantment : new ArrayList<>(meta.getEnchants().keySet())) {
-                    meta.removeEnchant(enchantment);
-                }
-                expected.forEach((enchantment, level) -> meta.addEnchant(enchantment, level, true));
-                item.setItemMeta(meta);
-                changed = true;
-            }
+            inventory.setItem(slot, renderRodPreservingLevel(item, stats));
+            changed = true;
         }
         return changed;
+    }
+
+    /**
+     * One-time move from the old flat curve to the widening one. The old curve
+     * granted a level every {@code rods.xp-per-level} XP, so the same stored
+     * total now buys far fewer levels; keep 75% of every player's XP and let
+     * each rod re-render from the new level instead of resetting progression.
+     * The stats.yml version records the migration, so a restart or a future
+     * format bump cannot take another 25%. stats.yml is copied first; without
+     * that backup the migration is skipped and retried on the next boot.
+     */
+    private void migrateXpCurve() {
+        if (plugin.stats().isReadOnly()
+                || plugin.stats().loadedVersion() != XP_CURVE_MIGRATION_FROM_VERSION) {
+            return;
+        }
+        if (!plugin.config().rodsInternalXp()) {
+            plugin.getLogger().info("Skipping the XP curve migration: rods.internal-xp is disabled, "
+                    + "so another plugin owns XP");
+            return;
+        }
+        Path backup = plugin.stats().backupBeforeXpCurveMigration();
+        if (backup == null) {
+            plugin.getLogger().severe("Skipping the XP curve migration: stats.yml could not be backed up");
+            return;
+        }
+        long perLevel = Math.max(1, plugin.config().rodXpPerLevel());
+        int changed = 0;
+        int highestOldLevel = 0;
+        int highestNewLevel = 0;
+        for (PlayerStats stats : plugin.stats().snapshot()) {
+            if (stats.xp() <= 0) {
+                continue;
+            }
+            int oldLevel = (int) Math.min(maxLevel(), stats.xp() / perLevel + 1);
+            stats.setXp(Math.round(stats.xp() * XP_KEPT_ON_CURVE_MIGRATION));
+            int newLevel = levelForXp(stats.xp());
+            if (oldLevel > highestOldLevel) {
+                highestOldLevel = oldLevel;
+                highestNewLevel = newLevel;
+            }
+            changed++;
+        }
+        plugin.stats().markDirty();
+        // The new version and the scaled XP are written together, so the cut
+        // is applied exactly once even if the server stops right after this.
+        plugin.stats().markXpCurveMigrated();
+        boolean persisted = plugin.stats().saveNow();
+        plugin.getLogger().info("Backed up stats.yml to " + backup.getFileName()
+                + " before the XP curve migration");
+        plugin.getLogger().info("XP curve migration: kept 75% of the XP of "
+                + changed + " player(s); highest level " + highestOldLevel + " -> " + highestNewLevel
+                + (persisted ? "" : " (kept in memory; the next save retries writing stats.yml)"));
+        if (!plugin.config().rodsAutoUpgrade()) {
+            plugin.getLogger().info("Rod item levels are left to external progression "
+                    + "(rods.auto-upgrade: false); the migration only rescales stored XP");
+        }
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            repairExcessEnchants(player);
+            reconcileRodLevel(player);
+        }
+    }
+
+    /**
+     * Re-renders a player's rod when its stored level is above the level the
+     * stored XP now grants, so an item cannot keep a level from before the
+     * curve change. With {@code rods.auto-upgrade: false} the item owns
+     * progression and is left alone.
+     */
+    public void reconcileRodLevel(Player player) {
+        if (!plugin.config().rodsAutoUpgrade() || !hasCustomRod(player)) {
+            return;
+        }
+        int level = getRodLevel(player);
+        for (ItemStack stack : player.getInventory().getContents()) {
+            if (items.isCustomRod(stack) && player.getUniqueId().equals(items.owner(stack))
+                    && items.level(stack) > level) {
+                refreshCustomRod(player);
+                return;
+            }
+        }
     }
 
     @Override
@@ -169,7 +300,20 @@ public final class RodManager implements OpenFishApi {
 
     @Override
     public CustomRodView getCustomRod(Player player) {
-        return view(player);
+        PlayerStats stats = plugin.stats().get(player.getUniqueId());
+        return stats == null ? emptyView(player.getUniqueId()) : view(stats, levelForXp(stats.xp()));
+    }
+
+    @Override
+    public CustomRodView getCustomRod(UUID playerId) {
+        PlayerStats stats = plugin.stats().get(playerId);
+        return stats == null ? emptyView(playerId) : view(stats, levelForXp(stats.xp()));
+    }
+
+    /** The level-1 snapshot returned for a player who has no record yet. */
+    private CustomRodView emptyView(UUID playerId) {
+        return new CustomRodView(playerId, 0, 1, maxLevel(), xpForLevel(2),
+                "", "", 0, 0, 0, enchantPointsFor(1), 0);
     }
 
     @Override
@@ -222,7 +366,7 @@ public final class RodManager implements OpenFishApi {
      * intact when an admin command changes a cosmetic field.
      */
     private boolean refreshCustomRodPreservingLevel(Player player) {
-        CustomRodView view = view(player);
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         Inventory inventory = player.getInventory();
         ItemStack[] contents = inventory.getContents();
         boolean changed = false;
@@ -231,26 +375,41 @@ public final class RodManager implements OpenFishApi {
             if (!items.isCustomRod(item) || !player.getUniqueId().equals(items.owner(item))) {
                 continue;
             }
-            int itemLevel = items.level(item);
-            if (itemLevel <= 0) {
-                itemLevel = view.level();
-            }
-            itemLevel = Math.max(1, Math.min(maxLevel(), itemLevel));
-            inventory.setItem(slot, items.create(new CustomRodView(
-                    view.owner(), view.xp(), itemLevel, view.maxLevel(),
-                    xpForLevel(Math.min(maxLevel(), itemLevel + 1)),
-                    view.customName(), view.customLore(), view.lureLevel(), view.luckLevel(),
-                    enchantPointsFor(itemLevel), view.enchantPointsUsed())));
+            inventory.setItem(slot, renderRodPreservingLevel(item, stats));
             changed = true;
         }
         return changed;
+    }
+
+    /**
+     * Rebuilds one owned custom rod from the stored stats while keeping the
+     * level already on the item. Points always follow the stored-XP level,
+     * which is the pool {@link #addRodEnchant(Player, String)} spends, even
+     * when an external plugin owns the item's level.
+     */
+    private ItemStack renderRodPreservingLevel(ItemStack item, PlayerStats stats) {
+        int itemLevel = items.level(item);
+        if (itemLevel <= 0) {
+            itemLevel = levelForXp(stats.xp());
+        }
+        itemLevel = Math.max(1, Math.min(maxLevel(), itemLevel));
+        return items.create(view(stats, itemLevel));
     }
 
     @Override
     public long addFishingXp(Player player, long amount) {
         XpAward award = applyXp(player, amount);
         notifyLevelAward(player, award);
+        plugin.progressionBars().update(player);
+        plugin.achievements().check(player);
         return award.newXp();
+    }
+
+    private static long saturatedAdd(long left, long right) {
+        if (right <= 0) {
+            return left;
+        }
+        return left > Long.MAX_VALUE - right ? Long.MAX_VALUE : left + right;
     }
 
     private XpAward applyXp(Player player, long amount) {
@@ -263,7 +422,7 @@ public final class RodManager implements OpenFishApi {
             return new XpAward(current, current, currentLevel, currentLevel, false);
         }
         int oldLevel = levelForXp(stats.xp());
-        int prospectiveLevel = levelForXp(stats.xp() + event.getAmount());
+        int prospectiveLevel = levelForXp(saturatedAdd(stats.xp(), event.getAmount()));
         if (!confirmUpgrade(player, oldLevel, prospectiveLevel)) {
             return new XpAward(current, current, oldLevel, oldLevel, false);
         }
@@ -273,14 +432,22 @@ public final class RodManager implements OpenFishApi {
         boolean upgraded = newLevel > oldLevel
                 && plugin.config().rodsAutoUpgrade()
                 && applyRodUpgrade(player, oldLevel, false);
+        if (!upgraded) {
+            // The XP line on the rod follows every gain, not just a level-up.
+            // Preserving the item's level keeps rods.auto-upgrade: false from
+            // silently adopting progression the item has not been given.
+            refreshCustomRodPreservingLevel(player);
+        }
         return new XpAward(current, stats.xp(), oldLevel, newLevel, upgraded);
     }
 
     private void notifyLevelAward(Player player, XpAward award) {
-        notifyAward(player, award.oldLevel(), award.newLevel(), award.newXp(), award.rodUpgraded());
+        notifyAward(player, award.oldLevel(), award.newLevel(), award.newXp(), award.rodUpgraded(), true);
     }
 
-    private void notifyAward(Player player, int oldLevel, int newLevel, long xp, boolean rodUpgraded) {
+    private void notifyAward(Player player, int oldLevel, int newLevel, long xp,
+                             boolean rodUpgraded, boolean allowTitle) {
+        plugin.progressionBars().update(player);
         if (newLevel <= oldLevel) {
             return;
         }
@@ -288,6 +455,112 @@ public final class RodManager implements OpenFishApi {
         if (rodUpgraded && !plugin.config().compactCatches()) {
             announceRodUpgrade(player, oldLevel, xp);
         }
+        handleRankUp(player, oldLevel, newLevel, allowTitle);
+        plugin.progressionBars().levelUp(player, oldLevel, newLevel);
+    }
+
+    /**
+     * Awards the coins and feedback for every rank band crossed by one level
+     * gain. A huge API XP grant can cross several bands at once, so the reward
+     * is multiplied by the number of ranks crossed.
+     */
+    private void handleRankUp(Player player, int oldLevel, int newLevel, boolean allowTitle) {
+        int max = maxLevel();
+        RodRank oldRank = RodRank.forLevel(oldLevel, max);
+        RodRank newRank = RodRank.forLevel(newLevel, max);
+        if (newRank == oldRank) {
+            return;
+        }
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        long reward = Math.max(0L, plugin.config().rodRankRewardCoins())
+                * Math.max(1, newRank.ordinal() - oldRank.ordinal());
+        if (reward > 0) {
+            stats.addCoins(reward);
+            plugin.stats().markDirty();
+        }
+        Map<String, String> placeholders = Map.of(
+                "player", player.getName(),
+                "rank", newRank.displayName(),
+                "level", Integer.toString(newLevel),
+                "coins", Fmt.coins(reward)
+        );
+        plugin.messages().send(player, "rank-up", placeholders);
+        if (allowTitle) {
+            player.showTitle(Title.title(
+                    plugin.messages().component("title-rank-up", placeholders),
+                    plugin.messages().component("subtitle-rank-up", placeholders),
+                    Title.Times.times(Duration.ofMillis(200), Duration.ofSeconds(2), Duration.ofMillis(400))
+            ));
+        }
+        if (plugin.config().rodBroadcastRanks()) {
+            Bukkit.broadcast(plugin.messages().prefixed(
+                    plugin.messages().component("rank-broadcast", placeholders)));
+        }
+        plugin.sounds().play(player, UiSound.OUTSTANDING);
+    }
+
+    /** What a level actually unlocked, for the boss-bar flash. */
+    public String levelUpReward(int oldLevel, int newLevel) {
+        List<String> rewards = new ArrayList<>();
+        int points = enchantPointsFor(newLevel) - enchantPointsFor(oldLevel);
+        if (points > 0) {
+            rewards.add("+" + points + " enchant point" + (points == 1 ? "" : "s"));
+        }
+        int lore = plugin.config().rodLoreLevel();
+        if (oldLevel < lore && newLevel >= lore) {
+            rewards.add("custom lore unlocked");
+        }
+        int name = plugin.config().rodNameLevel();
+        if (oldLevel < name && newLevel >= name) {
+            rewards.add("custom name unlocked");
+        }
+        return rewards.isEmpty() ? "keep fishing" : String.join(", ", rewards);
+    }
+
+    /**
+     * Clears Lure, Luck and Weight and frees the whole point pool. This is the
+     * respec: the level still grants the same points, so the player can spend
+     * them on a different build instead of being locked into an early choice.
+     */
+    public boolean respecEnchants(Player player) {
+        if (!hasRodAccess(player)) {
+            plugin.messages().send(player, "rod-nofish-denied", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        if (!hasCustomRod(player)) {
+            plugin.messages().send(player, "rod-info-not-owned", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        int spent = stats.lureLevel() + stats.luckLevel() + stats.weightLevel();
+        if (spent <= 0) {
+            plugin.messages().send(player, "rod-respec-none", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        long cost = Math.max(0L, plugin.config().rodRespecCost());
+        if (!stats.spendCoins(cost)) {
+            plugin.messages().send(player, "rod-respec-no-coins", Map.of(
+                    "cost", Fmt.coins(cost),
+                    "balance", Fmt.coins(stats.coins())
+            ));
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        stats.setLureLevel(0);
+        stats.setLuckLevel(0);
+        stats.setWeightLevel(0);
+        plugin.stats().markDirty();
+        refreshCustomRodPreservingLevel(player);
+        plugin.messages().send(player, "rod-respec-done", Map.of(
+                "points", Integer.toString(spent),
+                "cost", Fmt.coins(cost),
+                "balance", Fmt.coins(stats.coins())
+        ));
+        plugin.sounds().play(player, UiSound.SUCCESS);
+        return true;
     }
 
     private void announceLevelUp(Player player, int level, long xp) {
@@ -351,6 +624,10 @@ public final class RodManager implements OpenFishApi {
         }
         stats.setXp(xp);
         plugin.stats().markDirty();
+        // Lowering XP can take away the points that paid for the rod's
+        // enchantments; refund the smaller real pool instead of leaving the
+        // old allocation in place.
+        repairExcessEnchants(player);
         if (plugin.config().rodsAutoUpgrade()) {
             if (newLevel > oldLevel) {
                 applyRodUpgrade(player, oldLevel);
@@ -358,6 +635,8 @@ public final class RodManager implements OpenFishApi {
                 refreshCustomRod(player);
             }
         }
+        plugin.progressionBars().update(player);
+        plugin.achievements().check(player);
         return stats.xp();
     }
 
@@ -380,7 +659,11 @@ public final class RodManager implements OpenFishApi {
             rollbackToItemLevel(player, oldLevel);
             return false;
         }
-        return applyRodUpgrade(player, oldLevel);
+        boolean upgraded = applyRodUpgrade(player, oldLevel);
+        if (upgraded) {
+            plugin.achievements().check(player);
+        }
+        return upgraded;
     }
 
     private void rollbackToItemLevel(Player player, int itemLevel) {
@@ -389,6 +672,7 @@ public final class RodManager implements OpenFishApi {
         if (stats.xp() > cap) {
             stats.setXp(cap);
             plugin.stats().markDirty();
+            repairExcessEnchants(player);
         }
         refreshCustomRod(player);
     }
@@ -545,7 +829,7 @@ public final class RodManager implements OpenFishApi {
             return false;
         }
         String type = enchant == null ? "" : enchant.toLowerCase(Locale.ROOT);
-        if (!type.equals("lure") && !type.equals("luck")) {
+        if (!type.equals("lure") && !type.equals("luck") && !type.equals("weight")) {
             plugin.messages().send(player, "rod-enchant-invalid", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
@@ -555,6 +839,10 @@ public final class RodManager implements OpenFishApi {
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        // A command can arrive between periodic sweeps; refund an over-spent
+        // rod before this checks whether any points are left.
+        repairExcessEnchants(player);
         int level = getRodLevel(player);
         int points = enchantPointsFor(level);
         if (points <= 0) {
@@ -563,34 +851,51 @@ public final class RodManager implements OpenFishApi {
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
-        int used = stats.lureLevel() + stats.luckLevel();
+        int used = stats.lureLevel() + stats.luckLevel() + stats.weightLevel();
         if (used >= points) {
             plugin.messages().send(player, "rod-enchant-no-points", Map.of(
                     "points", Integer.toString(points)));
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
+        int maxEnchant = maxEnchantLevel();
         if (type.equals("lure")) {
-            if (stats.lureLevel() >= 3) {
+            if (stats.lureLevel() >= maxEnchant) {
                 plugin.messages().send(player, "rod-enchant-maxed", Map.of("enchant", "Lure"));
                 plugin.sounds().play(player, UiSound.ERROR);
                 return false;
             }
             stats.setLureLevel(stats.lureLevel() + 1);
-        } else {
-            if (stats.luckLevel() >= 3) {
+        } else if (type.equals("luck")) {
+            if (stats.luckLevel() >= maxEnchant) {
                 plugin.messages().send(player, "rod-enchant-maxed", Map.of("enchant", "Luck of the Sea"));
                 plugin.sounds().play(player, UiSound.ERROR);
                 return false;
             }
             stats.setLuckLevel(stats.luckLevel() + 1);
+        } else {
+            if (stats.weightLevel() >= maxEnchant) {
+                plugin.messages().send(player, "rod-enchant-maxed", Map.of("enchant", "Weight"));
+                plugin.sounds().play(player, UiSound.ERROR);
+                return false;
+            }
+            stats.setWeightLevel(stats.weightLevel() + 1);
         }
         plugin.stats().markDirty();
         refreshCustomRodPreservingLevel(player);
+        String enchantName = switch (type) {
+            case "lure" -> "Lure";
+            case "luck" -> "Luck of the Sea";
+            default -> "Weight";
+        };
+        int newLevel = switch (type) {
+            case "lure" -> stats.lureLevel();
+            case "luck" -> stats.luckLevel();
+            default -> stats.weightLevel();
+        };
         plugin.messages().send(player, "rod-enchant-added", Map.of(
-                "enchant", type.equals("lure") ? "Lure" : "Luck of the Sea",
-                "level", Integer.toString(type.equals("lure") ? stats.lureLevel() : stats.luckLevel())
+                "enchant", enchantName,
+                "level", Integer.toString(newLevel)
         ));
         plugin.sounds().play(player, UiSound.SUCCESS);
         return true;
@@ -626,9 +931,18 @@ public final class RodManager implements OpenFishApi {
 
     public CustomRodView view(Player player) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
-        int level = levelForXp(stats.xp());
+        return view(stats, levelForXp(stats.xp()));
+    }
+
+    /**
+     * The canonical view for one stats record at the given displayed level.
+     * Points always come from the stored XP level, which is the pool
+     * {@link #addRodEnchant(Player, String)} spends, even when the displayed
+     * item level is owned by an external plugin.
+     */
+    private CustomRodView view(PlayerStats stats, int level) {
         return new CustomRodView(
-                player.getUniqueId(),
+                stats.uuid(),
                 stats.xp(),
                 level,
                 maxLevel(),
@@ -637,26 +951,107 @@ public final class RodManager implements OpenFishApi {
                 stats.rodLore(),
                 stats.lureLevel(),
                 stats.luckLevel(),
-                enchantPointsFor(level),
-                stats.lureLevel() + stats.luckLevel()
+                stats.weightLevel(),
+                enchantPointsFor(levelForXp(stats.xp())),
+                stats.lureLevel() + stats.luckLevel() + stats.weightLevel()
         );
     }
 
+    /**
+     * The gap to the next level starts at {@code rods.xp-per-level} and grows
+     * by {@code rods.xp-step-per-level} per level, so the XP needed for level
+     * L is the sum of 250, 325, 400, ... up to L - 1.
+     */
     public int levelForXp(long xp) {
         long perLevel = Math.max(1, plugin.config().rodXpPerLevel());
-        int level = 1 + (int) Math.min(Integer.MAX_VALUE, Math.max(0, xp) / perLevel);
-        return Math.min(maxLevel(), Math.max(1, level));
+        long step = Math.max(0, plugin.config().rodXpStepPerLevel());
+        long value = Math.max(0, xp);
+        int max = maxLevel();
+        if (value >= xpForLevel(max)) {
+            return max;
+        }
+        double levels;
+        if (step == 0) {
+            levels = (double) value / perLevel;
+        } else {
+            double half = step / 2.0;
+            levels = (Math.sqrt((perLevel - half) * (perLevel - half) + 2.0 * step * value)
+                    - (perLevel - half)) / step;
+        }
+        int level = 1 + (int) Math.max(0, Math.min(max, Math.floor(levels)));
+        // The curve is quadratic, so the closed form can land one level off;
+        // settle it against the exact thresholds instead of trusting rounding.
+        while (level < max && xpForLevel(level + 1) <= value) {
+            level++;
+        }
+        while (level > 1 && xpForLevel(level) > value) {
+            level--;
+        }
+        return level;
     }
 
     public long xpForLevel(int level) {
         if (level <= 1) {
             return 0;
         }
-        return (long) (Math.min(maxLevel(), level) - 1) * Math.max(1, plugin.config().rodXpPerLevel());
+        long levels = Math.min(maxLevel(), level) - 1L;
+        long perLevel = Math.max(1, plugin.config().rodXpPerLevel());
+        long step = Math.max(0, plugin.config().rodXpStepPerLevel());
+        return levels * perLevel + step * levels * (levels - 1L) / 2L;
+    }
+
+    /** XP still needed for the next level from the start of the given level. */
+    public long xpForNextLevel(int level) {
+        int start = Math.max(1, level);
+        return xpForLevel(Math.min(maxLevel(), start + 1)) - xpForLevel(start);
     }
 
     public int maxLevel() {
         return Math.max(1, plugin.config().rodMaxLevel());
+    }
+
+    /** The next level that unlocks something, or null at the level cap. */
+    public record Unlock(int level, String label) {
+    }
+
+    public Unlock nextUnlock(int level) {
+        int max = maxLevel();
+        if (level >= max) {
+            return null;
+        }
+        int target = Integer.MAX_VALUE;
+        String label = "";
+        int lore = Math.min(max, plugin.config().rodLoreLevel());
+        if (level < lore && lore < target) {
+            target = lore;
+            label = "custom lore";
+        }
+        int name = Math.min(max, plugin.config().rodNameLevel());
+        if (level < name && name < target) {
+            target = name;
+            label = "custom name";
+        }
+        int points = enchantPointsFor(level);
+        for (int next = level + 1; next <= max; next++) {
+            if (enchantPointsFor(next) > points) {
+                if (next < target) {
+                    target = next;
+                    label = "enchant point";
+                }
+                break;
+            }
+        }
+        int rankLevel = RodRank.nextLevel(level, max);
+        if (rankLevel > 0 && rankLevel < target) {
+            target = rankLevel;
+            label = RodRank.forLevel(rankLevel, max).displayName() + " rank";
+        }
+        return target == Integer.MAX_VALUE ? null : new Unlock(target, label);
+    }
+
+    @Override
+    public int getMaxRodLevel() {
+        return maxLevel();
     }
 
     /**
@@ -665,15 +1060,88 @@ public final class RodManager implements OpenFishApi {
      */
     public int enchantPointsFor(int level) {
         int every = Math.max(1, plugin.config().rodEnchantPointEvery());
-        return Math.min(MAX_ENCHANT_POINTS, Math.max(0, level) / every);
+        return Math.min(maxEnchantPoints(), Math.max(0, level) / every);
+    }
+
+    /**
+     * Clears Lure, Luck of the Sea and Weight when the rod spent more points
+     * than the player's XP level pays for. The level's whole point pool is
+     * left available so the player can choose a valid combination again.
+     *
+     * <p>This happens after the one-time XP curve cut, after an API call that
+     * lowers XP, or after a config change lowers the pool. A rod within its
+     * budget is left untouched. The stored XP is used even when
+     * {@code rods.internal-xp: false}, because the API's external progression
+     * drives that same stored XP and {@code addRodEnchant} spends from it.</p>
+     */
+    public EnchantRefund repairExcessEnchants(PlayerStats stats) {
+        if (stats == null) {
+            return new EnchantRefund(0, 0, 0);
+        }
+        int level = levelForXp(stats.xp());
+        int allowed = enchantPointsFor(level);
+        int spent = stats.lureLevel() + stats.luckLevel() + stats.weightLevel();
+        if (spent <= allowed) {
+            return new EnchantRefund(level, spent, allowed);
+        }
+        stats.setLureLevel(0);
+        stats.setLuckLevel(0);
+        stats.setWeightLevel(0);
+        plugin.stats().markDirty();
+        plugin.getLogger().info("Reset rod enchants for " + stats.name() + " (" + stats.uuid()
+                + "): " + spent + " point(s) were spent but level " + level + " allows " + allowed
+                + "; all " + allowed + " point(s) are available again");
+        return new EnchantRefund(level, spent, allowed);
+    }
+
+    /**
+     * Repairs an online player's over-budget enchantments, re-renders the rod
+     * so the stale Lure, Luck and Weight disappear, and tells the player how
+     * many points their level actually gives them back.
+     */
+    public EnchantRefund repairExcessEnchants(Player player) {
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        EnchantRefund refund = repairExcessEnchants(stats);
+        if (!refund.repaired()) {
+            return refund;
+        }
+        refreshCustomRodPreservingLevel(player);
+        plugin.messages().send(player, "rod-enchant-refunded", Map.of(
+                "used", Integer.toString(refund.spent()),
+                "points", Integer.toString(refund.allowed()),
+                "level", Integer.toString(refund.level())
+        ));
+        return refund;
+    }
+
+    /** Highest Lure or Luck of the Sea level a custom rod can reach. */
+    public int maxEnchantLevel() {
+        return Math.max(1, plugin.config().rodMaxEnchantLevel());
+    }
+
+    /** Points needed to raise all three fishing enchantments to their maximum. */
+    public int maxEnchantPoints() {
+        return ENCHANT_POINTS_PER_LEVEL * maxEnchantLevel();
     }
 
     public long xpFor(Catch caught) {
+        return xpFor(caught, 0);
+    }
+
+    /**
+     * XP for one catch. The species tier multiplier makes bait a leveling
+     * upgrade instead of a side grade: a tier-10 catch is 2.8x a tier-1 catch
+     * at the default 0.2 bonus. The streak multiplier is the other lever, so a
+     * clean run is worth keeping even after the base fish is ordinary.
+     */
+    public long xpFor(Catch caught, int streakSteps) {
         // Weight XP is logarithmic: without the curve a 150-tonne whale would
         // grant hundreds of thousands of XP and jump the rod straight to max.
         double weightXp = plugin.config().rodXpPerKg()
                 * Math.log10(1.0 + Math.max(0, caught.weightKg())) * 10.0;
         double amount = caught.species().baseXp() + weightXp;
+        amount *= 1.0 + plugin.config().rodTierXpBonus()
+                * Math.max(0, caught.species().tier() - 1);
         double quality = 1.0 + (caught.spotQuality() / 100.0) * plugin.config().rodXpQualityBonus();
         amount *= quality;
         if (caught.catchTier() == CatchTier.GREAT) {
@@ -681,6 +1149,8 @@ public final class RodManager implements OpenFishApi {
         } else if (caught.catchTier() == CatchTier.OUTSTANDING) {
             amount *= 2.5;
         }
+        int steps = Math.max(0, Math.min(streakSteps, plugin.config().streakMaxSteps()));
+        amount *= 1.0 + plugin.config().streakXpBonus() * steps;
         return Math.max(1, Math.round(amount));
     }
 
@@ -690,7 +1160,10 @@ public final class RodManager implements OpenFishApi {
         if (!plugin.config().rodsInternalXp()) {
             return new CatchReward(0, level, level, false);
         }
-        XpAward award = applyXp(player, xpFor(caught));
+        // StatsManager.record ran first, so the current streak already counts
+        // this catch; the multiplier is earned by the catch that continues it.
+        int streak = plugin.stats().getOrCreate(player.getUniqueId(), player.getName()).currentStreak();
+        XpAward award = applyXp(player, xpFor(caught, streak));
         return new CatchReward(award.gained(), award.oldLevel(), award.newLevel(), award.rodUpgraded());
     }
 
@@ -699,6 +1172,16 @@ public final class RodManager implements OpenFishApi {
      * the level-up feedback after the fish, including the compact two-line flow.
      */
     public void notifyCatchReward(Player player, CatchReward reward) {
+        notifyCatchReward(player, reward, false);
+    }
+
+    /**
+     * @param titleShown true when the catch already showed a title, in which
+     *                   case the rank-up title is skipped so one catch never
+     *                   stacks two titles. The rank chat line and coins still
+     *                   happen.
+     */
+    public void notifyCatchReward(Player player, CatchReward reward, boolean titleShown) {
         if (plugin.config().compactCatches()) {
             if (reward.levelUp()) {
                 pendingCompactLevels.merge(player.getUniqueId(), reward.newLevel(), Math::max);
@@ -708,10 +1191,15 @@ public final class RodManager implements OpenFishApi {
             if (pendingLevel != null) {
                 scheduleCompactLevelUp(player, pendingLevel);
             }
+            plugin.progressionBars().update(player);
+            if (reward.levelUp()) {
+                handleRankUp(player, reward.oldLevel(), reward.newLevel(), titleShown);
+                plugin.progressionBars().levelUp(player, reward.oldLevel(), reward.newLevel());
+            }
             return;
         }
         notifyAward(player, reward.oldLevel(), reward.newLevel(),
-                getFishingXp(player), reward.rodUpgraded());
+                getFishingXp(player), reward.rodUpgraded(), titleShown);
     }
 
     public CustomRodItemFactory items() {
@@ -723,6 +1211,12 @@ public final class RodManager implements OpenFishApi {
         int target = Math.max(1, level);
         return plugin.config().rodLevelCostBase()
                 + plugin.config().rodLevelCostPerLevel() * (target - 1L);
+    }
+
+    @Override
+    public long getNextRodLevelCost(Player player) {
+        int level = getRodLevel(player);
+        return level >= maxLevel() ? 0 : levelCost(level);
     }
 
     /** Outcome of taking coins for one rod level. */
@@ -792,10 +1286,16 @@ public final class RodManager implements OpenFishApi {
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        XpAward award = applyXp(player, Math.max(1, plugin.config().rodXpPerLevel()));
-        if (award.gained() <= 0) {
-            // A listener cancelled the XP event: put the coins back.
+        XpAward award = applyXp(player, Math.max(1, xpForNextLevel(level)));
+        if (!award.levelUp()) {
+            // A listener cancelled the XP event or reduced it below a level.
+            // Roll back both sides so a blocked purchase costs nothing.
             refundLevel(stats, charge.cost());
+            if (award.gained() > 0) {
+                stats.setXp(Math.max(0, stats.xp() - award.gained()));
+                plugin.stats().markDirty();
+                refreshCustomRodPreservingLevel(player);
+            }
             plugin.messages().send(player, "rod-buy-cancelled", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
@@ -806,7 +1306,69 @@ public final class RodManager implements OpenFishApi {
                 "level", Integer.toString(award.newLevel()),
                 "balance", Fmt.coins(stats.coins())));
         plugin.sounds().play(player, UiSound.OUTSTANDING);
+        plugin.achievements().check(player);
         return award.levelUp();
+    }
+
+    /** Bait level that gates the fish tiers this player can hook. */
+    public int baitLevel(Player player) {
+        return plugin.stats().getOrCreate(player.getUniqueId(), player.getName()).baitLevel();
+    }
+
+    @Override
+    public int getBaitLevel(Player player) {
+        return plugin.stats().baitLevel(player.getUniqueId());
+    }
+
+    @Override
+    public int getBaitLevel(UUID playerId) {
+        return plugin.stats().baitLevel(playerId);
+    }
+
+    /** Coins needed for the next bait level, or 0 at the maximum. */
+    public long baitUpgradeCost(int level) {
+        return Bait.upgradeCost(level);
+    }
+
+    @Override
+    public long getBaitUpgradeCost(Player player) {
+        return Bait.upgradeCost(getBaitLevel(player));
+    }
+
+    /**
+     * Spends junk coins on the next bait level. Each level unlocks two more
+     * fish tiers, up to tier 10.
+     */
+    @Override
+    public boolean upgradeBait(Player player) {
+        if (!hasRodAccess(player)) {
+            plugin.messages().send(player, "rod-nofish-denied", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        int level = stats.baitLevel();
+        if (level >= Bait.MAX_LEVEL) {
+            plugin.messages().send(player, "bait-maxed", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        long cost = Bait.upgradeCost(level);
+        if (!stats.spendCoins(cost)) {
+            plugin.messages().send(player, "bait-no-coins", Map.of(
+                    "cost", Fmt.coins(cost),
+                    "balance", Fmt.coins(stats.coins())));
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        stats.setBaitLevel(level + 1);
+        plugin.stats().markDirty();
+        plugin.messages().send(player, "bait-upgraded", Map.of(
+                "level", Integer.toString(level + 1),
+                "tier", Integer.toString(Bait.maxFishTier(level + 1))));
+        plugin.sounds().play(player, UiSound.SUCCESS);
+        plugin.achievements().check(player);
+        return true;
     }
 
     @Override
@@ -829,6 +1391,9 @@ public final class RodManager implements OpenFishApi {
 
     @Override
     public boolean spendCoins(Player player, long amount) {
+        if (amount < 0) {
+            return false;
+        }
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         boolean spent = stats.spendCoins(amount);
         if (spent) {

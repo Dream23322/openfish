@@ -84,6 +84,20 @@ public final class SpotManager {
         return null;
     }
 
+    /**
+     * The spot a fishing bobber is in. The hook floats in the surface water
+     * cell, which can be one above the spot's recorded top; a shape spot created
+     * from in or under the water looks like that. Checking the cell under the
+     * hook keeps those catches in the spot instead of silently skipping them.
+     */
+    public Spot findAtBobber(Location location) {
+        Spot spot = findAt(location);
+        if (spot != null || location == null || location.getWorld() == null) {
+            return spot;
+        }
+        return findAt(location.clone().subtract(0, 1, 0));
+    }
+
     public boolean isReadOnly() {
         return store.isReadOnly();
     }

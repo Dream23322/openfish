@@ -2,8 +2,12 @@ package dev.openfish.fishing;
 
 import dev.openfish.PluginTestBase;
 import org.bukkit.Material;
+import org.bukkit.block.BlockFace;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
@@ -81,6 +85,24 @@ class JunkAutoSellTest extends PluginTestBase {
         assertEquals(777, coins(player.getUniqueId()));
         assertEquals(0, plugin.fishExpiry().sell(player, new ItemStack(Material.COD)),
                 "an ordinary fish is never sold this way");
+    }
+
+    @Test
+    void aRightClickInAirSellsTheHeldJunk() {
+        PlayerMock player = server.addPlayer("Angler");
+        ItemStack stack = junk(JunkType.GOLD_TOOTH, 777, System.currentTimeMillis());
+        player.getInventory().setItemInMainHand(stack);
+        // A right-click in air is how the server reports it: no clicked block
+        // and therefore useInteractedBlock() == DENY by default.
+        PlayerInteractEvent event = new PlayerInteractEvent(player, Action.RIGHT_CLICK_AIR,
+                stack, null, BlockFace.SELF, EquipmentSlot.HAND);
+
+        server.getPluginManager().callEvent(event);
+
+        assertEquals(777, coins(player.getUniqueId()),
+                "right-clicking junk in air must pay its value");
+        assertTrue(player.getInventory().getItemInMainHand().getType().isAir(),
+                "the sold junk must leave the hand");
     }
 
     @Test

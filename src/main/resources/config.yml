@@ -15,8 +15,7 @@ fishing:
   # Multiplier applied to experience dropped by a catch.
   exp-multiplier: 1.5
   # Collapse catch feedback into one action bar line instead of catch/record chat.
-  # Level-ups use "!! You are now fishing level N !!" after the catch line.
-  # With rods.internal-xp disabled, the line omits the XP segment.
+  # Level-ups show "You are now Fishing Level N!" after the catch line.
   compact-catches: true
   # Seconds before an uncollected custom catch is moved into the catcher's inventory.
   catch-pickup-seconds: 3
@@ -24,8 +23,18 @@ fishing:
   # OpenFish clears it. Junk is sold automatically when it is cleared.
   fish-lifetime-seconds: 180
   # Chance that a catch is junk instead of a fish. Junk is worth coins, and
-  # coins buy rod levels.
+  # coins buy rod levels and bait.
   junk-chance: 0.15
+  # Extra XP and junk-coin fraction per catch streak step. Any fish keeps the
+  # streak, junk breaks it, and the bonus stops growing at streak-max-steps.
+  streak-xp-bonus: 0.05
+  streak-coin-bonus: 0.05
+  streak-max-steps: 10
+  # Coins awarded when a streak reaches 10, 25 or 50 catches.
+  streak-milestone-coins: 100
+  # Chance a fish catch is the legendary Nemo or Dory. 0.00001 is 0.001%
+  # (one in 100,000 fish catches); the two are equally likely.
+  legendary-chance: 0.00001
   # Minutes without moving while fishing in a spot before the AFK warning.
   afk-minutes: 5
   # Seconds a warned AFK fisher has to move before being kicked.
@@ -38,6 +47,9 @@ sizes:
   luck-bonus: 0.04
   # Extra size while the bobber is exposed to rain.
   rain-bonus: 0.06
+  # Extra size when kelp or seagrass is in the column at or below the bobber,
+  # down to the first block that is neither water nor air.
+  kelp-bonus: 0.20
   # Size multiplier for a quality 0 spot.
   quality-min: 0.85
   # Size multiplier for a quality 100 spot.
@@ -73,17 +85,31 @@ sounds:
   volume: 0.7
 
 anticheat:
-  # Off by default. When enabled, suspiciously regular catches plus a still
-  # view produce a chat alert for holders of openfish.alerts.
-  auto-fish-alerts: false
+  # Two checks run on completed cast/reel cycles. AutoFish (Cast) compares the
+  # recast delay (reel to next cast) and AutoFish (Reel) compares the
+  # cast-to-reel time. A check flags when at least min-catches cycles exist and
+  # every sampled interval sits inside the same tolerance-ticks window, which is
+  # what a macro replaying one timing looks like. Alerts go to players who ran
+  # /openfish alerts (and hold openfish.alerts), and always to the console.
+  # A manual reel under 1.5 seconds is an early cancel (rod spam) and is
+  # ignored; a catch is always sampled, however fast the bite was.
   debug: false
-  min-catches: 6
-  sample-size: 8
-  min-interval-ms: 750
-  max-interval-ms: 12000
-  max-deviation-ms: 250
-  max-look-change: 15.0
+  # Consistent cycles needed before either check can alert.
+  min-catches: 8
+  # Rolling window of the most recent cycles kept for both checks.
+  sample-size: 15
+  # Both checks flag when the sampled intervals span no more than this.
+  tolerance-ticks: 3
   alert-cooldown-seconds: 300
+  # Failed checks that fill the alert bar; the bar resets when it fills.
+  strikes: 5
+  # Run the punish commands below. Off by default: the bar still fills.
+  punishments: false
+  # Console command when the AutoFish bar fills; %player% is replaced.
+  punish-command: "ban %player% 3h Automated Fishing"
+  # AFK kicks before the AFK command runs.
+  afk-kicks-before-punish: 2
+  afk-punish-command: "ban %player% 10m Automated Fishing"
 
 autorod:
   # Cancel damage for players standing inside the autorod area.
@@ -97,7 +123,21 @@ rods:
   # Disable this when another plugin owns XP through the API.
   internal-xp: true
   max-level: 30
+  # Extra XP fraction per fish tier above tier 1: with 0.2, a tier-10 catch is
+  # worth 2.8 times the same catch at tier 1. This makes bait a leveling
+  # upgrade instead of a side grade.
+  tier-xp-bonus: 0.2
+  # Coins awarded when the rod reaches a new named rank (every fifth level by
+  # default: Deckhand, Angler, Veteran, Mariner, Captain, Legend).
+  rank-reward-coins: 150
+  # Broadcast rank-ups to the whole server.
+  broadcast-ranks: false
+  # Coins needed to reset Lure, Luck and Weight and free the whole point pool.
+  respec-cost: 250
   xp-per-level: 250
+  # Extra XP added to the gap to the next level at each level: with 250 and
+  # 75 the gaps are 250, 325, 400, ... instead of a flat 250.
+  xp-step-per-level: 75
   # Bonus XP per kilogram, applied on a logarithmic curve so a whale is worth a
   # big catch rather than the whole level track.
   xp-per-kg: 4
@@ -108,9 +148,30 @@ rods:
   level-cost-per-level: 50
   lore-level: 5
   name-level: 10
-  # Every N rod levels grants one fishing-enchant point. Six points max
-  # (enough for Lure III and Luck of the Sea III).
+  # Highest level Lure, Luck of the Sea or Weight can reach on a custom rod.
+  # Each level costs one point, so maxing all three needs three times this.
+  max-enchant-level: 10
+  # Every N rod levels grants one fishing-enchant point. At the default cap of
+  # 30 levels and N=2 a rod earns 15 points while all three enchants need 30:
+  # the build is a choice, and /openfish rod respec changes it for coins.
   enchant-point-every: 2
+
+feedback:
+  # Hypixel-style progression HUD. One boss bar shows level completion, the
+  # current streak and the rank colour; it appears on XP changes and hides
+  # itself after the timeout.
+  boss-bar: true
+  # Seconds the bar stays after the last XP gain; 0 keeps it until logout.
+  boss-bar-seconds: 8
+  # Add the current streak and its XP bonus to the bar.
+  boss-bar-streak: true
+
+collection:
+  # Record every discovered species with its personal best. First catches pay
+  # coins scaled by tier; completing a tier pays the reward below.
+  enabled: true
+  first-catch-coins-per-tier: 5
+  tier-reward-coins: 200
 
 messages:
   prefix: "<gradient:#7dd3fc:#38bdf8><bold>OPENFISH</bold></gradient> <dark_gray>»"
@@ -162,11 +223,35 @@ messages:
   config-unknown: "<red>Unknown configuration key <white><key></white>."
   config-invalid: "<red>Invalid value: <white><error>"
   catch: "<gray>You caught <white><bold><fish></bold></white> <dark_gray>(<weight>)</dark_gray>"
-  catch-details: "<color:<tier-color>><bold><catch-tier></bold></color> <dark_gray>| <gray><size-tier> <dark_gray>| <gray><length> <dark_gray>| <gray><spot>"
+  legendary-catch: "<gradient:#fbbf24:#f97316><bold>LEGENDARY FIND!</bold></gradient> <gray>You found <white><fish></white>!"
+  title-legendary: "<gold><bold>LEGENDARY!</bold></gold>"
+  subtitle-legendary: "<yellow><fish> <gray>- <aqua><weight>"
+  achievement-unlocked: "<gold><bold>ACHIEVEMENT UNLOCKED</bold></gold> <white><achievement></white> <dark_gray>| <gray><description>"
+  catch-details: "<color:<tier-color>><bold><catch-tier></bold></color> <dark_gray>| <gray>Fish tier <white><fish-tier></white> <dark_gray>| <gray><size-tier> <dark_gray>| <gray><length> <dark_gray>| <gray><spot>"
   catch-actionbar: "<aqua><weight> <gray><fish>"
-  catch-compact: "<aqua>+<xp>XP</aqua> <dark_gray>|</dark_gray> <gray><length-compact></gray> <dark_gray>(<weight-compact>)</dark_gray> <dark_gray>|</dark_gray> <white><fish-key></white>"
-  catch-compact-no-xp: "<gray><length-compact></gray> <dark_gray>(<weight-compact>)</dark_gray> <dark_gray>|</dark_gray> <white><fish-key></white>"
+  catch-compact: "<aqua>+<xp>XP</aqua> <dark_gray>|</dark_gray> <gray><length-compact></gray> <dark_gray>(<weight-compact>)</dark_gray> <dark_gray>|</dark_gray> <white><fish-key></white> <dark_gray>T<fish-tier></dark_gray>"
+  catch-compact-no-xp: "<gray><length-compact></gray> <dark_gray>(<weight-compact>)</dark_gray> <dark_gray>|</dark_gray> <white><fish-key></white> <dark_gray>T<fish-tier></dark_gray>"
   catch-streak: "<gold><bold><streak>x STREAK</bold></gold> <gray>keep it going! <dark_gray>(best <white><best></white>)"
+  catch-new-species: " <gold><bold>NEW</bold></gold>"
+  catch-streak-badge: " <gold>x<streak> +<bonus>%</gold>"
+  streak-milestone: "<gold><bold><streak>x STREAK</bold></gold> <gray>Reward: <gold><coins></gold> <dark_gray>| <gray>Best <white><best></white>"
+  collection-first: "<green>New species: <white><fish></white> <dark_gray>| <gray>Tier <white><tier></white> <dark_gray>| <gold>+<coins></gold> <dark_gray>| <gray>Log <white><unique></white>/<white><total>"
+  collection-tier: "<gold><bold>TIER COMPLETE</bold></gold> <white>Tier <tier></white> <gray>— <gold>+<coins></gold> <dark_gray>| <gray>Every tier-<tier> species is logged."
+  title-new-species: "<aqua><bold>NEW SPECIES!</bold></aqua>"
+  subtitle-new-species: "<white><fish></white> <dark_gray>| <gray>Tier <fish-tier>"
+  rank-up: "<gold><bold>RANK UP</bold></gold> <white><rank></white> <dark_gray>| <gray>Level <white><level></white> <dark_gray>| <gold><coins></gold>"
+  rank-broadcast: "<gold><player></gold> reached <white><rank></white> <gray>fishing rank <dark_gray>(level <level>)</dark_gray>!"
+  title-rank-up: "<gradient:#fbbf24:#f97316><bold>RANK UP</bold></gradient>"
+  subtitle-rank-up: "<white><rank></white> <dark_gray>| <gray>Level <white><level>"
+  rod-respec-confirm: "<yellow>Click the reset button again within 5 seconds to clear Lure, Luck and Weight."
+  rod-respec-done: "<green>Reset <white><points></white> enchant point(s) for <gold><cost></gold> <dark_gray>| <gray>Balance: <gold><balance>"
+  rod-respec-none: "<gray>No enchant points are spent on this rod."
+  rod-respec-no-coins: "<red>A respec costs <gold><cost></gold><red>; you have <gold><balance></gold>."
+  boss-bar-level: "<aqua><bold>FISHING <level></bold></aqua> <dark_gray>|</dark_gray> <white><xp></white><dark_gray>/</dark_gray><white><next></white> <gray>XP</gray>"
+  boss-bar-max: "<aqua><bold>FISHING MAX</bold></aqua> <dark_gray>|</dark_gray> <white><xp> XP</white>"
+  boss-bar-streak: " <dark_gray>|</dark_gray> <gold>x<streak> +<bonus>%</gold>"
+  boss-bar-level-up: "<gold><bold>LEVEL <level>!</bold></gold> <white><reward></white>"
+  boss-bar-rank-up: "<gradient:#fbbf24:#f97316><bold><rank></bold></gradient> <dark_gray>|</dark_gray> <white>LEVEL <level>"
   fish-eaten: "<green>Ate <white><fish></white> <dark_gray>| <gray>Regeneration for <white><seconds>s</white>"
   junk-catch: "<gray>Fished up <white><item></white> <dark_gray>| <gold><value>"
   junk-sold: "<gold>+<value></gold> <gray>from junk <dark_gray>(<stacks> sold)<dark_gray> <dark_gray>| <gray>Balance: <gold><balance>"
@@ -175,6 +260,10 @@ messages:
   rod-buy-no-coins: "<red>That level costs <gold><cost></gold><red>; you have <gold><balance></gold>."
   rod-buy-max: "<red>Your rod is already at the maximum level <white><max></white>."
   rod-buy-cancelled: "<red>That upgrade was blocked; your coins were refunded."
+  bait-upgraded: "<green>Bait upgraded to level <white><level></white> <dark_gray>| <gray>Now catches fish tiers <white>1-<tier></white>."
+  bait-no-coins: "<red>That bait upgrade costs <gold><cost></gold><red>; you have <gold><balance></gold>."
+  bait-maxed: "<red>Your bait is already at its maximum level."
+  leaderboard-toggle: "<green>Showing <aqua><type></aqua> <dark_gray>| <gray>Swing again to cycle"
   leaderboard-created: "<green>Placed the <aqua><type></aqua> <gray>(<white><id></white>) at <white><x>, <y>, <z></white>."
   leaderboard-failed: "<red>The leaderboard display could not be placed here."
   leaderboard-removed: "<green>Removed the <aqua><type></aqua> <gray>(<white><id></white>)."
@@ -189,7 +278,7 @@ messages:
   leaderboard-list-empty: "<gray>No leaderboards are placed yet. Run <white>/openfish leaderboard create level</white>."
   leaderboard-list-header: "<aqua><bold>Leaderboards</bold> <dark_gray>» <gray><count> placed"
   leaderboard-list-entry: "<gray><white><id></white> <dark_gray>| <gray><type> <dark_gray>| <white><world></white> <dark_gray>| <white><x>, <y>, <z>"
-  rod-level-up-compact: "<gold><bold>!! You are now fishing level <level> !!</bold></gold>"
+  rod-level-up-compact: "<gray>[<reset><white><obfuscated>e</obfuscated><reset><gray>] <reset>You are now <aqua>Fishing Level <reset><gold><level><reset>! <gray>[<reset><white><obfuscated>e</obfuscated><reset><gray>]"
   title-big: "<gold><bold>BIG FISH!</bold></gold>"
   subtitle-big: "<yellow><fish> <gray>- <aqua><weight>"
   title-record-biggest: "<gold><bold>NEW RECORD!</bold></gold>"
@@ -198,34 +287,32 @@ messages:
   subtitle-record-smallest: "<gray>Previous smallest: <white><previous>"
   record-chat-biggest: "<gold><bold>NEW PERSONAL BEST!</bold> <gray>You beat <white><previous></white>."
   record-chat-smallest: "<aqua><bold>NEW SMALLEST!</bold> <gray>You beat <white><previous></white>."
-  anticheat-alert: "<gray>OPENFISH >> <white><player> <gray>might be using <red><bold>AutoFish</bold></red> / <red><bold>Subcheck</bold></red> <dark_gray>(<checks>)"
   debug-header: "<aqua><bold>Anticheat Debug</bold> <dark_gray>» <gray><players> online, <tracked> tracked"
-  debug-settings-autofish: "<gray>AutoFish: alerts <alerts> <dark_gray>| <gray>log <debug> <dark_gray>| <gray>min cycles <white><min-catches></white> <dark_gray>| <gray>keeps <white><limit></white> cycles over <white><window>s"
-  debug-settings-timing: "<gray>Reel min <white><min-interval>ms</white> <dark_gray>| <gray>recast max <white><max-interval>ms</white> <dark_gray>| <gray>max recast std dev <white><deviation>ms</white> <dark_gray>| <gray>max view <white><look></white> <dark_gray>| <gray>cooldown <white><cooldown>s"
+  debug-settings-autofish: "<gray>AutoFish: log <debug> <dark_gray>| <gray>min cycles <white><min-catches></white> <dark_gray>| <gray>keeps <white><limit></white> cycles over <white><window>s"
+  debug-settings-timing: "<gray>Both checks flag within <white><ticks></white> ticks <gray>(<tolerance>ms)</gray> <dark_gray>| <gray>cooldown <white><cooldown>s"
   debug-settings-afk: "<gray>AFK: still for <white><minutes>m</white>, then <white><grace>s</white> to move before the kick"
   debug-tasks: "<gray>Tasks <dark_gray>| <gray>sweep: <white><sweep></white> <dark_gray>| <gray>autorod: <white><autorod></white> <dark_gray>| <gray>leaderboards: <white><leaderboards>"
   debug-empty: "<gray>No online player has cast/reel cycles or an AFK session yet. Use <click:suggest_command:'/openfish debug '><white>/openfish debug</white></click> with a player name to inspect anyone."
   debug-untracked: "<gray><count> other online player(s) have no cycles or session; use <click:suggest_command:'/openfish debug '><white>/openfish debug</white></click> with a name."
-  debug-autofish-state: "<gray>AutoFish: alerts <alerts> <dark_gray>| <gray>log <debug> <dark_gray>| <gray>keeps <white><limit></white> cycles over <white><window>s"
-  debug-entry: "<click:run_command:'/openfish debug <player>'><aqua><player></aqua></click> <dark_gray>| <gray>cycles <white><cycles></white> <dark_gray>| <gray>recast <recast> <dark_gray>| <afk>"
+  debug-autofish-state: "<gray>AutoFish: alerts <alerts> <dark_gray>| <gray>log <debug> <dark_gray>| <gray>keeps <white><limit></white> cycles over <white><window>s <dark_gray>| <gray>strikes <white><strikes></white>/<white><max-strikes></white>"
+  debug-entry: "<click:run_command:'/openfish debug <player>'><aqua><player></aqua></click> <dark_gray>| <gray>cycles <white><cycles></white> <dark_gray>| <gray>cast/reel spread <spread> <dark_gray>| <afk>"
   debug-player-header: "<aqua><bold>Anticheat Debug</bold> <dark_gray>» <white><player></white>"
   debug-no-catches: "<gray>AutoFish: no completed cast/reel cycles yet."
-  debug-catches: "<gray>AutoFish: cycles <white><cycles></white>/<white><max></white> <dark_gray>| <gray>recast <recast-mean> <dark_gray>| <gray>reel <reel-mean>"
-  debug-window: "<gray>Last cast/reel: <ago> <dark_gray>| <gray>view change <look>° <dark_gray>(limit <white><max-look></white>°)"
-  debug-intervals: "<gray>Reel min <white><min-interval>ms</white> <dark_gray>| <gray>recast max <white><max-interval>ms</white> <dark_gray>| <gray>skipped cycles <white><skipped></white>"
+  debug-catches: "<gray>AutoFish: cycles <white><cycles></white>/<white><max></white> <dark_gray>| <gray>cast mean <white><cast-mean>ms</white> <dark_gray>| <gray>reel mean <white><reel-mean>ms</white>"
+  debug-window: "<gray>Last cast/reel: <ago>"
+  debug-check: "<gray><check>: <status> <dark_gray>(spread <white><spread>ms</white> of <white><tolerance>ms</white>, std dev <white><deviation>ms</white>, <white><samples></white> samples)"
   debug-samples: "<gray>Recast times: <white><recasts>ms</white>"
   debug-reels: "<gray>Reel times: <white><reels>ms</white>"
   debug-verdict: "<gray>Timing check: <verdict>"
   debug-last-alert: "<gray>Last alert: <ago> <dark_gray>| <gray>cooldown <white><cooldown>s"
-  debug-last-alert-stats: "<gray>Alert snapshot: <white><cycles></white> cycles <dark_gray>| <gray>recast <white><recast-mean>ms</white> ± <white><recast-dev>ms</white> <dark_gray>| <gray>reel <white><reel-mean>ms</white> <dark_gray>| <gray>view <white><look></white>°"
-  debug-afk: "<gray>AFK: <state> <dark_gray>| <gray>idle <white><idle></white> <dark_gray>| <gray>warn after <white><minutes>m"
+  debug-last-alert-stats: "<gray>Alert snapshot: <white><checks></white> <dark_gray>| <gray><cycles> cycles <dark_gray>| <gray>cast spread <white><cast-spread>ms</white> <dark_gray>| <gray>reel spread <white><reel-spread>ms</white>"
+  debug-afk: "<gray>AFK: <state> <dark_gray>| <gray>idle <white><idle></white> <dark_gray>| <gray>warn after <white><minutes>m <dark_gray>| <gray>kicks <white><kicks></white>/<white><max-kicks></white>"
   debug-afk-warning: "<gray>AFK warning: <state> <dark_gray>| <gray>kick in <white><remaining></white>"
   debug-afk-spots: "<gray>Hook spot: <hook-spot> <dark_gray>| <gray>player spot: <player-spot> <dark_gray>| <gray>hook: <hook> <dark_gray>| <gray>world: <world>"
   debug-afk-outside: "<yellow>Not in a fishing area right now; the AFK clock is dropped on the next check."
   debug-player-offline: "<red><player> is not online; anticheat samples are only kept for online players."
   alerts-enabled: "<green>AutoFish alerts enabled."
   alerts-disabled: "<yellow>AutoFish alerts disabled."
-  alerts-global-disabled: "<yellow>AutoFish alerts are enabled for you, but the global anticheat setting is off."
   autorod-wand-given: "<green>You received the <gold>Autorod Wand</gold>. Left-click the first corner, right-click the second, then run <aqua>/openfish autorod</aqua>."
   autorod-corner-first: "<gray>First corner set to <white><x>, <y>, <z></white>."
   autorod-corner-second: "<gray>Second corner set to <white><x>, <y>, <z></white>."
@@ -245,9 +332,9 @@ messages:
   rod-info-header: "<aqua><bold>Custom Rod</bold> <dark_gray>» <white><player>"
   rod-info-not-owned: "<gray>You do not have a custom rod yet. Run <white>/openfish rod</white> to get one, or enter the autorod area."
   rod-unusable: "<red>You cannot use this custom fishing rod: you are not its owner or <white>openfish.nofish</white> blocks your fishing."
-  rod-anvil-enchant-denied: "<red>That anvil change would add or replace enchantments on a custom rod. Use <white>/openfish rod enchant <lure|luck></white> instead."
-  rod-enchant-command-denied: "<red>Custom rods cannot be enchanted with <white>/enchant</white>. Use <white>/openfish rod enchant <lure|luck></white> instead."
-  rod-enchant-table-denied: "<red>Custom rods cannot be enchanted at an enchanting table. Use <white>/openfish rod enchant <lure|luck></white> instead."
+  rod-anvil-enchant-denied: "<red>That anvil change would add or replace enchantments on a custom rod. Use <white>/openfish rod enchant <lure|luck|weight></white> instead."
+  rod-enchant-command-denied: "<red>Custom rods cannot be enchanted with <white>/enchant</white>. Use <white>/openfish rod enchant <lure|luck|weight></white> instead."
+  rod-enchant-table-denied: "<red>Custom rods cannot be enchanted at an enchanting table. Use <white>/openfish rod enchant <lure|luck|weight></white> instead."
   rod-info-level-max: "<gray>Level <white><level></white>/<white><max></white> <dark_gray>| <gray>XP <aqua><xp></aqua> <dark_gray>(max level)"
   rod-already: "<red><player> already has a custom rod."
   rod-inventory-full: "<red><player>'s inventory is full; the custom rod was not added."
@@ -258,9 +345,9 @@ messages:
   rod-info-name-locked: "<gray>Name: <dark_gray>unlocks at level <white><level>"
   rod-info-lore: "<gray>Lore: <white><lore>"
   rod-info-lore-locked: "<gray>Lore: <dark_gray>unlocks at level <white><level>"
-  rod-info-enchants: "<gray>Lure <white><lure></white> <dark_gray>| <gray>Luck of the Sea <white><luck></white> <dark_gray>| <gray>Enchant points <white><used>/<points>"
+  rod-info-enchants: "<gray>Lure <white><lure></white> <dark_gray>| <gray>Luck of the Sea <white><luck></white> <dark_gray>| <gray>Weight <white><weight></white> <dark_gray>| <gray>Enchant points <white><used>/<points>"
   rod-given: "<green>You received a <aqua>Custom Fishing Rod</aqua>."
-  rod-level-up: "<aqua>Fishing Rod Level <white><level></white> <dark_gray>| <aqua><xp> XP"
+  rod-level-up: "<gray>[<reset><white><obfuscated>e</obfuscated><reset><gray>] <reset>You are now <aqua>Fishing Level <reset><gold><level><reset>! <gray>[<reset><white><obfuscated>e</obfuscated><reset><gray>]"
   rod-upgraded: "<green>Your custom rod upgraded to <white>level <level></white> <dark_gray>(<old> -> <level>)</dark_gray>."
   rod-name-set: "<green>Custom rod name set to <white><name></white>."
   rod-name-reset: "<green>Custom rod name reset."
@@ -272,7 +359,8 @@ messages:
   rod-lore-invalid: "<red>Rod lore may only use plain letters, numbers and simple punctuation (1-80 characters)."
   rod-lore-locked: "<red>Custom rod lore unlocks at fishing rod level <white><level></white>."
   rod-enchant-added: "<green>Added one level of <white><enchant></white>; it is now level <white><level></white>."
-  rod-enchant-invalid: "<red>Choose <white>lure</white> or <white>luck</white>."
+  rod-enchant-refunded: "<yellow>Your rod's enchantments were reset: they used <used> point(s), but level <level> only grants <points>. <points> enchant point(s) are available again in <white>/openfish gui</white>."
+  rod-enchant-invalid: "<red>Choose <white>lure</white>, <white>luck</white> or <white>weight</white>."
   rod-enchant-locked: "<red>Fishing enchant points unlock at rod level <white><level></white>."
   rod-rename-prompt: "<yellow>Type the new rod name in chat, or <white>cancel</white> to keep the current name. <gray>Use <white>reset</white> to clear it."
   rod-rename-cancelled: "<gray>Rod rename cancelled."

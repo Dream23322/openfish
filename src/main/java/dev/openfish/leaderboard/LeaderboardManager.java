@@ -5,6 +5,7 @@ import dev.openfish.stats.StatsManager;
 import dev.openfish.util.FileUtil;
 import dev.openfish.util.TaskGuard;
 import dev.openfish.util.Text;
+import dev.openfish.util.UiSound;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -21,11 +22,13 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.Vector;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -46,6 +49,12 @@ public final class LeaderboardManager {
     private static final int MAX_BOARDS = 50;
     private static final double REMOVE_RADIUS = 10.0;
     private static final int SEPARATOR_LENGTH = 30;
+    /** How far a player may stand from a board and still hit it with a swing. */
+    private static final double SWING_DISTANCE = 5.0;
+    /** Half the clickable width of a board, in blocks. */
+    private static final double BOARD_HALF_WIDTH = 1.5;
+    /** Clickable height of a board, in blocks; a full top ten is about 3.25 tall. */
+    private static final double BOARD_HEIGHT = 3.5;
     /** Written when the last board is removed, so the file is never 0 bytes. */
     private static final String EMPTY_FILE =
             "# OpenFish leaderboards: none are placed.\n"
@@ -128,6 +137,9 @@ public final class LeaderboardManager {
 
     public void shutdown() {
         stopTask();
+        for (Board board : boards.values()) {
+            removePrivateDisplays(board);
+        }
     }
 
     public int count() {
@@ -284,6 +296,17 @@ public final class LeaderboardManager {
         if (entity != null) {
             entity.remove();
         }
+        removePrivateDisplays(board);
+    }
+
+    private void removePrivateDisplays(Board board) {
+        for (TextDisplay display : board.privateDisplays.values()) {
+            if (display != null && display.isValid()) {
+                display.remove();
+            }
+        }
+        board.privateDisplays.clear();
+        board.views.clear();
     }
 
     /**
@@ -380,7 +403,74 @@ public final class LeaderboardManager {
             save();
         }
         display.text(text(board.type()));
+        renderViews(board, display);
         return display;
+    }
+
+    /**
+     * Renders the boards a player has swung to a different ranking. Each such
+     * viewer reads a private display: it is spawned hidden from everyone and
+     * shown to its owner only, while the shared display is hidden from them.
+     * The server therefore sends one ranking to one player at a time.
+     */
+    private void renderViews(Board board, TextDisplay shared) {
+        if (shared == null) {
+            return;
+        }
+        board.privateDisplays.entrySet().removeIf(entry -> {
+            if (board.views.containsKey(entry.getKey())) {
+                return false;
+            }
+            TextDisplay display = entry.getValue();
+            if (display != null && display.isValid()) {
+                display.remove();
+            }
+            Player player = Bukkit.getPlayer(entry.getKey());
+            if (player != null) {
+                player.showEntity(plugin, shared);
+            }
+            return true;
+        });
+        for (Map.Entry<UUID, LeaderboardType> view : board.views.entrySet()) {
+            Player player = Bukkit.getPlayer(view.getKey());
+            if (player == null) {
+                continue;
+            }
+            player.hideEntity(plugin, shared);
+            TextDisplay display = board.privateDisplays.get(view.getKey());
+            if (display == null || !display.isValid()) {
+                display = spawnPrivate(board);
+                if (display == null) {
+                    continue;
+                }
+                board.privateDisplays.put(view.getKey(), display);
+            }
+            display.text(text(view.getValue()));
+            player.showEntity(plugin, display);
+        }
+    }
+
+    /** A display only its owner sees, so two players can read two rankings. */
+    private TextDisplay spawnPrivate(Board board) {
+        World world = Bukkit.getWorld(board.world());
+        Location location = board.location();
+        if (world == null || location == null
+                || !world.isChunkLoaded(location.getBlockX() >> 4, location.getBlockZ() >> 4)) {
+            return null;
+        }
+        try {
+            return world.spawn(location, TextDisplay.class, spawned -> {
+                style(spawned);
+                spawned.setVisibleByDefault(false);
+                // Recreated by the next refresh; never saved, so it cannot be
+                // left behind in the world as an invisible orphan.
+                spawned.setPersistent(false);
+            });
+        } catch (RuntimeException exception) {
+            plugin.getLogger().log(Level.WARNING,
+                    "Could not show leaderboard " + board.id() + " to one player", exception);
+            return null;
+        }
     }
 
     /**
@@ -452,6 +542,7 @@ public final class LeaderboardManager {
             case FISHING_LEVEL -> plugin.stats().topByLevel(limit);
             case BIGGEST -> plugin.stats().topByBiggest(limit);
             case TOTAL_FISH -> plugin.stats().topByTotal(limit);
+            case SPECIES -> plugin.stats().topBySpecies(limit);
         };
     }
 
@@ -462,6 +553,109 @@ public final class LeaderboardManager {
         } catch (IOException exception) {
             plugin.getLogger().log(Level.SEVERE, "Could not write leaderboards.yml", exception);
             return false;
+        }
+    }
+
+    /**
+     * Handles an arm swing: when the player is looking at a board within reach,
+     * that board cycles to its next ranking for this player only.
+     *
+     * <p>Display entities have no hitbox of their own, so the look-and-reach
+     * test is done here against the box the text occupies.</p>
+     */
+    public void swing(Player player) {
+        if (player == null) {
+            return;
+        }
+        Board board = boardInSight(player);
+        if (board == null) {
+            return;
+        }
+        LeaderboardType next = viewType(board, player.getUniqueId()).next();
+        if (next == board.type()) {
+            board.views.remove(player.getUniqueId());
+        } else {
+            board.views.put(player.getUniqueId(), next);
+        }
+        render(board);
+        plugin.messages().actionBar(player, "leaderboard-toggle", Map.of("type", next.title()));
+        plugin.sounds().play(player, UiSound.TOGGLE);
+    }
+
+    /** The ranking one player sees on a board, which defaults to its own. */
+    private LeaderboardType viewType(Board board, UUID playerId) {
+        return board.views.getOrDefault(playerId, board.type());
+    }
+
+    /** The board closest to the player's crosshair, if one is close enough. */
+    private Board boardInSight(Player player) {
+        Location eyes = player.getEyeLocation();
+        World world = eyes.getWorld();
+        if (world == null) {
+            return null;
+        }
+        Vector origin = eyes.toVector();
+        Vector direction = eyes.getDirection().normalize();
+        Board closest = null;
+        double closestDistance = SWING_DISTANCE;
+        for (Board board : boards.values()) {
+            if (!world.getName().equals(board.world())) {
+                continue;
+            }
+            double distance = origin.distance(new Vector(board.x(), board.y(), board.z()));
+            if (distance > closestDistance || !looksAt(board, origin, direction)) {
+                continue;
+            }
+            closest = board;
+            closestDistance = distance;
+        }
+        return closest;
+    }
+
+    /** Slab test between the player's look ray and the box a board's text fills. */
+    private boolean looksAt(Board board, Vector origin, Vector direction) {
+        double halfHeight = BOARD_HEIGHT / 2.0;
+        double[] min = {board.x() - BOARD_HALF_WIDTH, board.y() - halfHeight,
+                board.z() - BOARD_HALF_WIDTH};
+        double[] max = {board.x() + BOARD_HALF_WIDTH, board.y() + halfHeight,
+                board.z() + BOARD_HALF_WIDTH};
+        double[] from = {origin.getX(), origin.getY(), origin.getZ()};
+        double[] delta = {direction.getX(), direction.getY(), direction.getZ()};
+        double nearest = 0.0;
+        double farthest = SWING_DISTANCE;
+        for (int axis = 0; axis < 3; axis++) {
+            if (Math.abs(delta[axis]) < 1.0E-8) {
+                if (from[axis] < min[axis] || from[axis] > max[axis]) {
+                    return false;
+                }
+                continue;
+            }
+            double first = (min[axis] - from[axis]) / delta[axis];
+            double second = (max[axis] - from[axis]) / delta[axis];
+            if (first > second) {
+                double swap = first;
+                first = second;
+                second = swap;
+            }
+            nearest = Math.max(nearest, first);
+            farthest = Math.min(farthest, second);
+            if (nearest > farthest) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Drops a player's per-board view when they leave, and its private display. */
+    public void forget(Player player) {
+        for (Board board : boards.values()) {
+            if (board.views.remove(player.getUniqueId()) == null) {
+                continue;
+            }
+            TextDisplay display = board.privateDisplays.remove(player.getUniqueId());
+            if (display != null && display.isValid()) {
+                display.remove();
+            }
         }
     }
 
@@ -496,6 +690,9 @@ public final class LeaderboardManager {
         private final double x;
         private final double y;
         private final double z;
+        /** Rankings this player has swung to, keyed by viewer. */
+        private final Map<UUID, LeaderboardType> views = new HashMap<>();
+        private final Map<UUID, TextDisplay> privateDisplays = new HashMap<>();
         private UUID entityId;
 
         private Board(String id, LeaderboardType type, String world,

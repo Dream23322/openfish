@@ -1,12 +1,14 @@
 package dev.openfish.fishing;
 
 import dev.openfish.OpenFishPlugin;
+import dev.openfish.collection.CollectionManager;
 import dev.openfish.spot.Spot;
 import dev.openfish.stats.CatchRecord;
 import dev.openfish.stats.PlayerStats;
 import dev.openfish.util.Fmt;
 import dev.openfish.util.Perms;
 import dev.openfish.util.UiSound;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -21,6 +23,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.ProjectileHitEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerFishEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -37,12 +40,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 
 public final class FishingListener implements Listener {
+    /** Extra coin value per Weight level on a junk catch. */
+    private static final double WEIGHT_JUNK_BONUS = 0.10;
+    /** Extra junk chance per Weight level while the player is sneaking. */
+    private static final double WEIGHT_SNEAK_JUNK_BONUS = 0.05;
+
     private final OpenFishPlugin plugin;
     private final CatchRoller roller;
     private final FishItemFactory itemFactory;
-    private final Map<UUID, Location> castLocations = new ConcurrentHashMap<>();
     /** Hook UUID of each active custom-rod cast, so the bobber can be blocked
-     *  from latching onto another player. */
+     *  from latching onto any entity. */
     private final Map<UUID, UUID> customHooks = new ConcurrentHashMap<>();
     private final Map<UUID, Long> blockedNotified = new ConcurrentHashMap<>();
     private final Map<UUID, Long> rodDeniedNotified = new ConcurrentHashMap<>();
@@ -74,7 +81,6 @@ public final class FishingListener implements Listener {
             case CAUGHT_FISH -> handleCatch(event, player);
             case REEL_IN, IN_GROUND, FAILED_ATTEMPT -> {
                 plugin.autoFish().recordReel(player);
-                castLocations.remove(player.getUniqueId());
                 customHooks.remove(player.getUniqueId());
             }
             default -> {
@@ -88,7 +94,6 @@ public final class FishingListener implements Listener {
         // message; a blocked player should hear that fishing is disabled.
         if (Perms.fishingBlocked(player)) {
             event.setCancelled(true);
-            castLocations.remove(player.getUniqueId());
             notifyBlocked(player);
             return;
         }
@@ -96,7 +101,6 @@ public final class FishingListener implements Listener {
             denyEvent(event, player);
             return;
         }
-        castLocations.put(player.getUniqueId(), event.getHook().getLocation().clone());
         plugin.autoFish().recordCast(player);
         ItemStack castRod = rodOf(player, event.getHand());
         if (castRod != null && plugin.rods().items().isCustomRod(castRod)) {
@@ -108,15 +112,16 @@ public final class FishingListener implements Listener {
 
     /**
      * A custom rod is a fishing tool, not a grapple. Cancelling the collision
-     * keeps the bobber from latching onto another player, so it can never drag
-     * them; a normal rod keeps vanilla behaviour.
+     * keeps the bobber from latching onto any entity (mobs, item entities,
+     * boats, armour stands, players), so it can never drag one; a normal rod
+     * keeps vanilla behaviour.
      */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onProjectileHit(ProjectileHitEvent event) {
         if (!(event.getEntity() instanceof FishHook hook)) {
             return;
         }
-        if (!(event.getHitEntity() instanceof Player)) {
+        if (event.getHitEntity() == null) {
             return;
         }
         if (!(hook.getShooter() instanceof Player shooter)) {
@@ -130,6 +135,20 @@ public final class FishingListener implements Listener {
         customHooks.remove(shooter.getUniqueId());
     }
 
+    /**
+     * An OpenFish fish is one player's recorded catch, not a world item:
+     * dropping it removes it instead of leaving it for someone else to pick up.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onDrop(PlayerDropItemEvent event) {
+        Item drop = event.getItemDrop();
+        if (!itemFactory.isCustomFish(drop.getItemStack())) {
+            return;
+        }
+        event.setCancelled(true);
+        drop.remove();
+    }
+
     private void handleCatch(PlayerFishEvent event, Player player) {
         refreshOwnRod(player);
         if (Perms.fishingBlocked(player)) {
@@ -139,27 +158,21 @@ public final class FishingListener implements Listener {
                 item.remove();
             }
             notifyBlocked(player);
-            castLocations.remove(player.getUniqueId());
             return;
         }
         if (rejectUnusableRod(player, event.getHand())) {
             denyEvent(event, player);
             return;
         }
-        plugin.autoFish().recordReel(player);
+        plugin.autoFish().recordCatch(player);
 
         Entity caughtEntity = event.getCaught();
         if (!(caughtEntity instanceof Item itemEntity)) {
-            castLocations.remove(player.getUniqueId());
             return;
         }
 
         Location hookLocation = event.getHook().getLocation();
-        Location castLocation = castLocations.get(player.getUniqueId());
-        Spot spot = plugin.spots().findAt(hookLocation);
-        if (spot == null && castLocation != null) {
-            spot = plugin.spots().findAt(castLocation);
-        }
+        Spot spot = plugin.spots().findAtBobber(hookLocation);
 
         if (spot == null && plugin.config().requireSpot()) {
             event.setCancelled(true);
@@ -167,13 +180,11 @@ public final class FishingListener implements Listener {
             itemEntity.remove();
             plugin.messages().actionBar(player, "no-spot", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
-            castLocations.remove(player.getUniqueId());
             return;
         }
 
         // Outside a registered spot, OpenFish deliberately leaves vanilla fishing alone.
         if (spot == null) {
-            castLocations.remove(player.getUniqueId());
             return;
         }
 
@@ -182,8 +193,18 @@ public final class FishingListener implements Listener {
         // OpenFish catch, so no non-fish item can reach them from fishing.
         ItemStack rod = rodOf(player, event.getHand());
         boolean openWater = event.getHook().isInOpenWater();
+        // Weight belongs to the player's OpenFish stats, not to a copy on the
+        // item: a rod pulled from a container, or one whose item data is stale
+        // after a refund, must not grant a level the stats no longer own. A
+        // normal fishing rod never gets the custom-rod bonus.
+        int weightLevel = rod != null && plugin.rods().items().isCustomRod(rod)
+                ? plugin.stats().weightLevel(player.getUniqueId()) : 0;
+        int baitLevel = plugin.stats().baitLevel(player.getUniqueId());
 
-        Junk junk = roller.rollJunk(spot);
+        PlayerStats sessionStats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        int streak = sessionStats.currentStreak();
+        Junk junk = roller.rollJunk(spot, junkValueMultiplier(weightLevel, streak),
+                junkChanceBonus(weightLevel, player.isSneaking()));
         if (junk != null) {
             setCatchItem(event, player, itemEntity, plugin.junkItems().create(junk), hookLocation);
             plugin.messages().actionBar(player, "junk-catch", Map.of(
@@ -191,18 +212,28 @@ public final class FishingListener implements Listener {
                     "value", Fmt.coins(junk.value())
             ));
             plugin.sounds().play(player, UiSound.JUNK);
-            castLocations.remove(player.getUniqueId());
+            // Junk is the one result that ends a run. The value above still
+            // carries the streak bonus the run had earned.
+            sessionStats.breakStreak();
+            plugin.stats().markDirty();
+            plugin.progressionBars().update(player);
             return;
         }
 
-        Catch caught = roller.roll(rod, openWater, isRainingAt(hookLocation), spot);
+        // Kelp or seagrass anywhere at or below the bobber makes the size roll
+        // 20% larger by default (sizes.kelp-bonus), on top of the other bonuses.
+        boolean weedy = WaterWeeds.below(hookLocation);
+        Catch caught = roller.roll(rod, openWater, isRainingAt(hookLocation), spot, baitLevel, weedy);
         ItemStack custom = itemFactory.create(caught);
         setCatchItem(event, player, itemEntity, custom, hookLocation);
 
         PlayerStats.RecordUpdate update = plugin.stats().record(player, caught);
+        CollectionManager.Result collection = plugin.collection().record(player, caught);
         var reward = plugin.rods().awardCatch(player, caught);
-        present(player, caught, hookLocation, update, reward.xpGained());
-        plugin.rods().notifyCatchReward(player, reward);
+        boolean titleShown = present(player, caught, hookLocation, update,
+                reward.xpGained(), collection);
+        plugin.achievements().checkCatch(player, caught);
+        plugin.rods().notifyCatchReward(player, reward, titleShown);
         if (plugin.stats().isReadOnly()) {
             if (plugin.config().compactCatches()) {
                 plugin.messages().send(player, "stats-readonly", Map.of());
@@ -210,7 +241,6 @@ public final class FishingListener implements Listener {
                 plugin.messages().actionBar(player, "stats-readonly", Map.of());
             }
         }
-        castLocations.remove(player.getUniqueId());
 
         int baseExp = event.getExpToDrop();
         if (baseExp > 0 && plugin.config().expMultiplier() > 0) {
@@ -245,13 +275,21 @@ public final class FishingListener implements Listener {
      */
     @EventHandler(priority = EventPriority.HIGH)
     public void onRightClick(PlayerInteractEvent event) {
-        if (event.isCancelled() || event.getHand() != EquipmentSlot.HAND) {
+        // isCancelled() is the block result, and a right-click in air reports
+        // it as DENY by default. Only a denied item use or a cancelled block
+        // click may skip the OpenFish hand actions; otherwise eating a fish
+        // and selling junk in air would never run.
+        if (event.getHand() != EquipmentSlot.HAND) {
+            return;
+        }
+        if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) {
             return;
         }
         if (event.useItemInHand() == org.bukkit.event.Event.Result.DENY) {
             return;
         }
-        if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) {
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK
+                && event.useInteractedBlock() == org.bukkit.event.Event.Result.DENY) {
             return;
         }
         Player player = event.getPlayer();
@@ -295,8 +333,9 @@ public final class FishingListener implements Listener {
 
         consumeOne(player, held);
 
+        SpecialFish special = itemFactory.special(held);
         Map<String, String> placeholders = new HashMap<>();
-        placeholders.put("fish", species.displayName());
+        placeholders.put("fish", special == null ? species.displayName() : special.displayName());
         placeholders.put("seconds", Integer.toString(seconds));
         plugin.messages().actionBar(player, "fish-eaten", placeholders);
         plugin.sounds().play(player, UiSound.EAT);
@@ -322,11 +361,23 @@ public final class FishingListener implements Listener {
         consumeOne(player, held);
     }
 
-    private void present(Player player, Catch caught, Location hookLocation,
-                         PlayerStats.RecordUpdate update, long xpGained) {
+    /**
+     * Shows one catch and returns true when a title was used. The caller passes
+     * that flag on to the rank-up feedback, so one catch never stacks two
+     * titles: legendary beats record, record beats a new species, and a new
+     * species beats the ordinary trophy title.
+     */
+    private boolean present(Player player, Catch caught, Location hookLocation,
+                            PlayerStats.RecordUpdate update, long xpGained,
+                            CollectionManager.Result collection) {
         boolean compact = plugin.config().compactCatches();
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        int streak = stats.currentStreak();
+        int bonus = (int) Math.round(Math.min(streak, plugin.config().streakMaxSteps())
+                * plugin.config().streakXpBonus() * 100.0);
         Map<String, String> placeholders = new HashMap<>();
-        placeholders.put("fish", caught.species().displayName());
+        placeholders.put("fish", caught.displayName());
+        placeholders.put("fish-tier", Integer.toString(caught.species().tier()));
         placeholders.put("weight", Fmt.kg(caught.weightKg()));
         placeholders.put("length", Fmt.cm(caught.lengthCm()));
         placeholders.put("spot", caught.spotName());
@@ -336,23 +387,39 @@ public final class FishingListener implements Listener {
         placeholders.put("xp", Long.toString(Math.max(0, xpGained)));
         placeholders.put("length-compact", Fmt.compactCm(caught.lengthCm()));
         placeholders.put("weight-compact", Fmt.compactKg(caught.weightKg()));
-        placeholders.put("fish-key", caught.species().name());
+        placeholders.put("fish-key", fishKey(caught));
+        placeholders.put("streak", Integer.toString(streak));
+        placeholders.put("streak-bonus", Integer.toString(bonus));
 
+        Component actionBar;
         if (compact) {
             String compactKey = plugin.config().rodsInternalXp()
                     ? "catch-compact" : "catch-compact-no-xp";
-            plugin.messages().actionBar(player, compactKey, placeholders);
+            actionBar = plugin.messages().component(compactKey, placeholders);
         } else {
             plugin.messages().send(player, "catch", placeholders);
             plugin.messages().send(player, "catch-details", placeholders);
-            plugin.messages().actionBar(player, "catch-actionbar", placeholders);
+            actionBar = plugin.messages().component("catch-actionbar", placeholders);
         }
+        if (collection.firstCatch()) {
+            actionBar = actionBar.append(plugin.messages().component("catch-new-species", placeholders));
+        }
+        if (streak > 1) {
+            actionBar = actionBar.append(plugin.messages().component("catch-streak-badge", placeholders));
+        }
+        player.sendActionBar(actionBar);
 
         plugin.sounds().play(player, UiSound.CATCH);
         if (caught.catchTier() == CatchTier.GREAT) {
             plugin.sounds().play(player, UiSound.GREAT);
         } else if (caught.catchTier() == CatchTier.OUTSTANDING) {
             plugin.sounds().play(player, UiSound.OUTSTANDING);
+        }
+        // Every fifth catch in a run raises the pling one step, so the streak
+        // is audible before the player reads the badge.
+        if (streak > 0 && streak % 5 == 0) {
+            float pitch = Math.min(2.0f, 1.2f + 0.1f * Math.min(8, streak / 5));
+            plugin.sounds().play(player, UiSound.GREAT, pitch);
         }
 
         World world = hookLocation.getWorld();
@@ -366,8 +433,13 @@ public final class FishingListener implements Listener {
             }
         }
 
-        boolean recordShown = false;
-        if (update.newBiggest() && update.previousBiggest() != null) {
+        boolean titleShown = false;
+        if (caught.legendary()) {
+            plugin.messages().send(player, "legendary-catch", placeholders);
+            showTitle(player, "title-legendary", "subtitle-legendary", placeholders);
+            plugin.sounds().play(player, UiSound.RECORD);
+            titleShown = true;
+        } else if (update.newBiggest() && update.previousBiggest() != null) {
             Map<String, String> recordPlaceholders = new HashMap<>(placeholders);
             recordPlaceholders.put("previous", recordText(update.previousBiggest()));
             showTitle(player, "title-record-biggest", "subtitle-record-biggest", recordPlaceholders);
@@ -375,25 +447,34 @@ public final class FishingListener implements Listener {
                 plugin.messages().send(player, "record-chat-biggest", recordPlaceholders);
             }
             plugin.sounds().play(player, UiSound.RECORD);
-            recordShown = true;
+            titleShown = true;
+        } else if (collection.firstCatch()) {
+            showTitle(player, "title-new-species", "subtitle-new-species", placeholders);
+            plugin.sounds().play(player, UiSound.RECORD);
+            titleShown = true;
         } else if (caught.sizeTier() == SizeTier.TROPHY || caught.catchTier() == CatchTier.OUTSTANDING) {
             showTitle(player, "title-big", "subtitle-big", placeholders);
             plugin.sounds().play(player, UiSound.OUTSTANDING);
-            recordShown = true;
+            titleShown = true;
         }
 
-        if (update.streakHit() && update.currentStreak() >= 3 && update.currentStreak() % 3 == 0) {
+        if (isStreakMilestone(streak)) {
+            long coins = Math.max(0L, plugin.config().streakMilestoneCoins());
+            if (coins > 0) {
+                stats.addCoins(coins);
+                plugin.stats().markDirty();
+            }
             Map<String, String> streakPlaceholders = new HashMap<>(placeholders);
-            streakPlaceholders.put("streak", Integer.toString(update.currentStreak()));
+            streakPlaceholders.put("coins", Fmt.coins(coins));
             streakPlaceholders.put("best", Integer.toString(update.bestStreak()));
-            plugin.messages().actionBar(player, "catch-streak", streakPlaceholders);
-            plugin.sounds().play(player, UiSound.GREAT);
+            plugin.messages().send(player, "streak-milestone", streakPlaceholders);
+            plugin.sounds().play(player, UiSound.RECORD);
         }
 
         if (update.newSmallest() && update.previousSmallest() != null) {
             Map<String, String> recordPlaceholders = new HashMap<>(placeholders);
             recordPlaceholders.put("previous", recordText(update.previousSmallest()));
-            if (!recordShown) {
+            if (!titleShown) {
                 showTitle(player, "title-record-smallest", "subtitle-record-smallest", recordPlaceholders);
             }
             if (!compact) {
@@ -401,6 +482,11 @@ public final class FishingListener implements Listener {
             }
             plugin.sounds().play(player, UiSound.SUCCESS);
         }
+        return titleShown;
+    }
+
+    private static boolean isStreakMilestone(int streak) {
+        return streak == 10 || streak == 25 || streak == 50;
     }
 
     private void showTitle(Player player, String titleKey, String subtitleKey, Map<String, String> placeholders) {
@@ -413,6 +499,11 @@ public final class FishingListener implements Listener {
 
     private String recordText(CatchRecord record) {
         return record.speciesName() + " " + Fmt.kg(record.weightKg());
+    }
+
+    /** Compact catch line key: NEMO/DORY for a legendary, otherwise the species. */
+    static String fishKey(Catch caught) {
+        return caught.special() == null ? caught.species().name() : caught.special().name();
     }
 
     private ItemStack rodOf(Player player, EquipmentSlot hand) {
@@ -475,7 +566,7 @@ public final class FishingListener implements Listener {
 
     private void refreshOwnRod(Player player) {
         if (plugin.rods().hasCustomRod(player)) {
-            plugin.rods().normalizeCustomRodEnchantments(player);
+            plugin.rods().reconcileCustomRod(player);
         }
     }
 
@@ -485,7 +576,6 @@ public final class FishingListener implements Listener {
         if (event.getCaught() instanceof Item item) {
             item.remove();
         }
-        castLocations.remove(player.getUniqueId());
     }
 
     private boolean rejectUnusableRod(Player player, EquipmentSlot hand) {
@@ -539,9 +629,20 @@ public final class FishingListener implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
         plugin.rods().cancelPendingCompactLevelUp(event.getPlayer());
-        castLocations.remove(uuid);
         customHooks.remove(uuid);
         blockedNotified.remove(uuid);
         rodDeniedNotified.remove(uuid);
+    }
+
+    /** One Weight level adds 10% to the coin value of a junk catch. */
+    private double junkValueMultiplier(int weightLevel, int streakSteps) {
+        int steps = Math.max(0, Math.min(streakSteps, plugin.config().streakMaxSteps()));
+        return (1.0 + WEIGHT_JUNK_BONUS * Math.max(0, weightLevel))
+                * (1.0 + plugin.config().streakCoinBonus() * steps);
+    }
+
+    /** Sneaking with Weight adds 5 junk-chance points per level. */
+    private double junkChanceBonus(int weightLevel, boolean sneaking) {
+        return sneaking ? WEIGHT_SNEAK_JUNK_BONUS * Math.max(0, weightLevel) : 0;
     }
 }

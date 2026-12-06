@@ -131,6 +131,7 @@ public final class OpenFishCommand {
                                         .suggests(valueSuggestions())
                                         .executes(this::configSet))))
                 .then(Commands.literal("gui").executes(this::gui))
+                .then(Commands.literal("achievements").executes(this::achievements))
                 .then(Commands.literal("list").requires(this::isAdmin)
                         .executes(context -> list(context, 1))
                         .then(Commands.argument("page", IntegerArgumentType.integer(1))
@@ -211,6 +212,9 @@ public final class OpenFishCommand {
                                 .then(Commands.argument("enchant", StringArgumentType.word())
                                         .suggests(rodEnchantSuggestions())
                                         .executes(this::rodEnchant)))
+                        .then(Commands.literal("respec")
+                                .requires(source -> source.getSender().hasPermission("openfish.rod.enchant"))
+                                .executes(this::rodRespec))
                         .then(Commands.literal("list").requires(this::isAdmin).executes(this::rodList))
                         .then(Commands.literal("give").requires(this::isAdmin)
                                 .then(Commands.argument("player", StringArgumentType.word())
@@ -363,6 +367,16 @@ public final class OpenFishCommand {
             return 0;
         }
         plugin.gui().openMain(player);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int achievements(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        plugin.gui().openAchievements(player);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -567,9 +581,6 @@ public final class OpenFishCommand {
         plugin.stats().markDirty();
         plugin.stats().saveAsync();
         plugin.messages().send(player, enabled ? "alerts-enabled" : "alerts-disabled", Map.of());
-        if (enabled && !plugin.config().autoFishAlerts()) {
-            plugin.messages().send(player, "alerts-global-disabled", Map.of());
-        }
         play(player, UiSound.TOGGLE);
         return Command.SINGLE_SUCCESS;
     }
@@ -595,17 +606,14 @@ public final class OpenFishCommand {
                 "tracked", Integer.toString(tracked.size())
         ));
         plugin.messages().send(sender, "debug-settings-autofish", Map.of(
-                "alerts", onOff(plugin.config().autoFishAlerts()),
                 "debug", onOff(plugin.config().autoFishDebug()),
                 "min-catches", Integer.toString(plugin.config().autoFishMinCatches()),
                 "limit", Integer.toString(plugin.autoFish().sampleLimit()),
                 "window", Long.toString(AutoFishDetector.SAMPLE_WINDOW_MILLIS / 1000L)
         ));
         plugin.messages().send(sender, "debug-settings-timing", Map.of(
-                "min-interval", Long.toString(plugin.config().autoFishMinIntervalMs()),
-                "max-interval", Long.toString(plugin.config().autoFishMaxIntervalMs()),
-                "deviation", Long.toString(plugin.config().autoFishMaxDeviationMs()),
-                "look", decimal(plugin.config().autoFishMaxLookChange()),
+                "ticks", Integer.toString(plugin.config().autoFishToleranceTicks()),
+                "tolerance", Long.toString(plugin.autoFish().toleranceMs()),
                 "cooldown", Integer.toString(plugin.config().autoFishAlertCooldownSeconds())
         ));
         plugin.messages().send(sender, "debug-settings-afk", Map.of(
@@ -625,15 +633,17 @@ public final class OpenFishCommand {
         }
         for (DebugEntry entry : tracked) {
             AutoFishDetector.Analysis analysis = entry.evaluation().analysis();
-            String recast = timingText(analysis.meanRecastMs(), analysis.recastDeviationMs(),
-                    analysis.cycles());
+            String spread = analysis.cycles() == 0
+                    ? "<dark_gray>—</dark_gray>"
+                    : "<white>" + analysis.castSpreadMs() + "ms</white><dark_gray>/</dark_gray><white>"
+                            + analysis.reelSpreadMs() + "ms</white>";
             if (entry.evaluation().verdict() == AutoFishDetector.Verdict.STALE_WINDOW) {
-                recast += " <red>(stale)";
+                spread += " <red>(stale)";
             }
             plugin.messages().send(sender, "debug-entry", Map.of(
                     "player", entry.player().getName(),
                     "cycles", Integer.toString(analysis.cycles()),
-                    "recast", recast,
+                    "spread", spread,
                     "afk", afkSummary(entry.status())
             ));
         }
@@ -664,11 +674,15 @@ public final class OpenFishCommand {
         AfkDetector.Status afk = plugin.afk().status(target);
 
         plugin.messages().send(sender, "debug-player-header", Map.of("player", target.getName()));
+        // The personal toggle is what /openfish alerts sets; the global setting
+        // only gates whether any alert can be sent at all, so both are shown.
         plugin.messages().send(sender, "debug-autofish-state", Map.of(
-                "alerts", onOff(plugin.config().autoFishAlerts()),
+                "alerts", onOff(plugin.stats().alertsEnabled(target.getUniqueId())),
                 "debug", onOff(plugin.config().autoFishDebug()),
                 "limit", Integer.toString(evaluation.sampleLimit()),
-                "window", Long.toString(AutoFishDetector.SAMPLE_WINDOW_MILLIS / 1000L)
+                "window", Long.toString(AutoFishDetector.SAMPLE_WINDOW_MILLIS / 1000L),
+                "strikes", Integer.toString(plugin.autoFish().strikes(target.getUniqueId())),
+                "max-strikes", Integer.toString(plugin.autoFish().maxStrikes())
         ));
         if (analysis.cycles() == 0) {
             plugin.messages().send(sender, "debug-no-catches", Map.of());
@@ -681,21 +695,12 @@ public final class OpenFishCommand {
             plugin.messages().send(sender, "debug-catches", Map.of(
                     "cycles", Integer.toString(analysis.cycles()),
                     "max", Integer.toString(evaluation.sampleLimit()),
-                    "recast-mean", timingText(analysis.meanRecastMs(),
-                            analysis.recastDeviationMs(), analysis.cycles()),
-                    "reel-mean", timingText(analysis.meanReelMs(),
-                            analysis.reelDeviationMs(), analysis.cycles())
+                    "cast-mean", Long.toString(analysis.castMeanMs()),
+                    "reel-mean", Long.toString(analysis.reelMeanMs())
             ));
-            plugin.messages().send(sender, "debug-window", Map.of(
-                    "ago", lastEvent,
-                    "look", "<white>" + decimal(analysis.lookChange()) + "</white>",
-                    "max-look", decimal(plugin.config().autoFishMaxLookChange())
-            ));
-            plugin.messages().send(sender, "debug-intervals", Map.of(
-                    "min-interval", Long.toString(plugin.config().autoFishMinIntervalMs()),
-                    "max-interval", Long.toString(plugin.config().autoFishMaxIntervalMs()),
-                    "skipped", Long.toString(analysis.skippedCycles())
-            ));
+            plugin.messages().send(sender, "debug-window", Map.of("ago", lastEvent));
+            sendCheck(sender, evaluation.cast(), evaluation);
+            sendCheck(sender, evaluation.reel(), evaluation);
             plugin.messages().send(sender, "debug-samples", Map.of(
                     "recasts", analysis.recastValues().stream()
                             .map(value -> Long.toString(value))
@@ -720,18 +725,19 @@ public final class OpenFishCommand {
         AutoFishDetector.AlertRecord lastAlert = evaluation.lastAlert();
         if (lastAlert != null) {
             plugin.messages().send(sender, "debug-last-alert-stats", Map.of(
+                    "checks", lastAlert.checks(),
                     "cycles", Integer.toString(lastAlert.cycles()),
-                    "recast-mean", Long.toString(lastAlert.recastMeanMs()),
-                    "recast-dev", decimal(lastAlert.recastDeviationMs()),
-                    "reel-mean", Long.toString(lastAlert.reelMeanMs()),
-                    "look", decimal(lastAlert.lookChange())
+                    "cast-spread", Long.toString(lastAlert.castSpreadMs()),
+                    "reel-spread", Long.toString(lastAlert.reelSpreadMs())
             ));
         }
 
         plugin.messages().send(sender, "debug-afk", Map.of(
                 "state", afk.session() ? "<green>tracking</green>" : "<gray>not fishing</gray>",
                 "idle", afk.session() ? duration(afk.idleMillis()) : "—",
-                "minutes", Integer.toString(plugin.config().afkMinutes())
+                "minutes", Integer.toString(plugin.config().afkMinutes()),
+                "kicks", Integer.toString(plugin.afk().kicks(target.getUniqueId())),
+                "max-kicks", Integer.toString(plugin.config().afkKicksBeforePunish())
         ));
         if (afk.warned()) {
             plugin.messages().send(sender, "debug-afk-warning", Map.of(
@@ -767,13 +773,8 @@ public final class OpenFishCommand {
                 yield "<yellow>needs " + missing + " more cast/reel cycle"
                         + (missing == 1 ? "" : "s");
             }
-            case RECAST_DEVIATION_TOO_HIGH ->
-                    "<red>recast std dev above the "
-                            + plugin.config().autoFishMaxDeviationMs() + "ms limit";
-            case LOOK_CHANGE_TOO_HIGH ->
-                    "<red>view change above the " + decimal(plugin.config().autoFishMaxLookChange()) + "° limit";
-            case ALERTS_DISABLED -> "<green>checks pass</green> <dark_gray>(alerts disabled)";
-            case ALERT_COOLDOWN -> "<yellow>checks pass; alert cooldown is active";
+            case NO_MATCH -> "<green>no consistent timing</green> <dark_gray>(spread is wider than the window or samples are short)";
+            case ALERT_COOLDOWN -> "<yellow>a check matches; alert cooldown is active";
             case ALERT -> "<green>would alert on this sample";
         };
     }
@@ -785,13 +786,25 @@ public final class OpenFishCommand {
     ) {
     }
 
-    private static String timingText(double meanMs, double deviationMs, int cycles) {
-        if (cycles == 0) {
-            return "<dark_gray>—</dark_gray>";
+    private void sendCheck(CommandSender sender, AutoFishDetector.Check check,
+                           AutoFishDetector.Evaluation evaluation) {
+        String status;
+        if (check.samples() < evaluation.requiredSamples()) {
+            status = "<gray>needs " + (evaluation.requiredSamples() - check.samples())
+                    + " more samples</gray>";
+        } else if (check.flagged()) {
+            status = "<red>inside the window</red>";
+        } else {
+            status = "<gray>varies</gray>";
         }
-        String deviation = cycles < 2
-                ? "<dark_gray>—</dark_gray>" : decimal(deviationMs) + "ms";
-        return "<white>" + Math.round(meanMs) + "ms</white> <dark_gray>± " + deviation + "</dark_gray>";
+        plugin.messages().send(sender, "debug-check", Map.of(
+                "check", check.name(),
+                "status", status,
+                "spread", Long.toString(check.spreadMs()),
+                "deviation", Long.toString(check.deviationMs()),
+                "tolerance", Long.toString(check.toleranceMs()),
+                "samples", Integer.toString(check.samples())
+        ));
     }
 
     private static String afkSummary(AfkDetector.Status status) {
@@ -806,10 +819,6 @@ public final class OpenFishCommand {
 
     private static String onOff(boolean enabled) {
         return enabled ? "<green>on</green>" : "<red>off</red>";
-    }
-
-    private static String decimal(double value) {
-        return String.format(Locale.US, "%.1f", value);
     }
 
     private static String duration(long millis) {
@@ -1051,6 +1060,9 @@ public final class OpenFishCommand {
             play(sender, UiSound.ERROR);
             return 0;
         }
+        // The info line must not advertise an enchant allocation the level no
+        // longer pays for; repair before reading the view.
+        plugin.rods().reconcileCustomRod(player);
         CustomRodView view = plugin.rods().getCustomRod(player);
         boolean owned = plugin.rods().hasCustomRod(player);
         plugin.messages().send(sender, "rod-info-header", Map.of("player", player.getName()));
@@ -1088,6 +1100,7 @@ public final class OpenFishCommand {
         plugin.messages().send(sender, "rod-info-enchants", Map.of(
                 "lure", Integer.toString(view.lureLevel()),
                 "luck", Integer.toString(view.luckLevel()),
+                "weight", Integer.toString(view.weightLevel()),
                 "used", Integer.toString(view.enchantPointsUsed()),
                 "points", Integer.toString(view.enchantPoints())
         ));
@@ -1130,6 +1143,15 @@ public final class OpenFishCommand {
                 ? Command.SINGLE_SUCCESS : 0;
     }
 
+    private int rodRespec(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        return plugin.rods().respecEnchants(player) ? Command.SINGLE_SUCCESS : 0;
+    }
+
     private int rodList(CommandContext<CommandSourceStack> context) {
         CommandSender sender = context.getSource().getSender();
         if (!requireAdmin(sender)) {
@@ -1146,7 +1168,13 @@ public final class OpenFishCommand {
         plugin.messages().send(sender, "rod-list-entry", Map.of(
                 "level", Integer.toString(every),
                 "feature", "one fishing-enchant point, then one every " + every
-                        + " levels (6 points max)"));
+                        + " levels: " + plugin.rods().enchantPointsFor(plugin.rods().maxLevel())
+                        + " points at the level cap; all three enchants need "
+                        + plugin.rods().maxEnchantPoints()));
+        plugin.messages().send(sender, "rod-list-entry", Map.of(
+                "level", "—",
+                "feature", "/openfish rod respec resets the three enchants for "
+                        + plugin.config().rodRespecCost() + " coins"));
         return Command.SINGLE_SUCCESS;
     }
 
@@ -1264,6 +1292,7 @@ public final class OpenFishCommand {
         return (context, builder) -> {
             builder.suggest("lure");
             builder.suggest("luck");
+            builder.suggest("weight");
             return builder.buildFuture();
         };
     }

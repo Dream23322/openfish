@@ -4,6 +4,7 @@ import dev.openfish.OpenFishPlugin;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.configuration.file.FileConfiguration;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -42,12 +43,18 @@ public final class OpenFishConfig {
         integer("fishing.catch-pickup-seconds", 3, 1, 60, "Seconds before an uncollected custom catch is moved into the catcher's inventory.");
         integer("fishing.fish-lifetime-seconds", 180, 10, 3600, "Seconds a caught fish or piece of junk stays in a player's inventory before OpenFish clears it.");
         decimal("fishing.junk-chance", 0.15, 0, 1, "Chance that a catch is a piece of junk worth coins instead of a fish.");
+        decimal("fishing.streak-xp-bonus", 0.05, 0, 1, "Extra XP fraction per catch streak step; any fish keeps the streak and junk breaks it.");
+        decimal("fishing.streak-coin-bonus", 0.05, 0, 1, "Extra junk-coin fraction per catch streak step.");
+        integer("fishing.streak-max-steps", 10, 0, 100, "Streak steps that still add a bonus; the multiplier caps here.");
+        integer("fishing.streak-milestone-coins", 100, 0, 100000, "Coins awarded at a 10, 25 and 50 catch streak.");
+        decimal("fishing.legendary-chance", 0.00001, 0, 1, "Chance a fish catch is the legendary Nemo or Dory (0.00001 = 0.001%).");
         integer("fishing.afk-minutes", 5, 1, 60, "Minutes without moving while fishing in a spot before the AFK warning.");
         integer("fishing.afk-grace-seconds", 15, 1, 120, "Seconds a warned AFK fisher has to move before being kicked.");
         list("fishing.disabled-worlds", "Worlds where OpenFish does nothing at all.");
 
         decimal("sizes.luck-bonus", 0.04, 0, 1, "Extra size multiplier per Luck of the Sea level.");
         decimal("sizes.rain-bonus", 0.06, 0, 1, "Extra size while the bobber is exposed to rain.");
+        decimal("sizes.kelp-bonus", 0.20, 0, 1, "Extra size when kelp or seagrass is in the column at or below the bobber.");
         decimal("sizes.quality-min", 0.85, 0.1, 3, "Size multiplier for a quality 0 spot.");
         decimal("sizes.quality-max", 1.45, 0.1, 3, "Size multiplier for a quality 100 spot.");
 
@@ -67,15 +74,16 @@ public final class OpenFishConfig {
         bool("sounds.enabled", true, "Play OpenFish sounds.");
         decimal("sounds.volume", 0.7, 0, 1, "Sound volume.");
 
-        bool("anticheat.auto-fish-alerts", false, "Send an opt-in AutoFish/Subcheck chat alert for suspiciously regular recasts.");
-        bool("anticheat.debug", false, "Log AutoFish timing measurements while tuning thresholds.");
-        integer("anticheat.min-catches", 6, 3, 20, "Completed cast/reel cycles needed before the AutoFish heuristic can alert.");
-        integer("anticheat.sample-size", 8, 3, 30, "Recent cast/reel cycles kept for the consistency check.");
-        integer("anticheat.min-interval-ms", 750, 500, 20000, "Shortest cast-to-reel time counted as a real bite; faster reels are ignored.");
-        integer("anticheat.max-interval-ms", 12000, 1000, 60000, "Longest recast delay (reel to next cast) the heuristic will sample.");
-        integer("anticheat.max-deviation-ms", 250, 10, 3000, "Maximum standard deviation of recast times for a suspicious alert.");
-        decimal("anticheat.max-look-change", 15.0, 0, 180, "Maximum total view movement across a suspicious sample.");
+        bool("anticheat.debug", false, "Log AutoFish cast/reel measurements while tuning thresholds.");
+        integer("anticheat.min-catches", 8, 3, 20, "Consistent cast/reel cycles needed before an AutoFish check can alert.");
+        integer("anticheat.sample-size", 15, 3, 30, "Rolling window of recent cast/reel cycles kept for both AutoFish checks.");
+        integer("anticheat.tolerance-ticks", 3, 1, 40, "A check flags when every sampled interval lies within this many ticks.");
         integer("anticheat.alert-cooldown-seconds", 300, 10, 3600, "Minimum seconds between AutoFish alerts for one player.");
+        integer("anticheat.strikes", 5, 1, 20, "Failed checks needed to fill the alert bar before the punish command runs.");
+        bool("anticheat.punishments", false, "Run the punish commands. While off, the strike bar still fills but no command runs.");
+        text("anticheat.punish-command", "ban %player% 3h Automated Fishing", "Console command run when the AutoFish strike bar fills; %player% is replaced.");
+        integer("anticheat.afk-kicks-before-punish", 2, 1, 20, "AFK kicks needed before anticheat.afk-punish-command runs.");
+        text("anticheat.afk-punish-command", "ban %player% 10m Automated Fishing", "Console command run after the AFK kick limit; %player% is replaced.");
 
         bool("autorod.prevent-damage", false, "Cancel damage for players inside the autorod area.");
         integer("autorod.check-interval-ticks", 40, 10, 200, "How often the autorod area checks for players without a rod.");
@@ -84,14 +92,28 @@ public final class OpenFishConfig {
         bool("rods.auto-upgrade", true, "Refresh a custom rod automatically when the player levels up.");
         bool("rods.internal-xp", true, "Award fishing XP from catches. Disable when another plugin controls XP through the API.");
         integer("rods.max-level", 30, 1, 100, "Maximum custom fishing rod level.");
-        integer("rods.xp-per-level", 250, 1, 100000, "XP needed for each custom rod level.");
+        decimal("rods.tier-xp-bonus", 0.2, 0, 2, "Extra XP fraction per fish tier above tier 1, so rare species are worth leveling for.");
+        integer("rods.rank-reward-coins", 150, 0, 100000, "Coins awarded each time the rod reaches a new named rank (every fifth level by default).");
+        bool("rods.broadcast-ranks", false, "Broadcast rank-ups to the whole server.");
+        integer("rods.respec-cost", 250, 0, 100000, "Coins needed to reset Lure, Luck and Weight and free the whole enchant point pool.");
+        integer("rods.xp-per-level", 250, 1, 100000, "XP needed to reach level 2; each later level adds this much plus the step below.");
+        integer("rods.xp-step-per-level", 75, 0, 10000, "Extra XP added to the gap to the next custom rod level at each level.");
         decimal("rods.xp-per-kg", 4, 0, 100, "Bonus fishing XP per kilogram.");
         decimal("rods.quality-bonus", 0.5, 0, 2, "Extra XP fraction at a quality 100 spot.");
         integer("rods.lore-level", 5, 1, 100, "Level required to edit the custom rod lore.");
         integer("rods.name-level", 10, 1, 100, "Level required to edit the custom rod name.");
-        integer("rods.enchant-point-every", 2, 1, 100, "Every N rod levels grants one fishing-enchant point (up to 6 points).");
+        integer("rods.max-enchant-level", 10, 1, 50, "Highest level Lure, Luck of the Sea or Weight can reach on a custom rod.");
+        integer("rods.enchant-point-every", 2, 1, 100, "Every N rod levels grants one fishing-enchant point (up to three per max-enchant-level).");
         integer("rods.level-cost-base", 100, 0, 100000, "Coins needed to buy the first rod level with junk money.");
         integer("rods.level-cost-per-level", 50, 0, 100000, "Extra coins added to the price of each rod level above the first.");
+
+        bool("feedback.boss-bar", true, "Show the Hypixel-style fishing level and streak bar at the top of the screen.");
+        integer("feedback.boss-bar-seconds", 8, 0, 300, "Seconds the boss bar stays after XP changes; 0 keeps it visible until logout.");
+        bool("feedback.boss-bar-streak", true, "Add the current streak and its XP bonus to the boss bar.");
+
+        bool("collection.enabled", true, "Record every discovered species and pay first-catch and tier-completion coins.");
+        integer("collection.first-catch-coins-per-tier", 5, 0, 1000, "Coins for the first catch of a species, multiplied by its fish tier.");
+        integer("collection.tier-reward-coins", 200, 0, 100000, "Coins for completing every species in one fish tier.");
     }
 
     private void bool(String path, boolean def, String description) {
@@ -143,6 +165,19 @@ public final class OpenFishConfig {
                 config -> trimDouble(config.getDouble(path, def))));
     }
 
+    private void text(String path, String def, String description) {
+        settings.put(path, new Setting(path, "text", description, def,
+                value -> {
+                    String trimmed = value.trim();
+                    if (trimmed.isEmpty()) {
+                        throw new IllegalArgumentException("expected text");
+                    }
+                    return trimmed;
+                },
+                (config, value) -> config.set(path, value),
+                config -> Objects.requireNonNullElse(config.getString(path), def)));
+    }
+
     private void list(String path, String description) {
         list(path, "", description);
     }
@@ -167,7 +202,9 @@ public final class OpenFishConfig {
         if (value == Math.rint(value)) {
             return Integer.toString((int) value);
         }
-        return Double.toString(value);
+        // Plain notation matters for small chances such as 0.00001, which
+        // Double.toString would show as 1.0E-5 in /openfish config.
+        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
     }
 
     public List<Setting> settings() {
@@ -298,6 +335,26 @@ public final class OpenFishConfig {
         return clamp(raw().getDouble("fishing.junk-chance", 0.15), 0, 1);
     }
 
+    public double streakXpBonus() {
+        return clamp(raw().getDouble("fishing.streak-xp-bonus", 0.05), 0, 1);
+    }
+
+    public double streakCoinBonus() {
+        return clamp(raw().getDouble("fishing.streak-coin-bonus", 0.05), 0, 1);
+    }
+
+    public int streakMaxSteps() {
+        return clamp(raw().getInt("fishing.streak-max-steps", 10), 0, 100);
+    }
+
+    public long streakMilestoneCoins() {
+        return clamp(raw().getLong("fishing.streak-milestone-coins", 100L), 0L, 100000L);
+    }
+
+    public double legendaryChance() {
+        return clamp(raw().getDouble("fishing.legendary-chance", 0.00001), 0, 1);
+    }
+
     public int afkMinutes() {
         return clamp(raw().getInt("fishing.afk-minutes", 5), 1, 60);
     }
@@ -321,6 +378,10 @@ public final class OpenFishConfig {
 
     public double rainBonus() {
         return clamp(raw().getDouble("sizes.rain-bonus", 0.06), 0, 1);
+    }
+
+    public double kelpBonus() {
+        return clamp(raw().getDouble("sizes.kelp-bonus", 0.20), 0, 1);
     }
 
     public double qualityMin() {
@@ -384,36 +445,40 @@ public final class OpenFishConfig {
         return clamp(raw().getDouble("sounds.volume", 0.7), 0, 1);
     }
 
-    public boolean autoFishAlerts() {
-        return raw().getBoolean("anticheat.auto-fish-alerts", false);
-    }
-
     public int autoFishMinCatches() {
-        return clamp(raw().getInt("anticheat.min-catches", 6), 3, 20);
+        return clamp(raw().getInt("anticheat.min-catches", 8), 3, 20);
     }
 
     public int autoFishSampleSize() {
-        return clamp(raw().getInt("anticheat.sample-size", 8), 3, 30);
+        return clamp(raw().getInt("anticheat.sample-size", 15), 3, 30);
     }
 
     public boolean autoFishDebug() {
         return raw().getBoolean("anticheat.debug", false);
     }
 
-    public long autoFishMinIntervalMs() {
-        return clamp(raw().getLong("anticheat.min-interval-ms", 750L), 500L, 20000L);
+    public int autoFishToleranceTicks() {
+        return clamp(raw().getInt("anticheat.tolerance-ticks", 3), 1, 40);
     }
 
-    public long autoFishMaxIntervalMs() {
-        return clamp(raw().getLong("anticheat.max-interval-ms", 12000L), 1000L, 60000L);
+    public int anticheatStrikes() {
+        return clamp(raw().getInt("anticheat.strikes", 5), 1, 20);
     }
 
-    public long autoFishMaxDeviationMs() {
-        return clamp(raw().getLong("anticheat.max-deviation-ms", 250L), 10L, 3000L);
+    public boolean anticheatPunishments() {
+        return raw().getBoolean("anticheat.punishments", false);
     }
 
-    public double autoFishMaxLookChange() {
-        return clamp(raw().getDouble("anticheat.max-look-change", 15.0), 0, 180);
+    public String anticheatPunishCommand() {
+        return raw().getString("anticheat.punish-command", "");
+    }
+
+    public int afkKicksBeforePunish() {
+        return clamp(raw().getInt("anticheat.afk-kicks-before-punish", 2), 1, 20);
+    }
+
+    public String anticheatAfkPunishCommand() {
+        return raw().getString("anticheat.afk-punish-command", "");
     }
 
     public int autoFishAlertCooldownSeconds() {
@@ -448,6 +513,26 @@ public final class OpenFishConfig {
         return clamp(raw().getInt("rods.xp-per-level", 250), 1, 100000);
     }
 
+    public int rodXpStepPerLevel() {
+        return clamp(raw().getInt("rods.xp-step-per-level", 75), 0, 10000);
+    }
+
+    public double rodTierXpBonus() {
+        return clamp(raw().getDouble("rods.tier-xp-bonus", 0.2), 0, 2);
+    }
+
+    public long rodRankRewardCoins() {
+        return clamp(raw().getLong("rods.rank-reward-coins", 150L), 0L, 100000L);
+    }
+
+    public boolean rodBroadcastRanks() {
+        return raw().getBoolean("rods.broadcast-ranks", false);
+    }
+
+    public long rodRespecCost() {
+        return clamp(raw().getLong("rods.respec-cost", 250L), 0L, 100000L);
+    }
+
     public double rodXpPerKg() {
         return clamp(raw().getDouble("rods.xp-per-kg", 4), 0, 100);
     }
@@ -464,6 +549,10 @@ public final class OpenFishConfig {
         return clamp(raw().getInt("rods.name-level", 10), 1, 100);
     }
 
+    public int rodMaxEnchantLevel() {
+        return clamp(raw().getInt("rods.max-enchant-level", 10), 1, 50);
+    }
+
     public int rodEnchantPointEvery() {
         return clamp(raw().getInt("rods.enchant-point-every", 2), 1, 100);
     }
@@ -474,6 +563,30 @@ public final class OpenFishConfig {
 
     public long rodLevelCostPerLevel() {
         return clamp(raw().getLong("rods.level-cost-per-level", 50L), 0L, 100000L);
+    }
+
+    public boolean bossBarEnabled() {
+        return raw().getBoolean("feedback.boss-bar", true);
+    }
+
+    public int bossBarSeconds() {
+        return clamp(raw().getInt("feedback.boss-bar-seconds", 8), 0, 300);
+    }
+
+    public boolean bossBarStreak() {
+        return raw().getBoolean("feedback.boss-bar-streak", true);
+    }
+
+    public boolean collectionEnabled() {
+        return raw().getBoolean("collection.enabled", true);
+    }
+
+    public int collectionFirstCatchCoinsPerTier() {
+        return clamp(raw().getInt("collection.first-catch-coins-per-tier", 5), 0, 1000);
+    }
+
+    public long collectionTierRewardCoins() {
+        return clamp(raw().getLong("collection.tier-reward-coins", 200L), 0L, 100000L);
     }
 
     private static int clamp(int value, int min, int max) {

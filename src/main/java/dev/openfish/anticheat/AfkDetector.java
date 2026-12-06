@@ -36,6 +36,8 @@ public final class AfkDetector implements Listener {
 
     private final OpenFishPlugin plugin;
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
+    /** AFK kicks accumulated toward the punish command, per player. */
+    private final Map<UUID, Integer> kicks = new ConcurrentHashMap<>();
     private BukkitTask task;
 
     public AfkDetector(OpenFishPlugin plugin) {
@@ -129,6 +131,26 @@ public final class AfkDetector implements Listener {
             return;
         }
         player.kick(plugin.messages().component("afk-kick", Map.of()));
+        recordKick(player);
+    }
+
+    /**
+     * Counts AFK kicks and runs the configured command on the limit. Called
+     * after the kick, so the ban command can name a player who is already
+     * offline; package-private so the limit is testable without a scheduler.
+     */
+    void recordKick(Player player) {
+        int count = kicks.merge(player.getUniqueId(), 1, Integer::sum);
+        if (count < plugin.config().afkKicksBeforePunish()) {
+            return;
+        }
+        kicks.remove(player.getUniqueId());
+        Punishments.run(plugin, plugin.config().anticheatAfkPunishCommand(), player.getName());
+    }
+
+    /** AFK kicks since the last AFK punishment. */
+    public int kicks(UUID uuid) {
+        return kicks.getOrDefault(uuid, 0);
     }
 
     private void cancelWarning(Player player, Session session) {
@@ -159,7 +181,7 @@ public final class AfkDetector implements Listener {
                     null, spotName(playerSpot), false, worldDisabled);
         }
         boolean hookValid = session.hook != null && session.hook.isValid();
-        Spot hookSpot = hookValid ? plugin.spots().findAt(session.hook.getLocation()) : null;
+        Spot hookSpot = hookValid ? plugin.spots().findAtBobber(session.hook.getLocation()) : null;
         long now = System.currentTimeMillis();
         long graceRemaining = session.warnedAt == 0 ? 0 : Math.max(0, session.kickAt - now);
         return new Status(true, session.warnedAt != 0, hookValid, now - session.movedAt, graceRemaining,
@@ -205,7 +227,7 @@ public final class AfkDetector implements Listener {
         }
         FishHook hook = session.hook;
         if (hook != null && hook.isValid()
-                && plugin.spots().findAt(hook.getLocation()) != null) {
+                && plugin.spots().findAtBobber(hook.getLocation()) != null) {
             return true;
         }
         // A shore fisher is briefly outside every spot between casts; the

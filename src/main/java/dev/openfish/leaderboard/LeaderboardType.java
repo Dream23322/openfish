@@ -7,7 +7,8 @@ public enum LeaderboardType {
     BEST_STREAK("best_streak", "BEST STREAK", "Best streak of good catches"),
     FISHING_LEVEL("level", "LEVEL", "Fishing rod level"),
     BIGGEST("biggest", "BIGGEST FISH", "Heaviest single catch"),
-    TOTAL_FISH("total", "TOTAL FISH", "Most fish caught");
+    TOTAL_FISH("total", "TOTAL FISH", "Most fish caught"),
+    SPECIES("species", "SPECIES", "Most species discovered");
 
     private final String commandName;
     private final String title;
@@ -33,6 +34,12 @@ public enum LeaderboardType {
         return commandName;
     }
 
+    /** The ranking a swing moves to next; wraps back to the first one. */
+    public LeaderboardType next() {
+        LeaderboardType[] types = values();
+        return types[(ordinal() + 1) % types.length];
+    }
+
     /**
      * Accepts the short command name, the enum name and a couple of natural
      * aliases, so {@code level}, {@code fishing_level} and {@code LEVEL} all
@@ -54,6 +61,7 @@ public enum LeaderboardType {
             case "STREAK" -> BEST_STREAK;
             case "LEVELS", "ROD_LEVEL" -> FISHING_LEVEL;
             case "FISH", "TOTAL_FISH_CAUGHT" -> TOTAL_FISH;
+            case "COLLECTION", "LOG", "SPECIES_CAUGHT" -> SPECIES;
             default -> null;
         };
     }

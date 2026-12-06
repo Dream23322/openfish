@@ -15,6 +15,7 @@ import org.bukkit.event.enchantment.EnchantItemEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -120,12 +121,24 @@ public final class RodListener implements Listener {
         }
     }
 
+    /**
+     * Joining is the first moment the stored stats and the player's inventory
+     * are both present. Checking here means an over-budget rod is reset before
+     * the player can fish with it, with a chat notice explaining the refund.
+     */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onJoin(PlayerJoinEvent event) {
+        plugin.rods().reconcileCustomRod(event.getPlayer());
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onInventoryOpen(InventoryOpenEvent event) {
         if (!(event.getPlayer() instanceof Player player)) {
             return;
         }
-        plugin.rods().normalizeCustomRodEnchantments(player);
+        // Check the point budget before any container item is read, so a rod
+        // whose owner has been reset cannot still show or keep old enchants.
+        plugin.rods().reconcileCustomRod(player);
         plugin.rods().normalizeCustomRodEnchantments(player, event.getInventory());
     }
 

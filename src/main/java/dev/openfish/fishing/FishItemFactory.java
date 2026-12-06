@@ -3,13 +3,13 @@ package dev.openfish.fishing;
 import dev.openfish.OpenFishPlugin;
 import dev.openfish.util.Fmt;
 import dev.openfish.util.Text;
-import net.kyori.adventure.text.Component;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public final class FishItemFactory {
@@ -18,6 +18,7 @@ public final class FishItemFactory {
     private final NamespacedKey lengthKey;
     private final NamespacedKey spotKey;
     private final NamespacedKey caughtKey;
+    private final NamespacedKey specialKey;
 
     public FishItemFactory(OpenFishPlugin plugin) {
         this.speciesKey = new NamespacedKey(plugin, "fish-species");
@@ -25,34 +26,39 @@ public final class FishItemFactory {
         this.lengthKey = new NamespacedKey(plugin, "fish-length");
         this.spotKey = new NamespacedKey(plugin, "fish-spot");
         this.caughtKey = new NamespacedKey(plugin, "fish-caught-at");
+        this.specialKey = new NamespacedKey(plugin, "fish-special");
     }
 
     public ItemStack create(Catch caught) {
         ItemStack stack = new ItemStack(caught.species().material());
         ItemMeta meta = stack.getItemMeta();
 
-        meta.displayName(Text.parse("<color:" + caught.sizeTier().color() + "><bold>"
-                + caught.sizeTier().displayName() + " " + caught.species().displayName()
+        String accent = caught.special() == null ? caught.sizeTier().color() : caught.special().color();
+        meta.displayName(Text.parse("<color:" + accent + "><bold>"
+                + caught.sizeTier().displayName() + " " + caught.displayName()
                 + "</bold></color>"));
 
-        List<Component> lore = Text.lore(
-                "<dark_gray><strikethrough>                    </strikethrough>",
-                "<gray>Weight: <aqua>" + Fmt.kg(caught.weightKg()) + "</aqua>",
-                "<gray>Length: <aqua>" + Fmt.cm(caught.lengthCm()) + "</aqua>",
-                "<gray>Caught at: <white>" + caught.spotName() + "</white>",
-                "<gray>Rating: <color:" + caught.sizeTier().color() + "><bold>"
-                        + caught.sizeTier().displayName() + "</bold></color>",
-                "<dark_gray><strikethrough>                    </strikethrough>",
-                "<yellow>Right-click to eat it.",
-                "<dark_gray>OpenFish"
-        );
-        meta.lore(lore);
+        List<String> lines = new ArrayList<>();
+        lines.add("<dark_gray><strikethrough>                    </strikethrough>");
+        if (caught.legendary()) {
+            lines.add("<gold><bold>LEGENDARY FIND</bold></gold>");
+        }
+        lines.add("<gray>Weight: <aqua>" + Fmt.kg(caught.weightKg()) + "</aqua>");
+        lines.add("<gray>Length: <aqua>" + Fmt.cm(caught.lengthCm()) + "</aqua>");
+        lines.add("<gray>Caught at: <white>" + caught.spotName() + "</white>");
+        lines.add("<gray>Tier: <white>" + caught.species().tier() + "</white> <dark_gray>(1-10)");
+        lines.add("<gray>Rating: <color:" + caught.sizeTier().color() + "><bold>"
+                + caught.sizeTier().displayName() + "</bold></color>");
+        lines.add("<dark_gray><strikethrough>                    </strikethrough>");
+        lines.add("<yellow>Right-click to eat it.");
+        lines.add("<dark_gray>OpenFish");
+        meta.lore(Text.lore(lines));
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
         // Every fish is unique: stacking two of them would merge the weights,
         // lengths and catch times of two different catches into one item.
         meta.setMaxStackSize(1);
 
-        if (caught.sizeTier() == SizeTier.TROPHY) {
+        if (caught.legendary() || caught.sizeTier() == SizeTier.TROPHY) {
             meta.setEnchantmentGlintOverride(true);
         }
 
@@ -61,6 +67,10 @@ public final class FishItemFactory {
         meta.getPersistentDataContainer().set(lengthKey, PersistentDataType.DOUBLE, caught.lengthCm());
         meta.getPersistentDataContainer().set(spotKey, PersistentDataType.STRING, caught.spotName());
         meta.getPersistentDataContainer().set(caughtKey, PersistentDataType.LONG, caught.caughtAt());
+        if (caught.special() != null) {
+            meta.getPersistentDataContainer().set(specialKey, PersistentDataType.STRING,
+                    caught.special().name());
+        }
 
         stack.setItemMeta(meta);
         return stack;
@@ -81,6 +91,23 @@ public final class FishItemFactory {
         }
         return FishSpecies.byKey(stack.getItemMeta().getPersistentDataContainer()
                 .get(speciesKey, PersistentDataType.STRING));
+    }
+
+    /** The legendary variant of an OpenFish fish, or null for an ordinary one. */
+    public SpecialFish special(ItemStack stack) {
+        if (!isCustomFish(stack)) {
+            return null;
+        }
+        String key = stack.getItemMeta().getPersistentDataContainer()
+                .get(specialKey, PersistentDataType.STRING);
+        if (key == null) {
+            return null;
+        }
+        try {
+            return SpecialFish.valueOf(key);
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
     }
 
     /** Weight in kilograms of an OpenFish fish, or 0 for anything else. */

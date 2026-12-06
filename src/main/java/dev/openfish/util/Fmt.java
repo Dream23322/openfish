@@ -11,7 +11,22 @@ public final class Fmt {
     }
 
     public static String number(int value) {
+        return number((long) value);
+    }
+
+    public static String number(long value) {
         return new DecimalFormat("#,##0", DecimalFormatSymbols.getInstance(Locale.US)).format(value);
+    }
+
+    /**
+     * A compact text progress bar, for example 7 of 10 filled. The boss bar
+     * carries the big HUD bar; this is for tooltips and menu headers.
+     */
+    public static String bar(long current, long target, int width) {
+        int cells = Math.max(1, Math.min(40, width));
+        double ratio = target <= 0 ? (current > 0 ? 1.0 : 0.0) : (double) current / target;
+        int filled = (int) Math.round(Math.max(0.0, Math.min(1.0, ratio)) * cells);
+        return "▰".repeat(filled) + "▱".repeat(cells - filled);
     }
 
     /** Weights are grouped so a two-tonne shark still reads cleanly. */

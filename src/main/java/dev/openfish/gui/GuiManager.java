@@ -1,12 +1,17 @@
 package dev.openfish.gui;
 
 import dev.openfish.OpenFishPlugin;
+import dev.openfish.achievements.Achievement;
 import dev.openfish.api.CustomRodView;
 import dev.openfish.config.OpenFishConfig;
+import dev.openfish.fishing.Bait;
 import dev.openfish.fishing.FishSpecies;
+import dev.openfish.rod.RodManager;
+import dev.openfish.rod.RodRank;
 import dev.openfish.spot.Spot;
 import dev.openfish.stats.CatchRecord;
 import dev.openfish.stats.PlayerStats;
+import dev.openfish.stats.SpeciesRecord;
 import dev.openfish.stats.StatsManager;
 import dev.openfish.util.Fmt;
 import dev.openfish.util.Text;
@@ -97,6 +102,10 @@ public final class GuiManager {
     }
 
     public void openMain(Player player) {
+        // A config change or an external XP update can leave the stored budget
+        // over-spent until the next sweep; repair before showing its numbers.
+        plugin.rods().reconcileCustomRod(player);
+        plugin.achievements().check(player);
         GuiHolder holder = new GuiHolder(GuiType.MAIN, "");
         Inventory inventory = base(holder, 54,
                 "<gradient:#38bdf8:#0ea5e9><bold>OpenFish</bold></gradient> <dark_gray>» <gray>Menu");
@@ -159,6 +168,18 @@ public final class GuiManager {
                         "<yellow>Click to view!"
                 ), "main-stats", null, false));
 
+        inventory.setItem(24, items.build(Material.WRITTEN_BOOK,
+                "<green><bold>Fishing Log</bold></green>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Every species you have discovered.",
+                        "<gray>Species: <white>" + plugin.collection().uniqueCount(stats)
+                                + "</white>/<white>" + plugin.collection().totalSpecies(),
+                        "<gray>Personal bests, tier by tier.",
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<yellow>Click to view!"
+                ), "main-collection", null, false));
+
         inventory.setItem(30, items.build(Material.WRITTEN_BOOK,
                 "<aqua><bold>Catch History</bold></aqua>",
                 List.of(
@@ -178,6 +199,19 @@ public final class GuiManager {
                         "<dark_gray><strikethrough>                          </strikethrough>",
                         "<yellow>Click to view!"
                 ), "main-top", null, false));
+
+        int unlockedAchievements = plugin.achievements().unlockedCount(stats);
+        inventory.setItem(32, items.build(Material.NETHER_STAR,
+                "<gold><bold>Achievements</bold></gold>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Unlocked: <white>" + unlockedAchievements + "</white>/<white>"
+                                + Achievement.values().length,
+                        "<gray>Track milestones and",
+                        "<gray>legendary finds.",
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<yellow>Click to view!"
+                ), "main-achievements", null, false));
 
         if (player.hasPermission("openfish.admin")) {
             inventory.setItem(40, items.build(Material.COMPARATOR,
@@ -212,7 +246,11 @@ public final class GuiManager {
             plugin.sounds().play(player, dev.openfish.util.UiSound.ERROR);
             return;
         }
+        // Make sure the points the player is about to spend are the ones their
+        // level really grants, even if the periodic sweep has not run yet.
+        plugin.rods().reconcileCustomRod(player);
         CustomRodView rod = plugin.rods().getCustomRod(player);
+        RodRank rank = RodRank.forLevel(rod.level(), rod.maxLevel());
         boolean owned = plugin.rods().hasCustomRod(player);
         GuiHolder holder = new GuiHolder(GuiType.ROD, "");
         Inventory inventory = base(holder, 54,
@@ -223,18 +261,30 @@ public final class GuiManager {
         info.add("<dark_gray><strikethrough>                          </strikethrough>");
         if (rod.level() >= rod.maxLevel()) {
             info.add("<gray>Level: <white>" + rod.level() + "</white>/<white>" + rod.maxLevel()
-                    + " <dark_gray>(max)");
+                    + " <dark_gray>(max) <dark_gray>| <gray>Rank <" + rank.color() + ">"
+                    + rank.displayName());
         } else {
-            info.add("<gray>Level: <white>" + rod.level() + "</white>/<white>" + rod.maxLevel());
+            info.add("<gray>Level: <white>" + rod.level() + "</white>/<white>" + rod.maxLevel()
+                    + " <dark_gray>| <gray>Rank <" + rank.color() + ">" + rank.displayName());
             info.add("<gray>XP: <aqua>" + Long.toString(rod.xp()) + "</aqua><dark_gray>/</dark_gray><white>"
                     + rod.xpForNextLevel());
+            info.add(progressLine(rod));
         }
         info.add("<gray>Enchant points: <white>" + rod.enchantPointsUsed()
-                + "</white>/<white>" + rod.enchantPoints());
+                + "</white>/<white>" + rod.enchantPoints() + " <dark_gray>| <gray>all three need <white>"
+                + plugin.rods().maxEnchantPoints());
+        info.add("<gray>Species: <white>" + plugin.collection().uniqueCount(
+                plugin.stats().getOrCreate(player.getUniqueId(), player.getName()))
+                + "</white>/<white>" + plugin.collection().totalSpecies());
+        RodManager.Unlock nextUnlock = plugin.rods().nextUnlock(rod.level());
+        info.add(nextUnlock == null
+                ? "<gold>Maximum level reached"
+                : "<dark_gray>Next: <gray>Level <white>" + nextUnlock.level()
+                        + "</white> — " + nextUnlock.label());
         info.add("<gray>Name: " + (rod.customName().isBlank()
                 ? "<dark_gray>—" : "<white>" + rod.customName()));
         info.add("<gray>Lure <white>" + rod.lureLevel() + "</white> <dark_gray>| <gray>Luck of the Sea <white>"
-                + rod.luckLevel());
+                + rod.luckLevel() + "</white> <dark_gray>| <gray>Weight <white>" + rod.weightLevel());
         info.add("<gray>Junk coins: <gold>" + Fmt.coins(plugin.rods().getCoins(player)));
         info.add("<dark_gray><strikethrough>                          </strikethrough>");
         if (!owned) {
@@ -247,8 +297,32 @@ public final class GuiManager {
 
         inventory.setItem(20, enchantButton("Lure", "Makes fish bite faster.",
                 rod.lureLevel(), rod, "rod-enchant", "lure"));
+        inventory.setItem(21, enchantButton("Weight",
+                "Each level: +10% junk value; sneaking: +5% junk chance per level.",
+                rod.weightLevel(), rod, "rod-enchant", "weight"));
         inventory.setItem(22, enchantButton("Luck of the Sea", "Improves treasure and catch quality.",
                 rod.luckLevel(), rod, "rod-enchant", "luck"));
+
+        int baitLevel = plugin.rods().baitLevel(player);
+        boolean baitMaxed = baitLevel >= Bait.MAX_LEVEL;
+        long baitCost = plugin.rods().baitUpgradeCost(baitLevel);
+        List<String> bait = new ArrayList<>();
+        bait.add("<dark_gray><strikethrough>                          </strikethrough>");
+        bait.add("<gray>Every upgrade unlocks two more fish tiers.");
+        bait.add("<gray>Bait: <white>" + baitLevel + "</white>/<white>" + Bait.MAX_LEVEL);
+        bait.add("<gray>Now catches: <white>tiers 1-" + Bait.maxFishTier(baitLevel));
+        if (baitMaxed) {
+            bait.add("<red>Bait is fully upgraded.");
+        } else {
+            bait.add("<gray>Next: <white>tiers 1-" + Bait.maxFishTier(baitLevel + 1));
+            bait.add("<gray>Cost: <gold>" + Fmt.coins(baitCost));
+            bait.add("<gray>Your coins: <gold>" + Fmt.coins(plugin.rods().getCoins(player)));
+            bait.add(plugin.rods().getCoins(player) >= baitCost
+                    ? "<yellow>Click to upgrade!" : "<red>Not enough junk coins yet.");
+        }
+        inventory.setItem(23, items.build(Material.SLIME_BALL,
+                "<green><bold>Bait</bold></green> <gray>» <white>" + baitLevel + "/" + Bait.MAX_LEVEL,
+                bait, "rod-bait", null, !baitMaxed));
 
         int level = plugin.rods().getRodLevel(player);
         boolean canRename = level >= plugin.config().rodNameLevel()
@@ -293,6 +367,27 @@ public final class GuiManager {
         inventory.setItem(30, items.build(Material.GOLD_INGOT,
                 "<gold><bold>Buy Rod Level</bold></gold>", buy, "rod-buy-level", null, !maxed));
 
+        List<String> respec = new ArrayList<>();
+        respec.add("<dark_gray><strikethrough>                          </strikethrough>");
+        respec.add("<gray>Frees every point spent on Lure,");
+        respec.add("<gray>Luck of the Sea and Weight.");
+        respec.add("<gray>Spent: <white>" + rod.enchantPointsUsed() + "</white>/<white>"
+                + rod.enchantPoints());
+        long respecCost = plugin.config().rodRespecCost();
+        respec.add("<gray>Cost: <gold>" + Fmt.coins(respecCost));
+        respec.add("<gray>Your coins: <gold>" + Fmt.coins(plugin.rods().getCoins(player)));
+        respec.add("<dark_gray><strikethrough>                          </strikethrough>");
+        if (rod.enchantPointsUsed() <= 0) {
+            respec.add("<red>No points are spent on this rod.");
+        } else if (plugin.rods().getCoins(player) < respecCost) {
+            respec.add("<red>Not enough junk coins yet.");
+        } else {
+            respec.add("<yellow>Click twice to confirm.");
+        }
+        inventory.setItem(31, items.build(Material.GRINDSTONE,
+                "<yellow><bold>Reset Enchant Points</bold></yellow>", respec,
+                "rod-respec", null, rod.enchantPointsUsed() > 0));
+
         long junkValue = junkValue(player);
         inventory.setItem(32, items.build(Material.COMPASS,
                 "<gold><bold>Sell Junk</bold></gold>",
@@ -318,12 +413,13 @@ public final class GuiManager {
     private ItemStack enchantButton(String name, String description, int currentLevel,
                                     CustomRodView rod, String action, String arg) {
         int available = rod.enchantPointsAvailable();
-        boolean maxed = currentLevel >= 3;
+        int max = plugin.config().rodMaxEnchantLevel();
+        boolean maxed = currentLevel >= max;
         boolean canSpend = !maxed && available > 0;
         List<String> lore = new ArrayList<>();
         lore.add("<dark_gray><strikethrough>                          </strikethrough>");
         lore.add("<gray>" + description);
-        lore.add("<gray>Current: " + name + " <white>" + currentLevel + "</white>/<white>3");
+        lore.add("<gray>Current: " + name + " <white>" + currentLevel + "</white>/<white>" + max);
         lore.add("<gray>Cost: <white>1</white> enchant point");
         lore.add("<gray>Available: <white>" + available);
         lore.add("<dark_gray><strikethrough>                          </strikethrough>");
@@ -337,7 +433,7 @@ public final class GuiManager {
             lore.add("<yellow>Click to upgrade!");
         }
         return items.build(Material.ENCHANTED_BOOK,
-                "<aqua><bold>" + name + "</bold></aqua> <gray>» <white>" + currentLevel + "/3",
+                "<aqua><bold>" + name + "</bold></aqua> <gray>» <white>" + currentLevel + "/" + max,
                 lore, action, arg, canSpend);
     }
 
@@ -502,6 +598,15 @@ public final class GuiManager {
         plugin.sounds().play(player, dev.openfish.util.UiSound.CLICK);
     }
 
+    private String progressLine(CustomRodView rod) {
+        long start = plugin.rods().xpForLevel(rod.level());
+        long next = plugin.rods().xpForLevel(Math.min(rod.maxLevel(), rod.level() + 1));
+        long earned = Math.max(0, rod.xp() - start);
+        long needed = Math.max(1, next - start);
+        int percent = (int) Math.round(100.0 * Math.min(1.0, earned / (double) needed));
+        return "<gray>" + Fmt.bar(earned, needed, 10) + " <white>" + percent + "%";
+    }
+
     public void openStats(Player player, PlayerStats stats) {
         GuiHolder holder = new GuiHolder(GuiType.STATS, stats.uuid().toString());
         Inventory inventory = base(holder, 54,
@@ -522,6 +627,8 @@ public final class GuiManager {
                                 : "<aqua>" + Fmt.average(stats.averageWeight())),
                         "<gray>Streak: <white>" + stats.currentStreak()
                                 + "</white> <dark_gray>(best <white>" + stats.bestStreak() + "</white>)",
+                        "<gray>Species found: <white>" + plugin.collection().uniqueCount(stats)
+                                + "</white>/<white>" + plugin.collection().totalSpecies(),
                         "<gray>Junk coins: <gold>" + Fmt.coins(stats.coins()),
                         "<dark_gray><strikethrough>                          </strikethrough>"
                 ), null, null, false));
@@ -567,6 +674,142 @@ public final class GuiManager {
         plugin.sounds().play(player, dev.openfish.util.UiSound.CLICK);
     }
 
+    /**
+     * The fishing log, one page per fish tier. Undiscovered entries stay hidden
+     * behind ??? but still show their tier and the bait level that reaches it,
+     * so the page is a map of what is left rather than a list of names.
+     */
+    public void openCollection(Player player, int tier) {
+        int safeTier = Math.max(1, Math.min(Bait.MAX_FISH_TIER, tier));
+        GuiHolder holder = new GuiHolder(GuiType.COLLECTION, Integer.toString(safeTier));
+        Inventory inventory = base(holder, 54,
+                "<gradient:#22c55e:#38bdf8><bold>Fishing Log</bold></gradient> <dark_gray>» <gray>Tier "
+                        + safeTier);
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        int unique = plugin.collection().uniqueCount(stats);
+        int total = plugin.collection().totalSpecies();
+        int caughtInTier = plugin.collection().tierCaught(stats, safeTier);
+        int totalInTier = plugin.collection().tierTotal(safeTier);
+
+        inventory.setItem(4, items.build(Material.WRITTEN_BOOK,
+                "<green><bold>Fishing Log</bold></green>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Species: <white>" + unique + "</white>/<white>" + total,
+                        "<gray>Tier " + safeTier + ": <white>" + caughtInTier
+                                + "</white>/<white>" + totalInTier,
+                        "<gray>Bait level <white>" + ((safeTier + 1) / 2)
+                                + "</white> reaches this tier.",
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Every entry keeps your best catch."
+                ), null, null, false));
+
+        int index = 0;
+        for (FishSpecies species : FishSpecies.values()) {
+            if (species.tier() != safeTier) {
+                continue;
+            }
+            if (index >= CONTENT_SLOTS.length) {
+                break;
+            }
+            SpeciesRecord record = stats.speciesRecord(species.name());
+            boolean caught = record != null;
+            List<String> lore = new ArrayList<>();
+            lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+            lore.add("<gray>Tier <white>" + safeTier + "</white> <dark_gray>| <gray>Bait level <white>"
+                    + ((safeTier + 1) / 2));
+            if (caught) {
+                lore.add("<gray>Best: <white>" + Fmt.kg(record.bestKg()) + "</white> <dark_gray>| <gray>"
+                        + Fmt.cm(record.bestCm()));
+                lore.add("<gray>Caught: <white>" + Fmt.number(record.count()) + "</white>");
+                lore.add("<gray>First: <white>" + Fmt.date(record.firstAt()));
+            } else {
+                lore.add("<dark_gray>Undiscovered");
+                lore.add("<gray>Catch one to fill this entry.");
+            }
+            lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+            inventory.setItem(CONTENT_SLOTS[index], items.build(
+                    species.material(),
+                    (caught ? "<white>" : "<dark_gray>") + "<bold>"
+                            + (caught ? species.displayName() : "???") + "</bold>",
+                    lore, null, null, caught));
+            index++;
+        }
+
+        inventory.setItem(48, items.build(Material.ARROW,
+                "<white><bold>Previous Tier</bold></white>",
+                List.of("<gray>Tier " + Math.max(1, safeTier - 1)),
+                "collection-page", Integer.toString(safeTier - 1), safeTier > 1));
+        inventory.setItem(50, items.build(Material.ARROW,
+                "<white><bold>Next Tier</bold></white>",
+                List.of("<gray>Tier " + Math.min(Bait.MAX_FISH_TIER, safeTier + 1)),
+                "collection-page", Integer.toString(safeTier + 1),
+                safeTier < Bait.MAX_FISH_TIER));
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the OpenFish menu."),
+                "back", "main", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
+    }
+
+    /** Persistent achievement badges with progress and unlock state. */
+    public void openAchievements(Player player) {
+        plugin.achievements().check(player);
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        int unlocked = plugin.achievements().unlockedCount(stats);
+        int total = Achievement.values().length;
+
+        GuiHolder holder = new GuiHolder(GuiType.ACHIEVEMENTS, "");
+        Inventory inventory = base(holder, 54,
+                "<gradient:#fbbf24:#f97316><bold>Achievements</bold></gradient> <dark_gray>» <gray>"
+                        + unlocked + "/" + total);
+
+        inventory.setItem(4, items.build(Material.NETHER_STAR,
+                "<gold><bold>Achievements</bold></gold>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Unlocked: <white>" + unlocked + "</white>/<white>" + total,
+                        "<gray>Milestones unlock as you fish.",
+                        "<gray>Nemo and Dory are legendary finds.",
+                        "<dark_gray><strikethrough>                          </strikethrough>"
+                ), null, null, false));
+
+        int index = 0;
+        for (Achievement achievement : Achievement.values()) {
+            if (index >= CONTENT_SLOTS.length) {
+                break;
+            }
+            boolean done = stats.hasAchievement(achievement.id());
+            int progress = Math.min(plugin.achievements().progress(achievement, player, stats),
+                    achievement.target());
+            List<String> lore = new ArrayList<>();
+            lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+            lore.add("<gray>" + achievement.description());
+            lore.add(done ? "<green><bold>Unlocked</bold>" : "<red>Locked");
+            if (achievement.target() > 1) {
+                lore.add("<gray>Progress: <white>" + progress + "</white>/<white>"
+                        + achievement.target());
+            }
+            lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+            inventory.setItem(CONTENT_SLOTS[index], items.build(
+                    achievement.icon(),
+                    (done ? "<green>" : "<dark_gray>") + "<bold>"
+                            + achievement.displayName() + "</bold>",
+                    lore, null, null, done));
+            index++;
+        }
+
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the OpenFish menu."),
+                "back", "main", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
+    }
+
     /** Paginated list of the player's most recent catches, newest first. */
     public void openHistory(Player player, int page) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
@@ -604,18 +847,21 @@ public final class GuiManager {
                 }
                 CatchRecord record = history.get(entryIndex);
                 FishSpecies species = FishSpecies.byKey(record.speciesKey());
+                List<String> lore = new ArrayList<>();
+                lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+                lore.add("<gray>Weight: <aqua>" + Fmt.kg(record.weightKg()));
+                lore.add("<gray>Length: <aqua>" + Fmt.cm(record.lengthCm()));
+                lore.add("<gray>Spot: <white>" + record.spotName());
+                lore.add("<gray>Caught: <white>" + Fmt.date(record.caughtAt()));
+                if (record.special() != null) {
+                    lore.add("<gold><bold>LEGENDARY FIND</bold></gold>");
+                }
+                lore.add("<dark_gray><strikethrough>                          </strikethrough>");
                 inventory.setItem(CONTENT_SLOTS[index], items.build(
                         species == null ? Material.COD : species.material(),
                         "<aqua><bold>" + record.speciesName() + "</bold></aqua> <dark_gray>#"
                                 + (entryIndex + 1),
-                        List.of(
-                                "<dark_gray><strikethrough>                          </strikethrough>",
-                                "<gray>Weight: <aqua>" + Fmt.kg(record.weightKg()),
-                                "<gray>Length: <aqua>" + Fmt.cm(record.lengthCm()),
-                                "<gray>Spot: <white>" + record.spotName(),
-                                "<gray>Caught: <white>" + Fmt.date(record.caughtAt()),
-                                "<dark_gray><strikethrough>                          </strikethrough>"
-                        ), null, null, false));
+                        lore, null, null, false));
             }
         }
 
@@ -814,7 +1060,7 @@ public final class GuiManager {
                 ? "<yellow>/openfish stats <gray>[player]"
                 : "<yellow>/openfish stats");
         if (sender.hasPermission("openfish.alerts")) {
-            plugin.messages().sendRaw(sender, "<yellow>/openfish alerts <gray>Toggle AutoFish / Subcheck alerts.");
+            plugin.messages().sendRaw(sender, "<yellow>/openfish alerts <gray>Toggle AutoFish/Cast and AutoFish/Reel alerts.");
         }
         if (admin) {
             plugin.messages().sendRaw(sender, "<yellow>/openfish config <gray>[key] [value]");
@@ -838,6 +1084,7 @@ public final class GuiManager {
             plugin.messages().sendRaw(sender, "<yellow>/openfish rod list <gray>| <yellow>/openfish rod setxp <player> <xp>");
         }
         plugin.messages().sendRaw(sender, "<yellow>/openfish gui <gray>Upgrade, enchant and rename your rod.");
+        plugin.messages().sendRaw(sender, "<yellow>/openfish achievements <gray>View your fishing milestones.");
         plugin.messages().sendRaw(sender, "<gray>Junk sells for coins; spend them on rod levels in the rod menu.");
         plugin.messages().sendRaw(sender, "<dark_gray>Custom rods cannot be enchanted in an anvil or enchanting table.");
         if (admin) {

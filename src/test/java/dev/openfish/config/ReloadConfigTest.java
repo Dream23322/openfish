@@ -1,6 +1,8 @@
 package dev.openfish.config;
 
 import dev.openfish.PluginTestBase;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -10,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /**
@@ -37,6 +40,57 @@ class ReloadConfigTest extends PluginTestBase {
         plugin.reloadRuntimeConfig();
 
         assertEquals(15, plugin.config().combatSeconds());
+    }
+
+    @Test
+    void theAutoFishAlertIsNotReadFromTheConfig()
+            throws IOException, InvalidConfigurationException {
+        String old = "<gray>OPENFISH >> <white><player> <gray>might be using AutoFish"
+                + " <dark_gray>(<checks>)";
+        Path config = configFile();
+        // The messages section is last, so an indented tail still belongs to it.
+        // test-line is a positive control: the reload must really re-read these.
+        Files.writeString(config,
+                Files.readString(config, StandardCharsets.UTF_8)
+                        + "\n  anticheat-alert: \"" + old + "\""
+                        + "\n  test-line: \"hello <player>\"\n",
+                StandardCharsets.UTF_8);
+        YamlConfiguration seeded = new YamlConfiguration();
+        seeded.load(config.toFile());
+        assertEquals(old, seeded.getString("messages.anticheat-alert"),
+                "the fixture must really put the retired key on disk");
+        assertEquals("hello <player>", seeded.getString("messages.test-line"),
+                "the positive control must be on disk too");
+        String onDisk = Files.readString(config, StandardCharsets.UTF_8);
+
+        plugin.reloadRuntimeConfig();
+
+        assertEquals("hello <player>", plugin.messages().raw("test-line"),
+                "the reload must really re-read the edited file");
+        assertEquals("", plugin.messages().raw("anticheat-alert"),
+                "the alert is fixed in code, so a config copy must be ignored");
+        assertEquals(onDisk, Files.readString(config, StandardCharsets.UTF_8),
+                "a reload must drop the key in memory without rewriting config.yml");
+    }
+
+    @Test
+    void reloadHealsTheOldLevelUpMessageWithoutWritingTheFile() throws IOException {
+        String old = "<aqua>Fishing Rod Level <white><level></white> <dark_gray>| <aqua><xp> XP";
+        Path config = configFile();
+        String text = Files.readString(config, StandardCharsets.UTF_8);
+        String replaced = text.replaceFirst("(?m)^  rod-level-up: .*$",
+                java.util.regex.Matcher.quoteReplacement("  rod-level-up: \"" + old + "\""));
+        assertNotEquals(text, replaced,
+                "the generated config.yml must contain messages.rod-level-up");
+        Files.writeString(config, replaced, StandardCharsets.UTF_8);
+        String onDisk = Files.readString(config, StandardCharsets.UTF_8);
+
+        plugin.reloadRuntimeConfig();
+
+        assertFalse(plugin.messages().raw("rod-level-up").contains("Fishing Rod Level"),
+                plugin.messages().raw("rod-level-up"));
+        assertEquals(onDisk, Files.readString(config, StandardCharsets.UTF_8),
+                "a reload must heal the message in memory without rewriting config.yml");
     }
 
     @Test
