@@ -111,6 +111,11 @@ external XP, rods, coins, bait and threading. The source-level contract is in
 - `src/test/java` — JUnit and MockBukkit regression suite
 - `docs/` — the published GitHub Pages site and generated API reference
 
+## Website
+
+The GitHub Pages site lives in `docs/` and is served from `main` → `/docs`. The centered
+card and backdrop are adapted from [isolate.roraaaa.dev](https://isolate.roraaaa.dev).
+
 ## License
 
 No license file is included in this repository yet. Check with the repository owner before
