@@ -367,19 +367,6 @@ pre code {
   color: #f2fbfa;
 }
 
-.notice-mark {
-  position: absolute;
-  top: -21px;
-  left: -14px;
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.45))
-    drop-shadow(0 0 14px rgba(94, 234, 212, 0.18));
-  transform: rotate(-7deg);
-  pointer-events: none;
-}
-
 .notice-title {
   display: flex;
   align-items: center;
@@ -644,13 +631,6 @@ pre code {
 
 .brand:hover {
   color: #ffffff;
-}
-
-.brand img {
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  filter: drop-shadow(0 0 8px rgba(94, 234, 212, 0.22));
 }
 
 .site-nav {
@@ -1098,12 +1078,6 @@ pre code {
 
 .footer-brand:hover {
   color: #ffffff;
-}
-
-.footer-brand img {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
 }
 
 .footer-note {
