@@ -624,7 +624,6 @@ pre code {
 
 .docs-content {
   min-width: 0;
-  max-width: 880px;
   padding: 42px 48px 58px;
   color: #c7c5ce;
   font-size: 14.5px;
@@ -945,6 +944,7 @@ pre code {
   font-family: var(--font);
   font-size: 9.5px;
   letter-spacing: 0.04em;
+  min-height: 24px;
   cursor: pointer;
   opacity: 0;
   transition: opacity 0.14s ease, border-color 0.14s ease, color 0.14s ease;
@@ -953,6 +953,12 @@ pre code {
 .code-block:hover .copy-button,
 .code-block .copy-button:focus {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .code-block .copy-button {
+    opacity: 1;
+  }
 }
 
 .code-block .copy-button:hover {
