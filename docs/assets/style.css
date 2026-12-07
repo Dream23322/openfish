@@ -270,42 +270,6 @@ pre code {
   pointer-events: none;
 }
 
-.landing-kicker {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 18px;
-  padding: 7px 11px;
-  border: 1px solid rgba(94, 234, 212, 0.14);
-  background: rgba(4, 20, 26, 0.52);
-  color: #8fabad;
-  font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.12em;
-  line-height: 1;
-  text-transform: uppercase;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
-.kicker-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 8px rgba(94, 234, 212, 0.8);
-  animation: kicker-pulse 2.8s ease-in-out infinite;
-}
-
-.kicker-divider {
-  width: 1px;
-  height: 8px;
-  background: rgba(242, 181, 68, 0.34);
-}
-
 .landing-shell {
   position: relative;
   z-index: 1;
@@ -400,55 +364,6 @@ pre code {
   color: #9bb8b8;
   font-size: 12px;
   line-height: 1.55;
-}
-
-.notice-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 14px;
-  padding-top: 13px;
-  border-top: 1px solid rgba(180, 240, 232, 0.09);
-}
-
-.notice-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 6px;
-  border: 1px solid rgba(94, 234, 212, 0.13);
-  background: rgba(94, 234, 212, 0.055);
-  color: #b2d0cf;
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.02em;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.notice-tag::before {
-  content: "";
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 6px rgba(94, 234, 212, 0.6);
-}
-
-.notice-tag:nth-child(2) {
-  border-color: rgba(242, 181, 68, 0.15);
-  background: rgba(242, 181, 68, 0.055);
-  color: #cdbf9f;
-}
-
-.notice-tag:nth-child(2)::before {
-  background: var(--accent-2);
-  box-shadow: 0 0 6px rgba(242, 181, 68, 0.55);
-}
-
-.notice-tag:nth-child(3)::before {
-  background: #7dd3fc;
-  box-shadow: 0 0 6px rgba(125, 211, 252, 0.55);
 }
 
 .contact-arrow {
@@ -581,18 +496,6 @@ pre code {
   }
   50% {
     transform: translateY(4px);
-  }
-}
-
-@keyframes kicker-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    box-shadow: 0 0 8px rgba(94, 234, 212, 0.75);
-  }
-  50% {
-    opacity: 0.55;
-    box-shadow: 0 0 3px rgba(94, 234, 212, 0.4);
   }
 }
 
