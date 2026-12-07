@@ -620,7 +620,6 @@ pre code {
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
   color: #eaf8f6;
   font-size: 13px;
   font-weight: 600;
@@ -1067,7 +1066,6 @@ pre code {
 .footer-brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   margin-bottom: 6px;
   color: #d4e7e7;
   font-size: 11px;
