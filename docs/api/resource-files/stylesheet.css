@@ -31,8 +31,8 @@
     --block-line-height: 1.5;
     --code-line-height: 1.6;
     /* Text colors for body and block elements */
-    --body-text-color: #181818;
-    --block-text-color: #181818;
+    --body-text-color: #0b232b;
+    --block-text-color: #0b232b;
     /* Background colors for various elements */
     --body-background-color: #ffffff;
     --section-background-color: var(--body-background-color);
@@ -48,7 +48,7 @@
     --subnav-link-color: #47688a;
     --member-heading-background-color: var(--subnav-background-color);
     /* Background and text colors for selected tabs and navigation items */
-    --selected-background-color: #f8981d;
+    --selected-background-color: #f2b544;
     --selected-text-color: #253441;
     --selected-link-color: #4a698a;
     /* Background colors for generated tables */
@@ -59,7 +59,7 @@
     --title-color: #2c4557;
     /* Text colors for links */
     --link-color: #437291;
-    --link-color-active: #bb7a2a;
+    --link-color-active: #c9953f;
     /* Table of contents */
     --toc-background-color: #f8f8f8;
     --toc-highlight-color: var(--subnav-background-color);
@@ -67,7 +67,7 @@
     /* Snippet and pre colors */
     --snippet-background-color: #f2f2f4;
     --snippet-text-color: var(--block-text-color);
-    --snippet-highlight-color: #f7c590;
+    --snippet-highlight-color: #ffd98a;
     --pre-background-color: var(--snippet-background-color);
     --pre-text-color: var(--snippet-text-color);
     /* Border colors for structural elements and user defined tables */
@@ -78,11 +78,11 @@
     /* Search input colors */
     --search-input-background-color: #ffffff;
     --search-input-text-color: #000000;
-    --search-input-placeholder-color: #909090;
+    --search-input-placeholder-color: #8aa6aa;
     /* Highlight color for active search tag target */
     --search-tag-highlight-color: #ffff66;
     /* Copy button colors and filters */
-    --button-border-color: #b0b8c8;
+    --button-border-color: #a9c2c4;
     --button-active-filter: brightness(96%);
     --button-focus-filter: brightness(104%);
     /* Colors for invalid tag notifications */
@@ -1017,7 +1017,7 @@ li.ui-static-link a, li.ui-static-link a:visited {
 .ui-autocomplete .search-result-desc {
     font-size: var(--nav-font-size);
     padding: 2px 4px;
-    color: #404040;
+    color: #36555b;
     overflow: hidden;
     text-overflow: ellipsis;
 }
@@ -1099,14 +1099,14 @@ select#search-modules {
     padding: 3px 5px;
     border-radius: 4px;
     background: #f0f0f0;
-    border: 1px solid #909090;
+    border: 1px solid #8aa6aa;
 }
 kbd {
-    background-color: #eeeeee;
+    background-color: #e6f4f3;
     border: 1px solid #b0b0b0;
     border-radius: 3px;
     padding: 0 4px;
-    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.2), 0 2px 0 0 rgba(255, 255, 255, 0.6) inset;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.2), 0 2px 0 0 rgba(220, 250, 245, 0.6) inset;
     font-size: 0.9em;
     font-weight: bold;
 }
@@ -1170,7 +1170,7 @@ div#result-container {
 }
 #result-container div.result-table > a.search-result-link .search-result-desc {
     font-size: var(--nav-font-size);
-    color: #404040;
+    color: #36555b;
     overflow: hidden;
     text-overflow: ellipsis;
 }
@@ -1677,49 +1677,50 @@ pre.snippet .highlighted {
     --block-font-size: 14px;
     --code-font-size: 13px;
     --nav-font-size: 12.5px;
-    --body-text-color: #c7c5ce;
-    --block-text-color: #c7c5ce;
-    --body-background-color: #0a0a0f;
-    --section-background-color: #0a0a0f;
-    --detail-background-color: #101015;
-    --code-background-color: #141419;
-    --mark-background-color: #2a2140;
-    --detail-block-color: #141419;
-    --navbar-background-color: #0c0c11;
-    --navbar-text-color: #eeeeee;
-    --subnav-background-color: #101015;
-    --subnav-link-color: #8b8b96;
-    --member-heading-background-color: #141419;
-    --selected-background-color: #a277ff;
-    --selected-text-color: #0a0a0f;
-    --selected-link-color: #d9c9ff;
-    --table-header-color: #1e1e24;
-    --even-row-color: #101015;
-    --odd-row-color: #141419;
-    --title-color: #f4f1f8;
-    --link-color: #a277ff;
-    --link-color-active: #d9c9ff;
-    --toc-background-color: #0c0c11;
-    --toc-highlight-color: #241b33;
-    --toc-hover-color: #1a1a22;
-    --snippet-background-color: #0c0c11;
-    --snippet-text-color: #dcdce4;
-    --snippet-highlight-color: #a277ff;
-    --pre-background-color: #0c0c11;
-    --pre-text-color: #dcdce4;
-    --border-color: #2a2a31;
-    --table-border-color: #303037;
-    --search-input-background-color: #101015;
-    --search-input-text-color: #e8e2f2;
-    --search-input-placeholder-color: #6d6d78;
-    --search-tag-highlight-color: #4a3a7a;
-    --button-border-color: #3c3c3c;
+    --body-text-color: #c4d8d9;
+    --block-text-color: #c4d8d9;
+    --body-background-color: #041218;
+    --section-background-color: #041218;
+    --detail-background-color: #081c24;
+    --code-background-color: #0b232b;
+    --mark-background-color: #0c3533;
+    --detail-block-color: #0b232b;
+    --navbar-background-color: #06161d;
+    --navbar-text-color: #e6f4f3;
+    --subnav-background-color: #081c24;
+    --subnav-link-color: #8aa6aa;
+    --member-heading-background-color: #0b232b;
+    --selected-background-color: #5eead4;
+    --selected-text-color: #041218;
+    --selected-link-color: #b9f8ec;
+    --table-header-color: #102a32;
+    --even-row-color: #081c24;
+    --odd-row-color: #0b232b;
+    --title-color: #f2fbfa;
+    --link-color: #5eead4;
+    --link-color-active: #b9f8ec;
+    --toc-background-color: #06161d;
+    --toc-highlight-color: #0d3b3a;
+    --toc-hover-color: #0a2027;
+    --snippet-background-color: #06161d;
+    --snippet-text-color: #cfe8e5;
+    --snippet-highlight-color: #5eead4;
+    --pre-background-color: #06161d;
+    --pre-text-color: #cfe8e5;
+    --source-linenumber-color: #5f7b80;
+    --border-color: #1a343b;
+    --table-border-color: #214047;
+    --search-input-background-color: #081c24;
+    --search-input-text-color: #e2f2f0;
+    --search-input-placeholder-color: #6f8a8f;
+    --search-tag-highlight-color: #155e59;
+    --button-border-color: #36555b;
     --invalid-tag-background-color: #3a1f24;
     --invalid-tag-text-color: #ffb3b3;
 }
 
 body {
-    background-color: #0a0a0f;
+    background-color: #041218;
 }
 
 a:link, a:visited {
@@ -1732,20 +1733,20 @@ a[href]:hover, a[href]:active {
 }
 
 .top-nav {
-    border-bottom: 1px solid #2a2a31;
-    background-color: #0c0c11;
-    box-shadow: 0 0 9px rgba(162, 119, 255, 0.18);
+    border-bottom: 1px solid #1a343b;
+    background-color: #06161d;
+    box-shadow: 0 0 9px rgba(94, 234, 212, 0.18);
 }
 
 .sub-nav {
-    border-bottom: 1px solid #2a2a31;
-    background-color: #101015;
+    border-bottom: 1px solid #1a343b;
+    background-color: #081c24;
 }
 
 .top-nav .nav-list a:link,
 .top-nav .nav-list a:active,
 .top-nav .nav-list a:visited {
-    color: #9b94a7;
+    color: #91a9ad;
 }
 
 .top-nav .nav-list a:hover {
@@ -1753,7 +1754,7 @@ a[href]:hover, a[href]:active {
 }
 
 h1, h2, h3, h4, h5, h6 {
-    color: #f4f1f8;
+    color: #f2fbfa;
     font-family: var(--body-font-family);
     font-weight: 600;
     font-style: normal;
@@ -1771,24 +1772,24 @@ h1 {
 }
 
 hr {
-    border-color: #2a2a31;
+    border-color: #1a343b;
 }
 
 pre {
-    border: 1px solid #2b2b33;
-    border-left: 2px solid #a277ff;
-    background-color: #0c0c11;
+    border: 1px solid #1a343b;
+    border-left: 2px solid #5eead4;
+    background-color: #06161d;
     color: #dcdce4;
 }
 
 code, tt {
-    color: #d9c9ff;
+    color: #b9f8ec;
 }
 
 div.member-signature {
-    border: 1px solid #2b2b33;
-    border-left: 2px solid #a277ff;
-    background-color: #0c0c11;
+    border: 1px solid #1a343b;
+    border-left: 2px solid #5eead4;
+    background-color: #06161d;
     color: #dcdce4;
     padding: 10px 12px;
     font-family: var(--code-font-family);
@@ -1797,71 +1798,71 @@ div.member-signature {
 
 div.member-signature .type-name,
 div.member-signature .member-name {
-    color: #e8e1f2;
+    color: #e2f2f0;
 }
 
 div.block {
-    color: #c7c5ce;
+    color: #c4d8d9;
 }
 
 caption {
-    color: #8a8594;
+    color: #869fa3;
 }
 
 table caption {
-    color: #8a8594;
+    color: #869fa3;
 }
 
 th, td {
-    border-color: #303037 !important;
+    border-color: #214047 !important;
 }
 
 table {
-    background-color: #101015;
+    background-color: #081c24;
 }
 
 table tr:nth-child(even) {
-    background-color: #141419;
+    background-color: #0b232b;
 }
 
 table tr:nth-child(odd) {
-    background-color: #101015;
+    background-color: #081c24;
 }
 
 .table-tabs > button {
-    border-color: #303037;
-    background-color: #141419;
-    color: #9b94a7;
+    border-color: #214047;
+    background-color: #0b232b;
+    color: #91a9ad;
 }
 
 .table-tabs > .active-table-tab {
-    background-color: #a277ff;
-    color: #0a0a0f;
+    background-color: #5eead4;
+    color: #041218;
 }
 
 input#search-input,
 input#page-search-input {
-    border: 1px solid #303037;
-    background-color: #101015;
-    color: #e8e2f2;
+    border: 1px solid #214047;
+    background-color: #081c24;
+    color: #e2f2f0;
 }
 
 div.footer,
 footer {
-    color: #615c69;
-    border-top: 1px solid #2a2a31;
+    color: #5f7b80;
+    border-top: 1px solid #1a343b;
 }
 
 .ui-widget-content {
-    border: 1px solid #303037;
-    background: #101015;
-    color: #c7c5ce;
+    border: 1px solid #214047;
+    background: #081c24;
+    color: #c4d8d9;
 }
 
 .ui-state-active,
 .ui-widget-content .ui-state-active,
 .ui-widget-header .ui-state-active {
-    border-color: #a277ff;
-    background: #241b33;
+    border-color: #5eead4;
+    background: #0d3b3a;
     color: #ffffff;
 }
