@@ -1769,6 +1769,18 @@ body.module-declaration-page .block-list h2 {
 
 h1 {
     letter-spacing: -0.03em;
+    padding-bottom: 12px;
+    position: relative;
+}
+
+h1::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 64px;
+    height: 2px;
+    background: linear-gradient(90deg, var(--link-color), #f2b544 70%, transparent);
 }
 
 hr {

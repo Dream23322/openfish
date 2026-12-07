@@ -283,9 +283,9 @@ pre code {
   background: rgba(4, 20, 26, 0.52);
   color: #8fabad;
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 500;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   line-height: 1;
   text-transform: uppercase;
   backdrop-filter: blur(8px);
@@ -407,6 +407,15 @@ pre code {
   line-height: 1.45;
 }
 
+.notice-description {
+  display: block;
+  max-width: 32ch;
+  margin-top: 7px;
+  color: #9bb8b8;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
 .notice-tags {
   display: flex;
   flex-wrap: wrap;
@@ -423,10 +432,10 @@ pre code {
   padding: 4px 6px;
   border: 1px solid rgba(94, 234, 212, 0.13);
   background: rgba(94, 234, 212, 0.055);
-  color: #a7c6c5;
+  color: #b2d0cf;
   font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.03em;
+  font-size: 10px;
+  letter-spacing: 0.02em;
   line-height: 1.2;
   white-space: nowrap;
 }
@@ -548,15 +557,23 @@ pre code {
 
 .landing-foot {
   position: fixed;
-  left: 0;
   right: 0;
-  bottom: 16px;
+  bottom: 0;
+  left: 0;
   z-index: 1;
   margin: 0;
-  color: #8aa6aa;
+  padding: 15px 16px 16px;
+  background: linear-gradient(
+    180deg,
+    rgba(4, 18, 24, 0),
+    rgba(4, 18, 24, 0.72) 42%,
+    rgba(4, 18, 24, 0.92)
+  );
+  color: #a3bdbe;
   font-size: 10.5px;
   letter-spacing: 0.03em;
   text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
   pointer-events: none;
 }
 
