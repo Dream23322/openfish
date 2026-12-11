@@ -55,6 +55,8 @@ public final class FishingListener implements Listener {
     private final Map<UUID, Long> blockedNotified = new ConcurrentHashMap<>();
     private final Map<UUID, Long> rodDeniedNotified = new ConcurrentHashMap<>();
     private final Map<String, Long> lastErrors = new ConcurrentHashMap<>();
+    /** Server tick of each player's last main-hand eat or sell; see onOffHandFollowUp. */
+    private final Map<UUID, Integer> mainHandActionTick = new ConcurrentHashMap<>();
 
     public FishingListener(OpenFishPlugin plugin, FishItemFactory itemFactory) {
         this.plugin = plugin;
@@ -116,6 +118,11 @@ public final class FishingListener implements Listener {
      * keeps the bobber from latching onto any entity (mobs, item entities,
      * boats, armour stands, players), so it can never drag one; a normal rod
      * keeps vanilla behaviour.
+     *
+     * <p>The bobber is not removed: a cancelled entity hit means no collision,
+     * so the cast flies on. Removing it made the rod reel itself in whenever
+     * the bobber brushed a squid, a neighbour or a catch flying back to its
+     * fisher.</p>
      */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onProjectileHit(ProjectileHitEvent event) {
@@ -132,8 +139,6 @@ public final class FishingListener implements Listener {
             return;
         }
         event.setCancelled(true);
-        hook.remove();
-        customHooks.remove(shooter.getUniqueId());
     }
 
     /**
@@ -309,6 +314,7 @@ public final class FishingListener implements Listener {
         ItemStack held = player.getInventory().getItemInMainHand();
         if (plugin.junkItems().isJunk(held)) {
             event.setCancelled(true);
+            mainHandActionTick.put(player.getUniqueId(), Bukkit.getCurrentTick());
             sellHeldJunk(player, held);
             return;
         }
@@ -316,7 +322,34 @@ public final class FishingListener implements Listener {
             return;
         }
         event.setCancelled(true);
+        mainHandActionTick.put(player.getUniqueId(), Bukkit.getCurrentTick());
         eat(player, held);
+    }
+
+    /**
+     * One right-click is one action. The client tries the off hand whenever
+     * it predicts the main-hand item does nothing, which it does for a fish at
+     * full hunger and for most junk (nuggets, sticks, a compass), but not for
+     * a fish while hungry or for junk boots. Without this, eating or selling
+     * also cast or reeled in an off-hand rod, depending on the hunger bar and
+     * the junk type, which looked random to the player.
+     */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onOffHandFollowUp(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.OFF_HAND) {
+            return;
+        }
+        if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) {
+            return;
+        }
+        Integer handledAt = mainHandActionTick.get(event.getPlayer().getUniqueId());
+        // Both packets are sent in the same client tick; one tick of slack
+        // covers them landing on either side of a server tick boundary. A
+        // real second click is at least four ticks later.
+        if (handledAt == null || Bukkit.getCurrentTick() - handledAt > 1) {
+            return;
+        }
+        event.setCancelled(true);
     }
 
     private void eat(Player player, ItemStack held) {
@@ -644,6 +677,7 @@ public final class FishingListener implements Listener {
         customHooks.remove(uuid);
         blockedNotified.remove(uuid);
         rodDeniedNotified.remove(uuid);
+        mainHandActionTick.remove(uuid);
     }
 
     /** One Weight level adds 10% to the coin value of a junk catch. */
