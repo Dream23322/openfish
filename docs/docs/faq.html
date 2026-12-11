@@ -137,7 +137,7 @@
       <p>Leaving the autorod area removes the player's OpenFish custom rod and OpenFish fish. This is the intended cleanup; it does not touch vanilla items or another plugin's items.</p>
 
       <h3>Players take damage inside the area</h3>
-      <p>Set <code>autorod.prevent-damage: true</code>. It cancels ordinary damage, not every custom damage source.</p>
+      <p>Set <code>autorod.prevent-damage: true</code>. It only shields players who are out of combat and may receive a custom rod; a player who is still in combat, or who is blocked by <code>openfish.nofish</code>, takes damage like anywhere else. Toxic spot water is a hazard, so it is never cancelled and never counts as combat.</p>
 
       <h2 id="economy">Coins and bait</h2>
 
@@ -188,7 +188,7 @@
       <p>Run <code>/openfish reload</code> or restart. OpenFish does not watch the file. Changes made through <code>/openfish config</code> apply immediately.</p>
 
       <h3>OpenFish says stats are read-only</h3>
-      <p><code>stats.yml</code> could not be parsed or read. OpenFish keeps the file untouched and refuses to overwrite it. Fix the YAML (or restore a backup), then restart. The same rule applies to <code>spots.yml</code>.</p>
+      <p><code>openfish.db</code> could not be opened or read. OpenFish keeps the database untouched and refuses to overwrite it. Fix or restore the database file, then restart. A legacy <code>stats.yml</code> that fails to parse triggers the same read-only state during its one-time import.</p>
 
       <h3>How do I reset one player's rod?</h3>
       <p>Use <code>/openfish rod setxp &lt;player&gt; 0</code>. The stored-XP level returns to 1 and any over-budget enchantments are repaired. There is no admin command for setting a coin balance; use the API if you need one.</p>

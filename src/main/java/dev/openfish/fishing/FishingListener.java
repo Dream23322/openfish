@@ -2,6 +2,7 @@ package dev.openfish.fishing;
 
 import dev.openfish.OpenFishPlugin;
 import dev.openfish.collection.CollectionManager;
+import dev.openfish.rod.RodRank;
 import dev.openfish.spot.Spot;
 import dev.openfish.stats.CatchRecord;
 import dev.openfish.stats.PlayerStats;
@@ -230,8 +231,11 @@ public final class FishingListener implements Listener {
         PlayerStats.RecordUpdate update = plugin.stats().record(player, caught);
         CollectionManager.Result collection = plugin.collection().record(player, caught);
         var reward = plugin.rods().awardCatch(player, caught);
+        int maxLevel = plugin.rods().maxLevel();
+        boolean rankUp = RodRank.forLevel(reward.oldLevel(), maxLevel)
+                != RodRank.forLevel(reward.newLevel(), maxLevel);
         boolean titleShown = present(player, caught, hookLocation, update,
-                reward.xpGained(), collection);
+                reward.xpGained(), collection, rankUp);
         plugin.achievements().checkCatch(player, caught);
         plugin.rods().notifyCatchReward(player, reward, titleShown);
         if (plugin.stats().isReadOnly()) {
@@ -367,9 +371,9 @@ public final class FishingListener implements Listener {
      * titles: legendary beats record, record beats a new species, and a new
      * species beats the ordinary trophy title.
      */
-    private boolean present(Player player, Catch caught, Location hookLocation,
+    boolean present(Player player, Catch caught, Location hookLocation,
                             PlayerStats.RecordUpdate update, long xpGained,
-                            CollectionManager.Result collection) {
+                            CollectionManager.Result collection, boolean rankUp) {
         boolean compact = plugin.config().compactCatches();
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         int streak = stats.currentStreak();
@@ -448,11 +452,22 @@ public final class FishingListener implements Listener {
             }
             plugin.sounds().play(player, UiSound.RECORD);
             titleShown = true;
+        } else if (update.newSmallest() && update.previousSmallest() != null) {
+            Map<String, String> recordPlaceholders = new HashMap<>(placeholders);
+            recordPlaceholders.put("previous", recordText(update.previousSmallest()));
+            showTitle(player, "title-record-smallest", "subtitle-record-smallest", recordPlaceholders);
+            if (!compact) {
+                plugin.messages().send(player, "record-chat-smallest", recordPlaceholders);
+            }
+            plugin.sounds().play(player, UiSound.SUCCESS);
+            titleShown = true;
         } else if (collection.firstCatch()) {
             showTitle(player, "title-new-species", "subtitle-new-species", placeholders);
-            plugin.sounds().play(player, UiSound.RECORD);
             titleShown = true;
-        } else if (caught.sizeTier() == SizeTier.TROPHY || caught.catchTier() == CatchTier.OUTSTANDING) {
+        } else if (trophyTitleAllowed(rankUp, titleShown)
+                && (caught.sizeTier() == SizeTier.TROPHY || caught.catchTier() == CatchTier.OUTSTANDING)) {
+            // A rank-up owns the rare title slot on this catch; it is shown by
+            // notifyCatchReward after this method returns.
             showTitle(player, "title-big", "subtitle-big", placeholders);
             plugin.sounds().play(player, UiSound.OUTSTANDING);
             titleShown = true;
@@ -471,22 +486,19 @@ public final class FishingListener implements Listener {
             plugin.sounds().play(player, UiSound.RECORD);
         }
 
-        if (update.newSmallest() && update.previousSmallest() != null) {
-            Map<String, String> recordPlaceholders = new HashMap<>(placeholders);
-            recordPlaceholders.put("previous", recordText(update.previousSmallest()));
-            if (!titleShown) {
-                showTitle(player, "title-record-smallest", "subtitle-record-smallest", recordPlaceholders);
-            }
-            if (!compact) {
-                plugin.messages().send(player, "record-chat-smallest", recordPlaceholders);
-            }
-            plugin.sounds().play(player, UiSound.SUCCESS);
-        }
         return titleShown;
     }
 
     private static boolean isStreakMilestone(int streak) {
         return streak == 10 || streak == 25 || streak == 50;
+    }
+
+    /**
+     * The trophy title is the lowest priority slot. A rank-up always wins it,
+     * and a legendary, record or new-species title has already claimed it.
+     */
+    static boolean trophyTitleAllowed(boolean rankUp, boolean higherTitleShown) {
+        return !rankUp && !higherTitleShown;
     }
 
     private void showTitle(Player player, String titleKey, String subtitleKey, Map<String, String> placeholders) {

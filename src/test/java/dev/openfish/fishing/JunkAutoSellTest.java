@@ -1,10 +1,10 @@
 package dev.openfish.fishing;
 
 import dev.openfish.PluginTestBase;
+import dev.openfish.stats.PlayerStats;
+import dev.openfish.stats.StatsStore;
 import org.bukkit.Material;
 import org.bukkit.block.BlockFace;
-import org.bukkit.configuration.InvalidConfigurationException;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -12,8 +12,7 @@ import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
-import java.io.File;
-import java.io.IOException;
+import java.nio.file.Files;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -24,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Junk pays for itself when it leaves the inventory: the sweep is the timer path
  * and the right-click sale is the manual one. The balance is written to
- * stats.yml so a restart keeps it.
+ * openfish.db so a restart keeps it.
  */
 class JunkAutoSellTest extends PluginTestBase {
     private static final int VALUE = 42;
@@ -138,23 +137,17 @@ class JunkAutoSellTest extends PluginTestBase {
     }
 
     @Test
-    void coinsAreWrittenToDiskAndReloaded() throws IOException, InvalidConfigurationException {
+    void coinsAreWrittenToTheDatabaseAndReloaded() {
         PlayerMock player = server.addPlayer("Angler");
         plugin.fishExpiry().sell(player, agedJunk());
-        plugin.stats().saveNow();
+        assertTrue(plugin.stats().saveNow());
 
-        File statsFile = new File(plugin.getDataFolder(), "stats.yml");
-        assertTrue(statsFile.isFile(), "stats.yml must be written");
+        assertTrue(Files.isRegularFile(plugin.getDataFolder().toPath().resolve("openfish.db")),
+                "the SQLite database must be written");
 
-        YamlConfiguration yaml = new YamlConfiguration();
-        yaml.load(statsFile);
-        UUID id = player.getUniqueId();
-        assertTrue(yaml.isSet("players." + id + ".coins"));
-        assertEquals(VALUE, yaml.getLong("players." + id + ".coins"));
-
-        plugin.stats().load();
-
-        assertEquals(VALUE, coins(id), "coins must survive a load from disk");
+        PlayerStats reloaded = new StatsStore(plugin).load().get(player.getUniqueId());
+        assertNotNull(reloaded);
+        assertEquals(VALUE, reloaded.coins(), "coins must survive a load from disk");
     }
 
     @Test

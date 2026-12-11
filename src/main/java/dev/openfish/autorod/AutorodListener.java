@@ -45,7 +45,8 @@ public final class AutorodListener implements Listener {
         if (!(event.getEntity() instanceof Player player)) {
             return;
         }
-        if (event.getCause() == EntityDamageEvent.DamageCause.KILL) {
+        // Toxic water and /kill are hazards, not ordinary damage, so they land.
+        if (Combat.isHazard(event)) {
             return;
         }
         if (plugin.autorod().isProtected(player)) {
@@ -60,7 +61,9 @@ public final class AutorodListener implements Listener {
      */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDamageRecorded(EntityDamageEvent event) {
-        if (event.getFinalDamage() <= 0) {
+        // A hazard is not a fight: toxic water lands every second, so counting
+        // it would keep a fisher in it out of the rod window for good.
+        if (event.getFinalDamage() <= 0 || Combat.isHazard(event)) {
             return;
         }
         if (event instanceof EntityDamageByEntityEvent byEntity

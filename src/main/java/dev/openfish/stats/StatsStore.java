@@ -1,8 +1,10 @@
 package dev.openfish.stats;
 
 import dev.openfish.OpenFishPlugin;
+import dev.openfish.db.Database;
 import dev.openfish.fishing.SpecialFish;
 import dev.openfish.util.FileUtil;
+import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -10,7 +12,11 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -24,63 +30,498 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 
+/**
+ * Player stats in the shared SQLite database.
+ *
+ * <p>A server that still has a {@code stats.yml} imports it once on the first
+ * start, keeps the YAML file as it was, and then reads and writes only the
+ * database. The backup taken before the XP-curve migration is still a YAML
+ * export, because that file is meant to be read by a person.</p>
+ */
 public final class StatsStore {
     /**
      * Stored stats format. Bumped when existing rows need a one-time
-     * migration; {@link #loadedVersion()} says which version a file used.
+     * migration; {@link #loadedVersion()} says which version the data used.
      */
     public static final int VERSION = 3;
 
+    private static final String META_VERSION = "stats_version";
+    private static final String META_IMPORTED = "stats_imported";
+
+    private static final String[] SCHEMA = {
+            Database.metaTable(),
+            """
+            CREATE TABLE IF NOT EXISTS players (
+                uuid TEXT PRIMARY KEY,
+                name TEXT NOT NULL DEFAULT '?',
+                total_fish INTEGER NOT NULL DEFAULT 0,
+                total_weight REAL NOT NULL DEFAULT 0,
+                xp INTEGER NOT NULL DEFAULT 0,
+                rod_name TEXT NOT NULL DEFAULT '',
+                rod_lore TEXT NOT NULL DEFAULT '',
+                lure_level INTEGER NOT NULL DEFAULT 0,
+                luck_level INTEGER NOT NULL DEFAULT 0,
+                weight_level INTEGER NOT NULL DEFAULT 0,
+                bait_level INTEGER NOT NULL DEFAULT 1,
+                alerts_enabled INTEGER NOT NULL DEFAULT 0,
+                coins INTEGER NOT NULL DEFAULT 0,
+                current_streak INTEGER NOT NULL DEFAULT 0,
+                best_streak INTEGER NOT NULL DEFAULT 0
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS player_records (
+                uuid TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                species TEXT,
+                species_name TEXT NOT NULL DEFAULT '',
+                weight REAL NOT NULL DEFAULT 0,
+                length REAL NOT NULL DEFAULT 0,
+                spot_id TEXT NOT NULL DEFAULT '',
+                spot_name TEXT NOT NULL DEFAULT '',
+                caught_at INTEGER NOT NULL DEFAULT 0,
+                special TEXT,
+                PRIMARY KEY (uuid, kind)
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS catch_history (
+                uuid TEXT NOT NULL,
+                seq INTEGER NOT NULL,
+                species TEXT,
+                species_name TEXT NOT NULL DEFAULT '',
+                weight REAL NOT NULL DEFAULT 0,
+                length REAL NOT NULL DEFAULT 0,
+                spot_id TEXT NOT NULL DEFAULT '',
+                spot_name TEXT NOT NULL DEFAULT '',
+                caught_at INTEGER NOT NULL DEFAULT 0,
+                special TEXT,
+                PRIMARY KEY (uuid, seq)
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS species_records (
+                uuid TEXT NOT NULL,
+                species TEXT NOT NULL,
+                count INTEGER NOT NULL DEFAULT 0,
+                best_kg REAL NOT NULL DEFAULT 0,
+                best_cm REAL NOT NULL DEFAULT 0,
+                first_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (uuid, species)
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS achievements (
+                uuid TEXT NOT NULL,
+                id TEXT NOT NULL,
+                PRIMARY KEY (uuid, id)
+            )
+            """
+    };
+
+    private static final String INSERT_PLAYER =
+            "INSERT INTO players (uuid, name, total_fish, total_weight, xp, rod_name, rod_lore, "
+                    + "lure_level, luck_level, weight_level, bait_level, alerts_enabled, coins, "
+                    + "current_streak, best_streak) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+    private static final String INSERT_RECORD =
+            "INSERT INTO player_records (uuid, kind, species, species_name, weight, length, "
+                    + "spot_id, spot_name, caught_at, special) VALUES (?,?,?,?,?,?,?,?,?,?)";
+    private static final String INSERT_HISTORY =
+            "INSERT INTO catch_history (uuid, seq, species, species_name, weight, length, "
+                    + "spot_id, spot_name, caught_at, special) VALUES (?,?,?,?,?,?,?,?,?,?)";
+    private static final String INSERT_SPECIES =
+            "INSERT INTO species_records (uuid, species, count, best_kg, best_cm, first_at) "
+                    + "VALUES (?,?,?,?,?,?)";
+    private static final String INSERT_ACHIEVEMENT =
+            "INSERT INTO achievements (uuid, id) VALUES (?,?)";
+
     private final OpenFishPlugin plugin;
-    private final Path file;
+    private final Database database;
+    private final Path legacyFile;
     private final Object ioLock = new Object();
     private final AtomicLong revision = new AtomicLong();
     private final AtomicLong persistedRevision = new AtomicLong();
-    private final Map<String, Object> skippedEntries = new LinkedHashMap<>();
     private boolean readFailed;
     private int loadedVersion = VERSION;
 
     public StatsStore(OpenFishPlugin plugin) {
         this.plugin = plugin;
-        this.file = plugin.getDataFolder().toPath().resolve("stats.yml");
+        this.database = new Database(plugin);
+        this.legacyFile = plugin.getDataFolder().toPath().resolve("stats.yml");
     }
 
     public Map<UUID, PlayerStats> load() {
-        Map<UUID, PlayerStats> result = new LinkedHashMap<>();
-        skippedEntries.clear();
         readFailed = false;
-        loadedVersion = VERSION;
-        if (!Files.exists(file)) {
-            return result;
+        Map<UUID, PlayerStats> result = new LinkedHashMap<>();
+        try {
+            database.createSchema(SCHEMA);
+            result.putAll(readAll());
+            loadedVersion = readVersion();
+            if (result.isEmpty() && Files.exists(legacyFile) && !legacyImported()) {
+                importLegacy(result);
+            }
+        } catch (Database.StorageException exception) {
+            readFailed = true;
+            plugin.getLogger().log(Level.SEVERE,
+                    "Could not read openfish.db; keeping it untouched", exception);
+            return Map.of();
         }
+        return result;
+    }
+
+    /** Version the loaded data was written with; the current one for a new database. */
+    public int loadedVersion() {
+        return loadedVersion;
+    }
+
+    /**
+     * Records that a data migration ran and may be written to disk. The
+     * version only advances once the migration succeeds, so a failed or
+     * skipped attempt is retried on the next boot instead of being lost.
+     */
+    public void markMigrated() {
+        loadedVersion = Math.max(loadedVersion, VERSION);
+    }
+
+    /**
+     * Version 3 only adds the species map, so older rows need no rewrite.
+     * Recording the current version here stops every later save from writing
+     * the old marker forever; version 1 stays untouched so the pending
+     * XP-curve migration can still run.
+     */
+    public void markSchemaCurrent() {
+        if (loadedVersion == 2) {
+            loadedVersion = VERSION;
+        }
+    }
+
+    /**
+     * Exports the current rows to a YAML file before a one-time migration.
+     * The database itself is not copied: this file is the readable restore
+     * point the migration warning points at. Returns null when the export
+     * failed, and a caller must not migrate without it.
+     */
+    public Path backup(String label) {
+        if (readFailed) {
+            return null;
+        }
+        String stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now());
+        Path backup = legacyFile.resolveSibling(label + "-" + stamp + ".yml");
+        try {
+            FileUtil.writeAtomic(backup, toYaml(readAll().values()));
+            return backup;
+        } catch (IOException | RuntimeException exception) {
+            plugin.getLogger().log(Level.SEVERE, "Could not back up the stats database", exception);
+            return null;
+        }
+    }
+
+    public boolean isReadOnly() {
+        return readFailed;
+    }
+
+    public void writeAsync(Collection<PlayerStats> players, Runnable onFailure) {
+        if (readFailed) {
+            plugin.getLogger().warning(
+                    "Not saving stats because the database could not be read; fix it and restart");
+            return;
+        }
+        long revisionNumber = revision.incrementAndGet();
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            if (!writeAt(players, revisionNumber)) {
+                onFailure.run();
+            }
+        });
+    }
+
+    /** Writes the rows now; false means the database was not updated. */
+    public boolean saveNow(Collection<PlayerStats> players) {
+        if (readFailed) {
+            plugin.getLogger().warning(
+                    "Not saving stats because the database could not be read; fix it and restart");
+            return false;
+        }
+        return writeAt(players, revision.incrementAndGet());
+    }
+
+    private boolean writeAt(Collection<PlayerStats> players, long revisionNumber) {
+        synchronized (ioLock) {
+            if (revisionNumber <= persistedRevision.get()) {
+                return true;
+            }
+            try {
+                writeAll(players);
+                persistedRevision.set(revisionNumber);
+                return true;
+            } catch (RuntimeException exception) {
+                plugin.getLogger().log(Level.SEVERE, "Could not write openfish.db", exception);
+                return false;
+            }
+        }
+    }
+
+    private void writeAll(Collection<PlayerStats> players) {
+        database.write(connection -> {
+            try (Statement statement = connection.createStatement()) {
+                for (String table : List.of("players", "player_records", "catch_history",
+                        "species_records", "achievements")) {
+                    statement.executeUpdate("DELETE FROM " + table);
+                }
+            }
+            try (PreparedStatement insertPlayer = connection.prepareStatement(INSERT_PLAYER);
+                 PreparedStatement insertRecord = connection.prepareStatement(INSERT_RECORD);
+                 PreparedStatement insertHistory = connection.prepareStatement(INSERT_HISTORY);
+                 PreparedStatement insertSpecies = connection.prepareStatement(INSERT_SPECIES);
+                 PreparedStatement insertAchievement = connection.prepareStatement(INSERT_ACHIEVEMENT)) {
+                for (PlayerStats stats : players) {
+                    String id = stats.uuid().toString();
+                    insertPlayer.setString(1, id);
+                    insertPlayer.setString(2, stats.name());
+                    insertPlayer.setInt(3, stats.totalFish());
+                    insertPlayer.setDouble(4, stats.totalWeight());
+                    insertPlayer.setLong(5, stats.xp());
+                    insertPlayer.setString(6, stats.rodName());
+                    insertPlayer.setString(7, stats.rodLore());
+                    insertPlayer.setInt(8, stats.lureLevel());
+                    insertPlayer.setInt(9, stats.luckLevel());
+                    insertPlayer.setInt(10, stats.weightLevel());
+                    insertPlayer.setInt(11, stats.baitLevel());
+                    insertPlayer.setInt(12, stats.alertsEnabled() ? 1 : 0);
+                    insertPlayer.setLong(13, stats.coins());
+                    insertPlayer.setInt(14, stats.currentStreak());
+                    insertPlayer.setInt(15, stats.bestStreak());
+                    insertPlayer.addBatch();
+
+                    bindRecord(insertRecord, id, "biggest", stats.biggest());
+                    bindRecord(insertRecord, id, "smallest", stats.smallest());
+                    bindRecord(insertRecord, id, "last", stats.last());
+
+                    int seq = 0;
+                    for (CatchRecord record : stats.history()) {
+                        bindHistory(insertHistory, id, seq++, record);
+                    }
+                    for (SpeciesRecord record : stats.speciesRecords().values()) {
+                        insertSpecies.setString(1, id);
+                        insertSpecies.setString(2, record.speciesKey());
+                        insertSpecies.setInt(3, record.count());
+                        insertSpecies.setDouble(4, record.bestKg());
+                        insertSpecies.setDouble(5, record.bestCm());
+                        insertSpecies.setLong(6, record.firstAt());
+                        insertSpecies.addBatch();
+                    }
+                    for (String achievement : stats.unlockedAchievements()) {
+                        insertAchievement.setString(1, id);
+                        insertAchievement.setString(2, achievement);
+                        insertAchievement.addBatch();
+                    }
+                }
+                insertPlayer.executeBatch();
+                insertRecord.executeBatch();
+                insertHistory.executeBatch();
+                insertSpecies.executeBatch();
+                insertAchievement.executeBatch();
+            }
+            Database.setMeta(connection, META_VERSION, Integer.toString(loadedVersion));
+            Database.setMeta(connection, META_IMPORTED, "1");
+            return null;
+        });
+    }
+
+    private static void bindRecord(PreparedStatement statement, String uuid, String kind,
+                                   CatchRecord record) throws SQLException {
+        if (record == null) {
+            return;
+        }
+        statement.setString(1, uuid);
+        statement.setString(2, kind);
+        statement.setString(3, record.speciesKey());
+        statement.setString(4, record.speciesName());
+        statement.setDouble(5, record.weightKg());
+        statement.setDouble(6, record.lengthCm());
+        statement.setString(7, record.spotId());
+        statement.setString(8, record.spotName());
+        statement.setLong(9, record.caughtAt());
+        statement.setString(10, record.special() == null ? null : record.special().name());
+        statement.addBatch();
+    }
+
+    private static void bindHistory(PreparedStatement statement, String uuid, int seq,
+                                    CatchRecord record) throws SQLException {
+        statement.setString(1, uuid);
+        statement.setInt(2, seq);
+        bindRecordColumns(statement, 3, record);
+        statement.addBatch();
+    }
+
+    private static void bindRecordColumns(PreparedStatement statement, int first, CatchRecord record)
+            throws SQLException {
+        statement.setString(first, record.speciesKey());
+        statement.setString(first + 1, record.speciesName());
+        statement.setDouble(first + 2, record.weightKg());
+        statement.setDouble(first + 3, record.lengthCm());
+        statement.setString(first + 4, record.spotId());
+        statement.setString(first + 5, record.spotName());
+        statement.setLong(first + 6, record.caughtAt());
+        statement.setString(first + 7, record.special() == null ? null : record.special().name());
+    }
+
+    private Map<UUID, PlayerStats> readAll() {
+        return database.read(connection -> {
+            Map<String, CatchRecord> records = new LinkedHashMap<>();
+            try (Statement statement = connection.createStatement();
+                 ResultSet result = statement.executeQuery("SELECT * FROM player_records")) {
+                while (result.next()) {
+                    records.put(result.getString("uuid") + "|" + result.getString("kind"),
+                            readRecord(result));
+                }
+            }
+
+            Map<UUID, List<CatchRecord>> history = new LinkedHashMap<>();
+            try (Statement statement = connection.createStatement();
+                 ResultSet result = statement.executeQuery(
+                         "SELECT * FROM catch_history ORDER BY uuid, seq")) {
+                while (result.next()) {
+                    UUID uuid = UUID.fromString(result.getString("uuid"));
+                    history.computeIfAbsent(uuid, ignored -> new ArrayList<>()).add(readRecord(result));
+                }
+            }
+
+            Map<UUID, Map<String, SpeciesRecord>> species = new LinkedHashMap<>();
+            try (Statement statement = connection.createStatement();
+                 ResultSet result = statement.executeQuery("SELECT * FROM species_records")) {
+                while (result.next()) {
+                    UUID uuid = UUID.fromString(result.getString("uuid"));
+                    String key = result.getString("species");
+                    species.computeIfAbsent(uuid, ignored -> new LinkedHashMap<>()).put(key,
+                            new SpeciesRecord(key, result.getInt("count"), result.getDouble("best_kg"),
+                                    result.getDouble("best_cm"), result.getLong("first_at")));
+                }
+            }
+
+            Map<UUID, Set<String>> achievements = new LinkedHashMap<>();
+            try (Statement statement = connection.createStatement();
+                 ResultSet result = statement.executeQuery("SELECT * FROM achievements")) {
+                while (result.next()) {
+                    UUID uuid = UUID.fromString(result.getString("uuid"));
+                    achievements.computeIfAbsent(uuid, ignored -> new LinkedHashSet<>())
+                            .add(result.getString("id"));
+                }
+            }
+
+            Map<UUID, PlayerStats> players = new LinkedHashMap<>();
+            try (Statement statement = connection.createStatement();
+                 ResultSet result = statement.executeQuery("SELECT * FROM players ORDER BY name")) {
+                while (result.next()) {
+                    UUID uuid = UUID.fromString(result.getString("uuid"));
+                    String base = uuid + "|";
+                    players.put(uuid, new PlayerStats(
+                            uuid,
+                            result.getString("name"),
+                            result.getInt("total_fish"),
+                            result.getDouble("total_weight"),
+                            records.get(base + "biggest"),
+                            records.get(base + "smallest"),
+                            records.get(base + "last"),
+                            result.getLong("xp"),
+                            result.getString("rod_name"),
+                            result.getString("rod_lore"),
+                            result.getInt("lure_level"),
+                            result.getInt("luck_level"),
+                            result.getInt("weight_level"),
+                            result.getInt("bait_level"),
+                            result.getInt("alerts_enabled") != 0,
+                            result.getLong("coins"),
+                            result.getInt("current_streak"),
+                            result.getInt("best_streak"),
+                            history.getOrDefault(uuid, List.of()),
+                            achievements.getOrDefault(uuid, Set.of()),
+                            species.getOrDefault(uuid, Map.of())
+                    ));
+                }
+            }
+            return players;
+        });
+    }
+
+    private static CatchRecord readRecord(ResultSet result) throws SQLException {
+        String species = result.getString("species");
+        if (species == null) {
+            return null;
+        }
+        return new CatchRecord(
+                species,
+                result.getString("species_name"),
+                result.getDouble("weight"),
+                result.getDouble("length"),
+                result.getString("spot_id"),
+                result.getString("spot_name"),
+                result.getLong("caught_at"),
+                readSpecial(result.getString("special"))
+        );
+    }
+
+    private int readVersion() {
+        String raw = database.read(connection -> Database.meta(connection, META_VERSION));
+        if (raw == null) {
+            return VERSION;
+        }
+        try {
+            return Math.max(1, Integer.parseInt(raw));
+        } catch (NumberFormatException exception) {
+            return VERSION;
+        }
+    }
+
+    private boolean legacyImported() {
+        return "1".equals(database.read(connection -> Database.meta(connection, META_IMPORTED)));
+    }
+
+    private void importLegacy(Map<UUID, PlayerStats> result) {
+        Legacy legacy = readLegacyFile();
+        if (readFailed || legacy == null) {
+            return;
+        }
+        loadedVersion = Math.max(1, legacy.version());
+        result.putAll(legacy.players());
+        try {
+            writeAll(result.values());
+        } catch (RuntimeException exception) {
+            plugin.getLogger().log(Level.SEVERE,
+                    "Could not import stats.yml into openfish.db; the YAML file is untouched", exception);
+            return;
+        }
+        plugin.getLogger().info("Imported " + legacy.players().size()
+                + " player(s) from stats.yml into openfish.db");
+    }
+
+    private Legacy readLegacyFile() {
         YamlConfiguration yaml = new YamlConfiguration();
         try {
-            yaml.load(file.toFile());
+            yaml.load(legacyFile.toFile());
         } catch (IOException | InvalidConfigurationException exception) {
             readFailed = true;
-            plugin.getLogger().log(Level.SEVERE, "Could not read stats.yml; keeping it untouched", exception);
-            return result;
+            plugin.getLogger().log(Level.SEVERE,
+                    "Could not read stats.yml; keeping it untouched", exception);
+            return null;
         }
-        loadedVersion = Math.max(1, yaml.getInt("version", 1));
-
+        int version = Math.max(1, yaml.getInt("version", 1));
         ConfigurationSection players = yaml.getConfigurationSection("players");
+        Map<UUID, PlayerStats> result = new LinkedHashMap<>();
         if (players == null) {
             if (yaml.contains("players")) {
                 readFailed = true;
-                plugin.getLogger().severe("stats.yml has a non-section 'players' value; keeping it untouched");
+                plugin.getLogger().severe(
+                        "stats.yml has a non-section 'players' value; keeping it untouched");
+                return null;
             }
-            return result;
+            return new Legacy(result, version);
         }
         for (String key : players.getKeys(false)) {
             ConfigurationSection section = players.getConfigurationSection(key);
             try {
                 if (section == null) {
-                    Object raw = players.get(key);
-                    if (raw != null) {
-                        skippedEntries.put(key, raw);
-                    }
                     plugin.getLogger().warning("Skipping invalid stats entry " + key
-                            + " (not a section); preserving its raw YAML");
+                            + " (not a section); the stats.yml file stays as it is");
                     continue;
                 }
                 UUID uuid = UUID.fromString(key);
@@ -109,61 +550,14 @@ public final class StatsStore {
                 );
                 result.put(uuid, stats);
             } catch (RuntimeException exception) {
-                Object raw = section == null ? players.get(key) : section.getValues(true);
-                if (raw != null) {
-                    skippedEntries.put(key, raw);
-                }
-                plugin.getLogger().warning("Skipping invalid stats entry " + key + ": " + exception.getMessage()
-                        + "; preserving its YAML");
+                plugin.getLogger().warning("Skipping invalid stats entry " + key + ": "
+                        + exception.getMessage() + "; the stats.yml file stays as it is");
             }
         }
-        return result;
+        return new Legacy(result, version);
     }
 
-    /** Version the loaded file was written with; the current one for a new file. */
-    public int loadedVersion() {
-        return loadedVersion;
-    }
-
-    /**
-     * Records that a data migration ran and may be written to disk. The
-     * version only advances once the migration succeeds, so a failed or
-     * skipped attempt is retried on the next boot instead of being lost.
-     */
-    public void markMigrated() {
-        loadedVersion = Math.max(loadedVersion, VERSION);
-    }
-
-    /**
-     * Version 3 only adds the species map, so an older file needs no rewrite
-     * and no backup. Recording the current version here stops every later save
-     * from writing the old marker forever; version 1 stays untouched so the
-     * pending XP-curve migration can still run.
-     */
-    public void markSchemaCurrent() {
-        if (loadedVersion == 2) {
-            loadedVersion = VERSION;
-        }
-    }
-
-    /**
-     * Copies the current file next to itself before a one-time migration.
-     * Returns the backup path, or null when there is nothing to copy or the
-     * copy failed; a caller must not migrate without the backup.
-     */
-    public Path backup(String label) {
-        if (readFailed || !Files.exists(file)) {
-            return null;
-        }
-        String stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now());
-        Path backup = file.resolveSibling(label + "-" + stamp + ".yml");
-        try {
-            Files.copy(file, backup, StandardCopyOption.REPLACE_EXISTING);
-            return backup;
-        } catch (IOException exception) {
-            plugin.getLogger().log(Level.SEVERE, "Could not back up stats.yml", exception);
-            return null;
-        }
+    private record Legacy(Map<UUID, PlayerStats> players, int version) {
     }
 
     private static CatchRecord readRecord(ConfigurationSection section) {
@@ -274,15 +668,10 @@ public final class StatsStore {
         return value instanceof Number number ? number.longValue() : 0;
     }
 
+    /** A readable YAML copy of the rows, used for migration backups only. */
     public String toYaml(Collection<PlayerStats> players) {
         YamlConfiguration yaml = new YamlConfiguration();
-        // Write only a version the data has actually reached. A skipped
-        // migration therefore keeps the old marker and retries next boot,
-        // while a file from a newer build is never downgraded.
         yaml.set("version", loadedVersion);
-        for (Map.Entry<String, Object> entry : skippedEntries.entrySet()) {
-            yaml.set("players." + entry.getKey(), entry.getValue());
-        }
         for (PlayerStats stats : players) {
             String base = "players." + stats.uuid() + ".";
             yaml.set(base + "name", stats.name());
@@ -353,47 +742,5 @@ public final class StatsStore {
             map.put("special", record.special().name());
         }
         return map;
-    }
-
-    public boolean isReadOnly() {
-        return readFailed;
-    }
-
-    public void writeAsync(String content, Runnable onFailure) {
-        if (readFailed) {
-            plugin.getLogger().warning("Not saving stats.yml because it could not be read; fix the file and restart");
-            return;
-        }
-        long revisionNumber = revision.incrementAndGet();
-        org.bukkit.Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-            try {
-                write(content, revisionNumber);
-            } catch (IOException exception) {
-                onFailure.run();
-                plugin.getLogger().log(Level.SEVERE, "Could not write stats.yml", exception);
-            }
-        });
-    }
-
-    public void writeNow(String content) throws IOException {
-        if (readFailed) {
-            plugin.getLogger().warning("Not saving stats.yml because it could not be read; fix the file and restart");
-            return;
-        }
-        write(content, revision.incrementAndGet());
-    }
-
-    public void write(String content) throws IOException {
-        writeNow(content);
-    }
-
-    private void write(String content, long revisionNumber) throws IOException {
-        synchronized (ioLock) {
-            if (revisionNumber <= persistedRevision.get()) {
-                return;
-            }
-            FileUtil.writeAtomic(file, content);
-            persistedRevision.set(revisionNumber);
-        }
     }
 }

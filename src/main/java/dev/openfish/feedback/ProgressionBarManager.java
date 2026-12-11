@@ -46,7 +46,7 @@ public final class ProgressionBarManager implements Listener {
         this.plugin = plugin;
     }
 
-    /** Rebuilds the progress line and shows the bar. */
+    /** Rebuilds the progress line, shows the bar and starts its hide timer. */
     public void update(Player player) {
         if (player == null) {
             return;
@@ -55,6 +55,16 @@ public final class ProgressionBarManager implements Listener {
             hide(player);
             return;
         }
+        refresh(player);
+        scheduleHide(player);
+    }
+
+    /**
+     * Rebuilds and shows the bar without resetting its hide deadline. The
+     * level-up flash uses this after its three seconds so a configured
+     * eight-second bar does not linger for eleven.
+     */
+    private void refresh(Player player) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         CustomRodView rod = plugin.rods().getCustomRod(player);
         ProgressionBarModel.View view = view(stats, rod);
@@ -67,7 +77,6 @@ public final class ProgressionBarManager implements Listener {
         bar.progress(view.progress());
         bar.color(RodRank.forLevel(rod.level(), rod.maxLevel()).bossBarColor());
         show(player, bar);
-        scheduleHide(player);
     }
 
     /** Flashes a level-up or rank-up line, then returns to the progress line. */
@@ -99,12 +108,17 @@ public final class ProgressionBarManager implements Listener {
         bar.progress(view(stats, rod).progress());
         bar.color(RodRank.forLevel(rod.level(), rod.maxLevel()).bossBarColor());
         show(player, bar);
-        scheduleHide(player);
+        // update() normally scheduled this already; only a standalone flash
+        // needs to start the timer itself. Never extend the existing deadline.
+        if (!hideTasks.containsKey(player.getUniqueId())) {
+            scheduleHide(player);
+        }
         cancel(flashTasks.remove(player.getUniqueId()));
         flashTasks.put(player.getUniqueId(), Bukkit.getScheduler().runTaskLater(plugin, () -> {
             flashTasks.remove(player.getUniqueId());
-            if (player.isOnline()) {
-                update(player);
+            if (player.isOnline() && plugin.config().bossBarEnabled()
+                    && bars.containsKey(player.getUniqueId())) {
+                refresh(player);
             }
         }, FLASH_TICKS));
     }
@@ -146,7 +160,22 @@ public final class ProgressionBarManager implements Listener {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 update(player);
             }
+            return;
         }
+        // A bar kept open by the old 0 timeout has to adopt the new hide timer
+        // and the new streak setting when the config changes, not wait for the
+        // next catch.
+        for (UUID id : new ArrayList<>(bars.keySet())) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null) {
+                update(player);
+            }
+        }
+    }
+
+    /** False after a server or test platform rejected Adventure boss bars. */
+    public boolean isAvailable() {
+        return clientSupported;
     }
 
     public void hide(Player player) {

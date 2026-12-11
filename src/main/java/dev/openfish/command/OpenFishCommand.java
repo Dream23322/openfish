@@ -844,20 +844,38 @@ public final class OpenFishCommand {
                 "max", Integer.toString(plugin.config().rodMaxLevel()),
                 "xp", Long.toString(stats.xp())
         ));
-        if (stats.biggest() == null || stats.smallest() == null) {
+        plugin.messages().send(sender, "stats-species", Map.of(
+                "unique", Integer.toString(plugin.collection().uniqueCount(stats)),
+                "total", Integer.toString(plugin.collection().totalSpecies())
+        ));
+        // A stored row can be missing one of these records: an imported file
+        // may carry a biggest or a last catch without a smallest one. Show the
+        // records that exist instead of calling the whole history empty.
+        if (stats.biggest() == null && stats.smallest() == null && stats.last() == null) {
             plugin.messages().send(sender, "stats-empty", Map.of());
             return;
         }
-        plugin.messages().send(sender, "stats-biggest", Map.of(
-                "fish", stats.biggest().speciesName(),
-                "weight", Fmt.kg(stats.biggest().weightKg()),
-                "spot", stats.biggest().spotName()
-        ));
-        plugin.messages().send(sender, "stats-smallest", Map.of(
-                "fish", stats.smallest().speciesName(),
-                "weight", Fmt.kg(stats.smallest().weightKg()),
-                "spot", stats.smallest().spotName()
-        ));
+        if (stats.biggest() != null) {
+            plugin.messages().send(sender, "stats-biggest", Map.of(
+                    "fish", stats.biggest().speciesName(),
+                    "weight", Fmt.kg(stats.biggest().weightKg()),
+                    "spot", stats.biggest().spotName()
+            ));
+        }
+        if (stats.smallest() != null) {
+            plugin.messages().send(sender, "stats-smallest", Map.of(
+                    "fish", stats.smallest().speciesName(),
+                    "weight", Fmt.kg(stats.smallest().weightKg()),
+                    "spot", stats.smallest().spotName()
+            ));
+        }
+        if (stats.last() != null) {
+            plugin.messages().send(sender, "stats-last", Map.of(
+                    "fish", stats.last().speciesName(),
+                    "weight", Fmt.kg(stats.last().weightKg()),
+                    "spot", stats.last().spotName()
+            ));
+        }
         plugin.messages().send(sender, "stats-average", Map.of(
                 "weight", Fmt.average(stats.averageWeight())
         ));
@@ -926,7 +944,7 @@ public final class OpenFishCommand {
                 StringArgumentType.getString(context, "type"));
         if (type == null) {
             plugin.messages().send(sender, "leaderboard-invalid-type", Map.of(
-                    "types", "best_streak, level, biggest, total"));
+                    "types", "best_streak, level, biggest, total, species"));
             play(sender, UiSound.ERROR);
             return 0;
         }
@@ -946,7 +964,7 @@ public final class OpenFishCommand {
                 StringArgumentType.getString(context, "type"));
         if (type == null) {
             plugin.messages().send(sender, "leaderboard-invalid-type", Map.of(
-                    "types", "best_streak, level, biggest, total"));
+                    "types", "best_streak, level, biggest, total, species"));
             play(sender, UiSound.ERROR);
             return 0;
         }

@@ -78,7 +78,10 @@ class ReloadConfigTest extends PluginTestBase {
         String old = "<aqua>Fishing Rod Level <white><level></white> <dark_gray>| <aqua><xp> XP";
         Path config = configFile();
         String text = Files.readString(config, StandardCharsets.UTF_8);
-        String replaced = text.replaceFirst("(?m)^  rod-level-up: .*$",
+        // The generated file folds a long message over indented continuation
+        // lines. Replace the whole block, not just its first line, or the
+        // leftover continuation makes the fixture invalid YAML.
+        String replaced = text.replaceFirst("(?m)^  rod-level-up: .*(?:\\R {4}[^\\n]*)*",
                 java.util.regex.Matcher.quoteReplacement("  rod-level-up: \"" + old + "\""));
         assertNotEquals(text, replaced,
                 "the generated config.yml must contain messages.rod-level-up");

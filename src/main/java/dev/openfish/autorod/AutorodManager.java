@@ -250,8 +250,21 @@ public final class AutorodManager {
         }
     }
 
+    /**
+     * True when ordinary damage should be cancelled for this player: the
+     * setting is on, the player stands in the area, may receive a custom rod,
+     * and is out of combat. A player who is still fighting, or who is blocked
+     * from fishing, has to take damage like anywhere else; the area is not a
+     * combat bunker.
+     */
     public boolean isProtected(Player player) {
-        return plugin.config().autorodPreventDamage() && contains(player.getLocation());
+        if (player == null || !plugin.config().autorodPreventDamage()) {
+            return false;
+        }
+        if (!contains(player.getLocation()) || !plugin.rods().hasRodAccess(player)) {
+            return false;
+        }
+        return !inCombat(player);
     }
 
     public boolean contains(Location location) {
@@ -401,8 +414,20 @@ public final class AutorodManager {
                 "world", area.world(),
                 "volume", Long.toString(area.volume()),
                 "dims", area.dimensions(),
-                "damage", plugin.config().autorodPreventDamage() ? "<green>protected" : "<red>normal"
+                "damage", damageStatus(player)
         ));
+    }
+
+    /**
+     * Whether the area would actually cancel this player's damage right now.
+     * The setting alone is misleading once combat and rod access are part of
+     * the decision, so say when it is on but not applying to the caller.
+     */
+    private String damageStatus(Player player) {
+        if (!plugin.config().autorodPreventDamage()) {
+            return "<red>normal";
+        }
+        return isProtected(player) ? "<green>protected" : "<yellow>on (not for you now)";
     }
 
     private boolean save() {

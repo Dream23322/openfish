@@ -43,6 +43,17 @@ public final class ToxicWater {
     }
 
     /**
+     * The damage source this hazard deals. It lives in one place so the
+     * autorod window can recognise the exact hazard damage instead of guessing
+     * at the damage type again; see {@code Combat.isHazard}.
+     */
+    public static DamageSource damageSource(Location location) {
+        return DamageSource.builder(DamageType.GENERIC_KILL)
+                .withDamageLocation(location)
+                .build();
+    }
+
+    /**
      * The generic_kill type also ignores invulnerability, so without this the
      * hazard would hurt creative and spectator players too.
      */
@@ -70,9 +81,7 @@ public final class ToxicWater {
             if (plugin.spots().findAt(location) == null) {
                 continue;
             }
-            player.damage(DAMAGE, DamageSource.builder(DamageType.GENERIC_KILL)
-                    .withDamageLocation(location)
-                    .build());
+            player.damage(DAMAGE, damageSource(location));
         }
     }
 }

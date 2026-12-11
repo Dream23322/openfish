@@ -51,7 +51,7 @@
     <main class="docs-content" id="main">
       <h1>Getting started</h1>
       <p class="docs-lede">
-        OpenFish is a Paper plugin: one jar, no database, no services. This page takes you
+        OpenFish is a Paper plugin: one jar with an embedded database, no external services. This page takes you
         from a fresh build to your first spot, your first rod and your first catch.
       </p>
 
@@ -152,11 +152,9 @@ mvn package</code></pre>
           </thead>
           <tbody>
             <tr><td><code>config.yml</code></td><td>All settings and messages. Written with defaults on first start.</td></tr>
-            <tr><td><code>spots.yml</code></td><td>Fishing spot definitions, including world, shape, quality and enabled state.</td></tr>
-            <tr><td><code>stats.yml</code></td><td>Player XP, coins, bait, rod cosmetics, enchant levels, catch history and records.</td></tr>
+            <tr><td><code>openfish.db</code></td><td>SQLite database with player stats, spots and placed leaderboards.</td></tr>
             <tr><td><code>autorod.yml</code></td><td>The selected autorod cuboid, if one is set.</td></tr>
-            <tr><td><code>leaderboards.yml</code></td><td>Placed leaderboard positions and types.</td></tr>
-            <tr><td><code>stats-before-xp-curve-&lt;timestamp&gt;.yml</code></td><td>A one-time backup written before the XP curve migration.</td></tr>
+            <tr><td><code>stats-before-xp-curve-&lt;timestamp&gt;.yml</code></td><td>A one-time readable backup written before the XP curve migration.</td></tr>
           </tbody>
         </table>
       </div>
@@ -173,10 +171,13 @@ mvn package</code></pre>
 
       <h2 id="upgrading">Upgrading an existing server</h2>
       <p>
-        Upgrading from the old flat XP curve runs a one-time migration: OpenFish copies
-        <code>stats.yml</code> to a timestamped backup, keeps 75% of each player's stored XP,
-        and re-renders owned rods at the level the new curve grants. The stats file version
+        Upgrading from the old flat XP curve runs a one-time migration: OpenFish exports the
+        stats to a timestamped backup, keeps 75% of each player's stored XP,
+        and re-renders owned rods at the level the new curve grants. The stored stats version
         records that the cut ran, so a restart or a later format bump never takes another 25%.
+        A server that still has <code>stats.yml</code>, <code>spots.yml</code> or
+        <code>leaderboards.yml</code> imports it once into <code>openfish.db</code> and keeps
+        the YAML file untouched.
       </p>
       <p>
         With <code>rods.internal-xp: false</code> another plugin owns XP and the migration is

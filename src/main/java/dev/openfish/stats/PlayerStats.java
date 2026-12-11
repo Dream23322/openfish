@@ -303,7 +303,7 @@ public final class PlayerStats {
         return id != null && !id.isBlank() && achievements.add(id);
     }
 
-    public RecordUpdate add(CatchRecord record, String playerName, boolean streakHit, int historyLimit) {
+    public RecordUpdate add(CatchRecord record, String playerName, int historyLimit) {
         CatchRecord previousBiggest = biggest;
         CatchRecord previousSmallest = smallest;
         boolean newBiggest = biggest == null || record.weightKg() > biggest.weightKg();
@@ -320,7 +320,9 @@ public final class PlayerStats {
         last = record;
         setName(playerName);
 
-        currentStreak = streakHit ? currentStreak + 1 : 0;
+        currentStreak++;
+        // Any recorded fish keeps the run alive; junk is handled by the
+        // fishing listener and never reaches this method.
         if (currentStreak > bestStreak) {
             bestStreak = currentStreak;
         }
@@ -332,7 +334,7 @@ public final class PlayerStats {
         }
 
         return new RecordUpdate(newBiggest, newSmallest, previousBiggest, previousSmallest,
-                currentStreak, bestStreak, streakHit);
+                currentStreak, bestStreak);
     }
 
     public record RecordUpdate(
@@ -341,8 +343,7 @@ public final class PlayerStats {
             CatchRecord previousBiggest,
             CatchRecord previousSmallest,
             int currentStreak,
-            int bestStreak,
-            boolean streakHit
+            int bestStreak
     ) {
     }
 }

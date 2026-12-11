@@ -64,7 +64,8 @@ spots:
   max-radius: 24
   # Water that belongs to a registered spot deals exactly one heart per second
   # to players standing in it. It is dealt as generic_kill damage (the type
-  # behind /kill), so armor, Protection and Resistance do not reduce it.
+  # behind /kill), so armor, Protection and Resistance do not reduce it. It is
+  # a hazard, not combat, so it never restarts the autorod combat window.
   toxic-water: false
 
 gui:
@@ -77,7 +78,7 @@ stats:
 
 leaderboards:
   # Seconds between automatic refreshes of the placeable leaderboards.
-  # Create one with /openfish leaderboard create <best_streak|level|biggest|total>
+  # Create one with /openfish leaderboard create <best_streak|level|biggest|total|species>
   refresh-seconds: 10
 
 sounds:
@@ -112,7 +113,8 @@ anticheat:
   afk-punish-command: "ban %player% 10m Automated Fishing"
 
 autorod:
-  # Cancel damage for players standing inside the autorod area.
+  # Cancel ordinary damage for fishers inside the autorod area. Players who are
+  # still in combat, or who cannot receive a custom rod, still take damage.
   prevent-damage: false
   # A player must be out of combat (see combat.out-of-combat-seconds) first.
   check-interval-ticks: 40
@@ -209,8 +211,10 @@ messages:
   stats-header: "<aqua><bold>Fishing Stats</bold> <dark_gray>» <white><player></white>"
   stats-total: "<gray>Total Fish: <white><total>"
   stats-rod: "<gray>Custom Rod: <white>Level <level></white>/<white><max></white> <dark_gray>| <aqua><xp></aqua> XP"
+  stats-species: "<gray>Collection: <white><unique></white>/<white><total></white> species"
   stats-biggest: "<gray>Biggest Fish: <white><fish> <aqua><weight> <dark_gray>| <gray><spot>"
   stats-smallest: "<gray>Smallest Fish: <white><fish> <aqua><weight> <dark_gray>| <gray><spot>"
+  stats-last: "<gray>Last Catch: <white><fish> <aqua><weight> <dark_gray>| <gray><spot>"
   stats-average: "<gray>Average Fish: <aqua><weight>"
   stats-empty: "<gray>No fish caught yet. Cast a line inside a fishing spot."
   stats-not-found: "<red>No stats found for <white><player></white>."

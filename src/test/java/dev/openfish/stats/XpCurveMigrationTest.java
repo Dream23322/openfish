@@ -49,7 +49,7 @@ class XpCurveMigrationTest {
         }
     }
 
-    /** Boots OpenFish with a stats.yml written by the given stats version. */
+    /** Boots OpenFish with a legacy stats.yml written by the given stats version. */
     private Path boot(int version, long xp) throws IOException {
         return boot(version, xp, null);
     }
@@ -96,12 +96,11 @@ class XpCurveMigrationTest {
         assertEquals(17_500, original.getLong("players." + ANGLER + ".xp"),
                 "the backup has to hold the XP from before the migration");
 
-        YamlConfiguration saved = YamlConfiguration.loadConfiguration(
-                folder.resolve("stats.yml").toFile());
-        assertEquals(StatsStore.VERSION, saved.getInt("version"),
-                "the file has to record the migration");
-        assertEquals(13_125, saved.getLong("players." + ANGLER + ".xp"),
-                "the scaled XP has to reach the file");
+        assertEquals(StatsStore.VERSION, plugin.stats().loadedVersion(),
+                "the database has to record the migration");
+        StatsStore reloaded = new StatsStore(plugin);
+        assertEquals(13_125, reloaded.load().get(ANGLER).xp(),
+                "the scaled XP has to reach the database");
     }
 
     @Test
@@ -120,9 +119,9 @@ class XpCurveMigrationTest {
         assertEquals(10_000, plugin.stats().xp(ANGLER),
                 "another plugin owns the XP, so the migration must not cut it");
         plugin.stats().saveNow();
-        YamlConfiguration saved = YamlConfiguration.loadConfiguration(
-                folder.resolve("stats.yml").toFile());
-        assertEquals(1, saved.getInt("version"),
+        StatsStore saved = new StatsStore(plugin);
+        saved.load();
+        assertEquals(1, saved.loadedVersion(),
                 "the unapplied migration has to stay pending for when internal XP returns");
     }
 
@@ -133,10 +132,10 @@ class XpCurveMigrationTest {
         assertEquals(10_000, plugin.stats().xp(ANGLER),
                 "the cut is scoped to the old stats version, not every later one");
         plugin.stats().saveNow();
-        YamlConfiguration saved = YamlConfiguration.loadConfiguration(
-                folder.resolve("stats.yml").toFile());
-        assertEquals(StatsStore.VERSION + 1, saved.getInt("version"),
-                "an older build must keep a newer file's version marker");
+        StatsStore saved = new StatsStore(plugin);
+        saved.load();
+        assertEquals(StatsStore.VERSION + 1, saved.loadedVersion(),
+                "an older build must keep a newer data version marker");
     }
 
     @Test

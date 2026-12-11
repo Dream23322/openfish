@@ -59,7 +59,7 @@
       <p>
         A spot is a saved volume of water with an id, a name, a world, a shape, a block count
         and a quality score from 0 to 100. Spots are created by admins and stored in
-        <code>spots.yml</code>; they survive restarts and plugin reloads.
+        <code>openfish.db</code>; they survive restarts and plugin reloads.
       </p>
 
       <p>Two creation modes:</p>
@@ -75,7 +75,7 @@
         deleted.
       </p>
 
-      <p>With <code>spots.toxic-water: true</code>, standing in a spot's water deals one heart per second as generic kill damage. Armor, Protection and Resistance do not reduce it, so mark hazardous fishing grounds deliberately.</p>
+      <p>With <code>spots.toxic-water: true</code>, standing in a spot's water deals one heart per second as generic kill damage. Armor, Protection and Resistance do not reduce it, so mark hazardous fishing grounds deliberately. The hazard is never counted as combat, so it does not delay the autorod rod.</p>
 
       <h2 id="catches">Catches, size and records</h2>
       <p>
@@ -313,8 +313,10 @@
         Only real combat restarts the window: damage from mobs, players, projectiles and
         explosions, and damage the player deals. Environmental damage such as drowning,
         falling, cactus, lava and hunger is ignored, so a fisher in the water is never locked
-        out of their rod. Set <code>autorod.prevent-damage: true</code> to cancel ordinary
-        damage inside the area.
+        out of their rod, and the toxic-water hazard is never counted as combat. Set
+        <code>autorod.prevent-damage: true</code> to cancel ordinary damage inside the area for
+        out-of-combat players who may receive a custom rod; a player who is still in combat, or
+        who is blocked by <code>openfish.nofish</code>, still takes damage.
       </p>
 
       <p>A full inventory never causes OpenFish to drop a rod. The player is notified and can request one again once there is space.</p>
@@ -328,7 +330,7 @@
 /openfish leaderboard create species</code></pre>
 
       <p>
-        Boards are stored in <code>leaderboards.yml</code> and refreshed every
+        Boards are stored in <code>openfish.db</code> and refreshed every
         <code>leaderboards.refresh-seconds</code> (10 by default). Each uses
         <code>stats.leaderboard-size</code> entries. <code>list</code>, <code>remove</code>,
         <code>refresh</code> and <code>clear</code> manage them.

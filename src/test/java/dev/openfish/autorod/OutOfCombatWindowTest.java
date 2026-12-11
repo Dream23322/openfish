@@ -1,6 +1,7 @@
 package dev.openfish.autorod;
 
 import dev.openfish.PluginTestBase;
+import dev.openfish.spot.ToxicWater;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
@@ -73,6 +74,61 @@ class OutOfCombatWindowTest extends PluginTestBase {
 
         assertFalse(plugin.autorod().inCombat(player.getUniqueId()),
                 "drowning while fishing must not block rod delivery");
+    }
+
+    @Test
+    void toxicWaterDamageDoesNotStartTheWindow() {
+        PlayerMock player = server.addPlayer("Angler");
+
+        server.getPluginManager().callEvent(new EntityDamageEvent(player,
+                EntityDamageEvent.DamageCause.KILL,
+                ToxicWater.damageSource(player.getLocation()), 2.0));
+
+        assertFalse(plugin.autorod().inCombat(player.getUniqueId()),
+                "the toxic water hazard must never count as combat");
+    }
+
+    @Test
+    void theDamageSourceTheToxicWaterDealsIsAHazard() {
+        PlayerMock player = server.addPlayer("Angler");
+
+        // The hazard has to be recognised from the exact source production
+        // damage uses, not only from the cause the server happens to report.
+        EntityDamageEvent event = new EntityDamageEvent(player,
+                EntityDamageEvent.DamageCause.MAGIC,
+                ToxicWater.damageSource(player.getLocation()), 2.0);
+
+        assertTrue(Combat.isHazard(event),
+                "generic kill damage from the toxic water is a hazard, not combat");
+    }
+
+    @Test
+    void toxicWaterDamageDoesNotRestartTheWindow() throws InterruptedException {
+        PlayerMock player = server.addPlayer("Angler");
+        windowSeconds(1);
+        plugin.autorod().recordCombat(player.getUniqueId());
+        Thread.sleep(1_100L);
+        assertFalse(plugin.autorod().inCombat(player.getUniqueId()), "the window has expired");
+
+        server.getPluginManager().callEvent(new EntityDamageEvent(player,
+                EntityDamageEvent.DamageCause.KILL,
+                ToxicWater.damageSource(player.getLocation()), 2.0));
+
+        assertFalse(plugin.autorod().inCombat(player.getUniqueId()),
+                "the toxic water hazard must not reopen the window");
+    }
+
+    @Test
+    void theToxicWaterDamageTypeStaysOutOfCombatWhateverCauseIsReported() {
+        PlayerMock player = server.addPlayer("Angler");
+
+        // Paper maps generic_kill to KILL today, but the hazard has to stay
+        // non-combat even on a server that reports a combat-looking cause.
+        server.getPluginManager().callEvent(new EntityDamageEvent(player,
+                EntityDamageEvent.DamageCause.MAGIC,
+                ToxicWater.damageSource(player.getLocation()), 2.0));
+
+        assertFalse(plugin.autorod().inCombat(player.getUniqueId()));
     }
 
     @Test

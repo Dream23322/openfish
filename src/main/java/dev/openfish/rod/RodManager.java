@@ -202,8 +202,8 @@ public final class RodManager implements OpenFishApi {
      * granted a level every {@code rods.xp-per-level} XP, so the same stored
      * total now buys far fewer levels; keep 75% of every player's XP and let
      * each rod re-render from the new level instead of resetting progression.
-     * The stats.yml version records the migration, so a restart or a future
-     * format bump cannot take another 25%. stats.yml is copied first; without
+     * The stored stats version records the migration, so a restart or a future
+     * format bump cannot take another 25%. The stats are exported first; without
      * that backup the migration is skipped and retried on the next boot.
      */
     private void migrateXpCurve() {
@@ -218,7 +218,7 @@ public final class RodManager implements OpenFishApi {
         }
         Path backup = plugin.stats().backupBeforeXpCurveMigration();
         if (backup == null) {
-            plugin.getLogger().severe("Skipping the XP curve migration: stats.yml could not be backed up");
+            plugin.getLogger().severe("Skipping the XP curve migration: the stats could not be backed up");
             return;
         }
         long perLevel = Math.max(1, plugin.config().rodXpPerLevel());
@@ -243,11 +243,11 @@ public final class RodManager implements OpenFishApi {
         // is applied exactly once even if the server stops right after this.
         plugin.stats().markXpCurveMigrated();
         boolean persisted = plugin.stats().saveNow();
-        plugin.getLogger().info("Backed up stats.yml to " + backup.getFileName()
+        plugin.getLogger().info("Backed up the stats to " + backup.getFileName()
                 + " before the XP curve migration");
         plugin.getLogger().info("XP curve migration: kept 75% of the XP of "
                 + changed + " player(s); highest level " + highestOldLevel + " -> " + highestNewLevel
-                + (persisted ? "" : " (kept in memory; the next save retries writing stats.yml)"));
+                + (persisted ? "" : " (kept in memory; the next save retries writing openfish.db)"));
         if (!plugin.config().rodsAutoUpgrade()) {
             plugin.getLogger().info("Rod item levels are left to external progression "
                     + "(rods.auto-upgrade: false); the migration only rescales stored XP");
@@ -400,7 +400,6 @@ public final class RodManager implements OpenFishApi {
     public long addFishingXp(Player player, long amount) {
         XpAward award = applyXp(player, amount);
         notifyLevelAward(player, award);
-        plugin.progressionBars().update(player);
         plugin.achievements().check(player);
         return award.newXp();
     }
@@ -528,6 +527,11 @@ public final class RodManager implements OpenFishApi {
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
+        if (!hasFeature(player, "enchant")) {
+            plugin.messages().send(player, "rod-feature-permission", Map.of("feature", "enchant points"));
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
         if (!hasCustomRod(player)) {
             plugin.messages().send(player, "rod-info-not-owned", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
@@ -564,13 +568,18 @@ public final class RodManager implements OpenFishApi {
     }
 
     private void announceLevelUp(Player player, int level, long xp) {
-        if (plugin.config().compactCatches()) {
-            scheduleCompactLevelUp(player, level);
-        } else {
-            plugin.messages().actionBar(player, "rod-level-up", Map.of(
-                    "level", Integer.toString(level),
-                    "xp", Long.toString(xp)
-            ));
+        // The boss bar owns the ambient level-up moment. Keep the action-bar
+        // fallback for servers that disabled the HUD or cannot render it, so
+        // the level is never silent either way.
+        if (!plugin.config().bossBarEnabled() || !plugin.progressionBars().isAvailable()) {
+            if (plugin.config().compactCatches()) {
+                scheduleCompactLevelUp(player, level);
+            } else {
+                plugin.messages().actionBar(player, "rod-level-up", Map.of(
+                        "level", Integer.toString(level),
+                        "xp", Long.toString(xp)
+                ));
+            }
         }
         plugin.sounds().play(player, UiSound.SUCCESS);
     }
@@ -635,6 +644,9 @@ public final class RodManager implements OpenFishApi {
                 refreshCustomRod(player);
             }
         }
+        // An absolute admin/API set is an override, not an earned level-up:
+        // show the new position but do not pay rank coins, which a caller
+        // could otherwise mint by lowering and raising XP repeatedly.
         plugin.progressionBars().update(player);
         plugin.achievements().check(player);
         return stats.xp();
@@ -1042,7 +1054,9 @@ public final class RodManager implements OpenFishApi {
             }
         }
         int rankLevel = RodRank.nextLevel(level, max);
-        if (rankLevel > 0 && rankLevel < target) {
+        if (rankLevel > 0 && rankLevel <= target) {
+            // A rank is the named milestone; when it shares a level with an
+            // enchant point, show the rank rather than the ordinary point.
             target = rankLevel;
             label = RodRank.forLevel(rankLevel, max).displayName() + " rank";
         }
@@ -1187,19 +1201,28 @@ public final class RodManager implements OpenFishApi {
                 pendingCompactLevels.merge(player.getUniqueId(), reward.newLevel(), Math::max);
                 plugin.sounds().play(player, UiSound.SUCCESS);
             }
-            Integer pendingLevel = pendingCompactLevels.get(player.getUniqueId());
-            if (pendingLevel != null) {
+            // Render first: the first unsupported boss-bar call flips
+            // isAvailable(), and the action-bar fallback has to see that.
+            plugin.progressionBars().update(player);
+            Integer pendingLevel = pendingCompactLevels.remove(player.getUniqueId());
+            if (pendingLevel != null
+                    && (!plugin.config().bossBarEnabled() || !plugin.progressionBars().isAvailable())) {
                 scheduleCompactLevelUp(player, pendingLevel);
             }
-            plugin.progressionBars().update(player);
             if (reward.levelUp()) {
-                handleRankUp(player, reward.oldLevel(), reward.newLevel(), titleShown);
+                handleRankUp(player, reward.oldLevel(), reward.newLevel(),
+                        rankUpTitleAllowed(titleShown));
                 plugin.progressionBars().levelUp(player, reward.oldLevel(), reward.newLevel());
             }
             return;
         }
         notifyAward(player, reward.oldLevel(), reward.newLevel(),
-                getFishingXp(player), reward.rodUpgraded(), titleShown);
+                getFishingXp(player), reward.rodUpgraded(), rankUpTitleAllowed(titleShown));
+    }
+
+    /** The rank title is available only when the catch did not already use one. */
+    static boolean rankUpTitleAllowed(boolean catchTitleShown) {
+        return !catchTitleShown;
     }
 
     public CustomRodItemFactory items() {

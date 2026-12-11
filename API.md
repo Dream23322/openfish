@@ -98,7 +98,7 @@ The level requirements and permissions are configurable:
 - `weight` is an OpenFish enchantment stored in the player's stats (the rod item carries a copy for its tooltip): every level adds 10% to the coin value of junk, so junk sells for double at Weight 10; while the player is sneaking it also adds 5 junk-chance points per level
 - Upgrading from an earlier release replaces the old level-up wording in `messages.rod-level-up` and `messages.rod-level-up-compact` with the bundled text, including a legacy `&`-coded copy in any colour; a message written without the old wording is kept
 - `rods.max-level`, `rods.xp-per-level`, `rods.xp-step-per-level`, `rods.xp-per-kg`, `rods.quality-bonus` control progression; the gap to the next level starts at `rods.xp-per-level` and widens by `rods.xp-step-per-level` (default 75) at every level.
-- Upgrading a server that used the old flat curve runs one migration: stats.yml is copied to `stats-before-xp-curve-<timestamp>.yml` first, every player keeps 75% of their stored XP, and each owned custom rod is re-rendered at the level the new curve grants, so a level 71 rod comes back at level 17 (with the defaults and `rods.max-level` at least 71; a server capped at 30 reports the highest player as level 30). The stats.yml `version` records the migration, so a restart, `/openfish reload`, or a later stats-format bump never takes another 25%. The cut runs whenever OpenFish's stored XP drives progression; with `rods.internal-xp: false` another plugin owns XP and the migration is skipped. Rod item levels are only rewritten when `rods.auto-upgrade` is true, because that setting hands item progression to the external plugin.
+- Upgrading a server that used the old flat curve runs one migration: the stats are exported to `stats-before-xp-curve-<timestamp>.yml` first, every player keeps 75% of their stored XP, and each owned custom rod is re-rendered at the level the new curve grants, so a level 71 rod comes back at level 17 (with the defaults and `rods.max-level` at least 71; a server capped at 30 reports the highest player as level 30). The stored stats `version` in `openfish.db` records the migration, so a restart, `/openfish reload`, or a later stats-format bump never takes another 25%. The cut runs whenever OpenFish's stored XP drives progression; with `rods.internal-xp: false` another plugin owns XP and the migration is skipped. Rod item levels are only rewritten when `rods.auto-upgrade` is true, because that setting hands item progression to the external plugin.
 
 Players spend enchant points, rename their rod and review progression in `/openfish gui`; the old `/openfish rod enchant <lure|luck|weight>` and `/openfish rod name <name>` commands still work.
 
@@ -124,7 +124,7 @@ A global wildcard grants restrictive nodes too, including `openfish.nofish`, but
 
 The autorod area is selected with `/openfish autorod wand`, saved with `/openfish autorod`, and persisted in `autorod.yml`. When a player enters it without a fishing rod, OpenFish gives the player's current custom rod once they have been out of combat for `combat.out-of-combat-seconds`.
 
-Only real combat restarts that window: damage from mobs, players, projectiles and explosions, and damage the player deals. Environmental damage (drowning, falling, cactus, lava, hunger) is ignored so a fisher in the water is never locked out of their rod. Set `autorod.prevent-damage: true` to cancel ordinary damage inside the area.
+Only real combat restarts that window: damage from mobs, players, projectiles and explosions, and damage the player deals. Environmental damage (drowning, falling, cactus, lava, hunger) is ignored so a fisher in the water is never locked out of their rod, and the `spots.toxic-water` hazard never counts as combat. Set `autorod.prevent-damage: true` to cancel ordinary damage inside the area, but only for out-of-combat players who may receive a custom rod; a player who is still in combat, or who is blocked by `openfish.nofish`, still takes damage.
 
 Leaving the area removes the player's OpenFish custom rod and OpenFish fish from their inventory. A full inventory never causes OpenFish to drop a rod; the player is notified and the rod can be requested again after space is available.
 
@@ -143,8 +143,8 @@ catch.
 ## Achievements and legendary finds
 
 `/openfish achievements` (and the Achievements button in `/openfish gui`) opens
-a persistent badge menu. Unlocks are stored in each player's `stats.yml` row
-under `achievements` and are checked after catches, when a rod level or bait
+a persistent badge menu. Unlocks are stored in each player's `openfish.db` row
+and are checked after catches, when a rod level or bait
 upgrade finishes, when XP is set through the API, and when the menu opens. The
 catalog covers the first catch, 10/100/1,000 fish, a Trophy catch, a 10-catch
 streak, rod level 10, fully upgraded bait, and the two legendary finds.
@@ -180,7 +180,7 @@ Every catch is also added to a per-player history capped by
 
 `/openfish leaderboard create <best_streak|level|biggest|total>` places a
 floating top-ten board above the block you are looking at. Boards are stored in
-`leaderboards.yml`, refreshed every `leaderboards.refresh-seconds`, and reuse the
+`openfish.db`, refreshed every `leaderboards.refresh-seconds`, and reuse the
 `stats.leaderboard-size` entry count. `/openfish leaderboard list` lists them,
 `remove` deletes the closest one and `clear` removes them all.
 

@@ -35,12 +35,12 @@ public final class SpotManager {
         byName.clear();
         for (Spot spot : store.load()) {
             if (byId.putIfAbsent(spot.id(), spot) != null) {
-                plugin.getLogger().warning("Duplicate spot id " + spot.id() + " in spots.yml");
+                plugin.getLogger().warning("Duplicate spot id " + spot.id() + " in openfish.db");
                 continue;
             }
             Spot previous = byName.putIfAbsent(spot.name().toLowerCase(Locale.ROOT), spot);
             if (previous != null) {
-                plugin.getLogger().warning("Duplicate spot name '" + spot.name() + "' in spots.yml; id lookup still works");
+                plugin.getLogger().warning("Duplicate spot name '" + spot.name() + "' in openfish.db; id lookup still works");
             }
         }
         plugin.getLogger().info("Loaded " + byId.size() + " fishing spot(s)");

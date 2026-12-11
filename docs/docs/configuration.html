@@ -139,7 +139,7 @@
             <tr><td><code>spots.prevent-overlap</code></td><td><code>true</code></td><td>Reject new spots that overlap an existing one.</td></tr>
             <tr><td><code>spots.allow-bubble-columns</code></td><td><code>true</code></td><td>Treat bubble columns as fishable water.</td></tr>
             <tr><td><code>spots.max-radius</code></td><td><code>24</code></td><td>Maximum radius for circle and square spot creation.</td></tr>
-            <tr><td><code>spots.toxic-water</code></td><td><code>false</code></td><td>Deal one heart per second to players standing in spot water. It is generic kill damage, so armor, Protection and Resistance do not reduce it.</td></tr>
+            <tr><td><code>spots.toxic-water</code></td><td><code>false</code></td><td>Deal one heart per second to players standing in spot water. It is generic kill damage, so armor, Protection and Resistance do not reduce it. The hazard is never counted as combat, so it does not restart the autorod window.</td></tr>
           </tbody>
         </table>
       </div>
@@ -183,7 +183,7 @@
         <table>
           <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
           <tbody>
-            <tr><td><code>autorod.prevent-damage</code></td><td><code>false</code></td><td>Cancel ordinary damage for players standing inside the autorod area.</td></tr>
+            <tr><td><code>autorod.prevent-damage</code></td><td><code>false</code></td><td>Cancel ordinary damage inside the autorod area for out-of-combat players who may receive a custom rod. A player who is still in combat, or who is blocked by <code>openfish.nofish</code>, still takes damage.</td></tr>
             <tr><td><code>autorod.check-interval-ticks</code></td><td><code>40</code></td><td>How often the area checks for players without a rod (40 ticks = 2 seconds).</td></tr>
             <tr><td><code>autorod.max-volume</code></td><td><code>100000</code></td><td>Maximum blocks in the autorod cuboid.</td></tr>
           </tbody>

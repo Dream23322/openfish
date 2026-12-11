@@ -1,8 +1,8 @@
 package dev.openfish.leaderboard;
 
 import dev.openfish.OpenFishPlugin;
+import dev.openfish.db.Database;
 import dev.openfish.stats.StatsManager;
-import dev.openfish.util.FileUtil;
 import dev.openfish.util.TaskGuard;
 import dev.openfish.util.Text;
 import dev.openfish.util.UiSound;
@@ -27,6 +27,9 @@ import org.bukkit.util.Vector;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -42,8 +45,9 @@ import java.util.logging.Level;
  * <p>Each board is a {@link TextDisplay} entity holding the whole top ten as one
  * multi-line component, so it costs a single entity per board and reads exactly
  * like the hologram boards players expect. Boards are stored in
- * {@code leaderboards.yml} and refreshed on a timer; a display that was removed
- * (chunk edits, world tools) is respawned the next time its chunk is loaded.</p>
+ * the {@code leaderboards} table and refreshed on a timer; a display that was
+ * removed (chunk edits, world tools) is respawned the next time its chunk is
+ * loaded.</p>
  */
 public final class LeaderboardManager {
     private static final int MAX_BOARDS = 50;
@@ -55,13 +59,25 @@ public final class LeaderboardManager {
     private static final double BOARD_HALF_WIDTH = 1.5;
     /** Clickable height of a board, in blocks; a full top ten is about 3.25 tall. */
     private static final double BOARD_HEIGHT = 3.5;
-    /** Written when the last board is removed, so the file is never 0 bytes. */
-    private static final String EMPTY_FILE =
-            "# OpenFish leaderboards: none are placed.\n"
-                    + "# Create one with /openfish leaderboard create <type> [world x y z].\n";
+    private static final String META_IMPORTED = "leaderboards_imported";
+    private static final String[] SCHEMA = {
+            Database.metaTable(),
+            """
+            CREATE TABLE IF NOT EXISTS leaderboards (
+                id TEXT PRIMARY KEY,
+                type TEXT NOT NULL,
+                world TEXT NOT NULL,
+                x REAL NOT NULL DEFAULT 0,
+                y REAL NOT NULL DEFAULT 0,
+                z REAL NOT NULL DEFAULT 0,
+                entity TEXT
+            )
+            """
+    };
 
     private final OpenFishPlugin plugin;
-    private final Path file;
+    private final Database database;
+    private final Path legacyFile;
     private final NamespacedKey boardKey;
     private final TaskGuard guard;
     private final Map<String, Board> boards = new LinkedHashMap<>();
@@ -69,19 +85,69 @@ public final class LeaderboardManager {
 
     public LeaderboardManager(OpenFishPlugin plugin) {
         this.plugin = plugin;
-        this.file = plugin.getDataFolder().toPath().resolve("leaderboards.yml");
+        this.database = new Database(plugin);
+        this.legacyFile = plugin.getDataFolder().toPath().resolve("leaderboards.yml");
         this.boardKey = new NamespacedKey(plugin, "leaderboard-id");
         this.guard = new TaskGuard("leaderboard refresh", plugin.getLogger());
     }
 
     public void load() {
         boards.clear();
-        if (!Files.exists(file)) {
-            return;
+        try {
+            database.createSchema(SCHEMA);
+            boards.putAll(readAll());
+            if (boards.isEmpty() && Files.exists(legacyFile) && !legacyImported()) {
+                importLegacy();
+            }
+        } catch (Database.StorageException exception) {
+            plugin.getLogger().log(Level.WARNING,
+                    "Could not read leaderboards from openfish.db; no boards are active", exception);
         }
+        plugin.getLogger().info("Loaded " + boards.size() + " leaderboard(s)");
+    }
+
+    private java.util.Map<String, Board> readAll() {
+        return database.read(connection -> {
+            java.util.Map<String, Board> loaded = new LinkedHashMap<>();
+            try (Statement statement = connection.createStatement();
+                 ResultSet result = statement.executeQuery("SELECT * FROM leaderboards")) {
+                while (result.next()) {
+                    String id = result.getString("id");
+                    LeaderboardType type = LeaderboardType.parse(result.getString("type"));
+                    String world = result.getString("world");
+                    if (type == null || world == null || world.isBlank()) {
+                        plugin.getLogger().warning("Skipping incomplete leaderboard entry " + id);
+                        continue;
+                    }
+                    loaded.put(id, new Board(id, type, world, result.getDouble("x"),
+                            result.getDouble("y"), result.getDouble("z"),
+                            parseEntity(result.getString("entity"))));
+                }
+            }
+            return loaded;
+        });
+    }
+
+    private static UUID parseEntity(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+    }
+
+    private boolean legacyImported() {
+        return "1".equals(database.read(connection -> Database.meta(connection, META_IMPORTED)));
+    }
+
+    /** Reads a leaderboards.yml from an older release once and keeps the file. */
+    private void importLegacy() {
         YamlConfiguration yaml = new YamlConfiguration();
         try {
-            yaml.load(file.toFile());
+            yaml.load(legacyFile.toFile());
         } catch (IOException | InvalidConfigurationException exception) {
             plugin.getLogger().log(Level.WARNING,
                     "Could not read leaderboards.yml; no boards are active", exception);
@@ -102,19 +168,14 @@ public final class LeaderboardManager {
                 plugin.getLogger().warning("Skipping incomplete leaderboard entry " + key);
                 continue;
             }
-            UUID entity = null;
-            String rawEntity = entry.getString("entity");
-            if (rawEntity != null) {
-                try {
-                    entity = UUID.fromString(rawEntity);
-                } catch (IllegalArgumentException exception) {
-                    entity = null;
-                }
-            }
-            boards.put(key, new Board(key, type, world,
-                    entry.getDouble("x"), entry.getDouble("y"), entry.getDouble("z"), entity));
+            boards.put(key, new Board(key, type, world, entry.getDouble("x"),
+                    entry.getDouble("y"), entry.getDouble("z"),
+                    parseEntity(entry.getString("entity"))));
         }
-        plugin.getLogger().info("Loaded " + boards.size() + " leaderboard(s)");
+        if (save()) {
+            plugin.getLogger().info("Imported " + boards.size()
+                    + " leaderboard(s) from leaderboards.yml into openfish.db");
+        }
     }
 
     public void startTask() {
@@ -548,10 +609,33 @@ public final class LeaderboardManager {
 
     private boolean save() {
         try {
-            FileUtil.writeAtomic(file, fileContent());
+            database.write(connection -> {
+                try (Statement statement = connection.createStatement()) {
+                    statement.executeUpdate("DELETE FROM leaderboards");
+                }
+                try (PreparedStatement insert = connection.prepareStatement(
+                        "INSERT INTO leaderboards (id, type, world, x, y, z, entity) "
+                                + "VALUES (?,?,?,?,?,?,?)")) {
+                    for (Board board : boards.values()) {
+                        insert.setString(1, board.id());
+                        insert.setString(2, board.type().name());
+                        insert.setString(3, board.world());
+                        insert.setDouble(4, board.x());
+                        insert.setDouble(5, board.y());
+                        insert.setDouble(6, board.z());
+                        insert.setString(7, board.entityId() == null
+                                ? null : board.entityId().toString());
+                        insert.addBatch();
+                    }
+                    insert.executeBatch();
+                }
+                Database.setMeta(connection, META_IMPORTED, "1");
+                return null;
+            });
             return true;
-        } catch (IOException exception) {
-            plugin.getLogger().log(Level.SEVERE, "Could not write leaderboards.yml", exception);
+        } catch (RuntimeException exception) {
+            plugin.getLogger().log(Level.SEVERE,
+                    "Could not write leaderboards to openfish.db", exception);
             return false;
         }
     }
@@ -657,30 +741,6 @@ public final class LeaderboardManager {
                 display.remove();
             }
         }
-    }
-
-    /**
-     * The file body for the current boards. An empty board set writes an
-     * explanatory comment instead of an empty document, which is what a cleared
-     * file used to look like once every board had been removed.
-     */
-    String fileContent() {
-        if (boards.isEmpty()) {
-            return EMPTY_FILE;
-        }
-        YamlConfiguration yaml = new YamlConfiguration();
-        for (Board board : boards.values()) {
-            String base = "boards." + board.id() + ".";
-            yaml.set(base + "type", board.type().name());
-            yaml.set(base + "world", board.world());
-            yaml.set(base + "x", board.x());
-            yaml.set(base + "y", board.y());
-            yaml.set(base + "z", board.z());
-            if (board.entityId() != null) {
-                yaml.set(base + "entity", board.entityId().toString());
-            }
-        }
-        return yaml.saveToString();
     }
 
     private static final class Board {

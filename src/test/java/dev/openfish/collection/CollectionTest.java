@@ -21,12 +21,15 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The long track: species discovery, personal bests and tier rewards. */
@@ -81,21 +84,72 @@ class CollectionTest extends PluginTestBase {
     }
 
     @Test
-    void completingATierPaysTheTierReward() {
+    void completingATierPaysTheTierRewardOnlyOnce() {
         PlayerMock player = angler();
         PlayerStats stats = statsOf(player);
-        boolean completed = false;
+        List<FishSpecies> tierOne = new ArrayList<>();
         for (FishSpecies species : FishSpecies.values()) {
-            if (species.tier() != 1) {
-                continue;
+            if (species.tier() == 1) {
+                tierOne.add(species);
             }
-            CollectionManager.Result result = plugin.collection().record(player, catchOf(species, 2));
+        }
+
+        boolean completed = false;
+        long lastReward = 0;
+        for (int index = 0; index < tierOne.size(); index++) {
+            long before = stats.coins();
+            CollectionManager.Result result = plugin.collection().record(
+                    player, catchOf(tierOne.get(index), 2));
             completed |= result.tierCompleted();
+            if (index == tierOne.size() - 1) {
+                lastReward = stats.coins() - before;
+            }
         }
 
         assertTrue(completed, "the last tier-1 species has to complete the tier");
+        assertEquals(205, lastReward, "the last catch pays 5 first-catch coins and the 200 tier reward");
         assertEquals(plugin.collection().tierTotal(1), plugin.collection().tierCaught(stats, 1));
         assertTrue(plugin.collection().tierComplete(stats, 1));
+
+        long balance = stats.coins();
+        CollectionManager.Result again = plugin.collection().record(
+                player, catchOf(tierOne.get(tierOne.size() - 1), 3));
+        assertFalse(again.tierCompleted());
+        assertEquals(balance, stats.coins(), "a completed tier must not pay again");
+    }
+
+    @Test
+    void discoveringEverySpeciesUnlocksTheCompleteLogAchievement() {
+        PlayerMock player = angler();
+        for (FishSpecies species : FishSpecies.values()) {
+            plugin.collection().record(player, catchOf(species, 2));
+        }
+
+        plugin.achievements().check(player);
+
+        assertTrue(statsOf(player).hasAchievement(Achievement.COLLECTION_ALL.id()));
+    }
+
+    @Test
+    void statsShowsCollectionProgress() {
+        PlayerMock player = angler();
+        plugin.collection().record(player, catchOf(FishSpecies.COD, 2));
+
+        player.performCommand("openfish stats");
+        String messages = drainMessages(player);
+
+        assertTrue(messages.contains("Collection:"), messages);
+        assertTrue(messages.contains("92"), messages);
+        assertTrue(messages.contains("species"), messages);
+    }
+
+    private String drainMessages(PlayerMock player) {
+        StringBuilder text = new StringBuilder();
+        String message;
+        while ((message = player.nextMessage()) != null) {
+            text.append(message).append('\n');
+        }
+        return text.toString();
     }
 
     @Test
@@ -136,7 +190,33 @@ class CollectionTest extends PluginTestBase {
     }
 
     @Test
-    void aVersionTwoFileLoadsWithoutSpeciesAndIsSavedAsVersionThree() throws Exception {
+    void aMalformedSpeciesRowIsSkippedOnImport() throws Exception {
+        PlayerMock player = angler();
+        UUID uuid = player.getUniqueId();
+        Path file = plugin.getDataFolder().toPath().resolve("stats.yml");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file,
+                "version: 3\n"
+                        + "players:\n"
+                        + "  " + uuid + ":\n"
+                        + "    name: Angler\n"
+                        + "    species:\n"
+                        + "      COD: broken\n"
+                        + "      SALMON:\n"
+                        + "        count: 2\n"
+                        + "        best-kg: 5.0\n",
+                StandardCharsets.UTF_8);
+
+        StatsStore store = new StatsStore(plugin);
+        Map<UUID, PlayerStats> loaded = store.load();
+        assertNotNull(loaded.get(uuid));
+        assertEquals(1, loaded.get(uuid).speciesCount(), "the valid row has to import");
+        assertNotNull(loaded.get(uuid).speciesRecord("SALMON"));
+        assertNull(loaded.get(uuid).speciesRecord("COD"), "the malformed row has to be skipped");
+    }
+
+    @Test
+    void aVersionTwoFileIsSavedAsVersionThree() throws Exception {
         PlayerMock player = angler();
         UUID uuid = player.getUniqueId();
         Path file = plugin.getDataFolder().toPath().resolve("stats.yml");
@@ -154,9 +234,12 @@ class CollectionTest extends PluginTestBase {
         assertNotNull(loaded.get(uuid));
         assertEquals(0, loaded.get(uuid).speciesCount(), "an old file starts with an empty log");
         store.markSchemaCurrent();
+        assertTrue(store.saveNow(loaded.values()));
 
-        String saved = store.toYaml(loaded.values());
-        assertTrue(saved.contains("version: 3"), saved);
+        StatsStore reloaded = new StatsStore(plugin);
+        Map<UUID, PlayerStats> after = reloaded.load();
+        assertEquals(StatsStore.VERSION, reloaded.loadedVersion());
+        assertEquals(10, after.get(uuid).xp());
     }
 
     @Test

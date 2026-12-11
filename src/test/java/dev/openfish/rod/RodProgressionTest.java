@@ -75,6 +75,26 @@ class RodProgressionTest extends PluginTestBase {
     }
 
     @Test
+    void anAdminXpJumpRefreshesTheBarWithoutPayingRankCoins() {
+        PlayerMock player = angler();
+        assertTrue(plugin.rods().giveCustomRod(player));
+        PlayerStats stats = statsOf(player);
+        stats.setXp(plugin.rods().xpForLevel(5));
+        long before = stats.coins();
+
+        plugin.rods().setFishingXp(player, plugin.rods().xpForLevel(6));
+
+        assertEquals(before, stats.coins(), "an absolute setter must not mint rank rewards");
+        assertTrue(stats.xp() >= plugin.rods().xpForLevel(6));
+    }
+
+    @Test
+    void aRankUpTitleIsOnlyAllowedWhenTheCatchDidNotShowOne() {
+        assertTrue(RodManager.rankUpTitleAllowed(false));
+        assertFalse(RodManager.rankUpTitleAllowed(true));
+    }
+
+    @Test
     void theNextUnlockIsTheNearestGoalNotTheFurthestOne() {
         RodManager.Unlock lore = plugin.rods().nextUnlock(4);
         assertNotNull(lore);
@@ -85,6 +105,11 @@ class RodProgressionTest extends PluginTestBase {
         assertNotNull(name);
         assertEquals(10, name.level());
         assertTrue(name.label().contains("name"), name.label());
+
+        RodManager.Unlock rank = plugin.rods().nextUnlock(5);
+        assertNotNull(rank);
+        assertEquals(6, rank.level());
+        assertTrue(rank.label().contains("Angler"), rank.label());
 
         RodManager.Unlock point = plugin.rods().nextUnlock(29);
         assertNotNull(point);
@@ -104,6 +129,22 @@ class RodProgressionTest extends PluginTestBase {
     }
 
     @Test
+    void aFishKeepsTheStreakAndJunkStyleBreakResetsIt() {
+        PlayerMock player = angler();
+        PlayerStats stats = statsOf(player);
+
+        plugin.stats().record(player, catchOf(FishSpecies.COD));
+        plugin.stats().record(player, catchOf(FishSpecies.SALMON));
+        assertEquals(2, stats.currentStreak());
+        assertEquals(2, stats.bestStreak());
+
+        stats.breakStreak();
+
+        assertEquals(0, stats.currentStreak());
+        assertEquals(2, stats.bestStreak(), "the best streak survives the break");
+    }
+
+    @Test
     void respecClearsEveryEnchantAndChargesTheConfiguredCoins() {
         PlayerMock player = angler();
         assertTrue(plugin.rods().giveCustomRod(player));
@@ -120,6 +161,22 @@ class RodProgressionTest extends PluginTestBase {
         assertEquals(0, stats.luckLevel());
         assertEquals(0, stats.weightLevel());
         assertEquals(750, stats.coins(), "the default respec costs 250 coins");
+    }
+
+    @Test
+    void respecNeedsTheEnchantPermissionThatTheGuiAndCommandAdvertise() {
+        PlayerMock player = angler();
+        assertTrue(plugin.rods().giveCustomRod(player));
+        PlayerStats stats = statsOf(player);
+        stats.setXp(plugin.rods().xpForLevel(20));
+        stats.setLureLevel(2);
+        stats.addCoins(1_000);
+        player.addAttachment(plugin, "openfish.rod.enchant", false);
+
+        assertFalse(plugin.rods().respecEnchants(player));
+
+        assertEquals(2, stats.lureLevel());
+        assertEquals(1_000, stats.coins());
     }
 
     @Test

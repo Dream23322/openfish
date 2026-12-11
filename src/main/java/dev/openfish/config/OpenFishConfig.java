@@ -85,7 +85,7 @@ public final class OpenFishConfig {
         integer("anticheat.afk-kicks-before-punish", 2, 1, 20, "AFK kicks needed before anticheat.afk-punish-command runs.");
         text("anticheat.afk-punish-command", "ban %player% 10m Automated Fishing", "Console command run after the AFK kick limit; %player% is replaced.");
 
-        bool("autorod.prevent-damage", false, "Cancel damage for players inside the autorod area.");
+        bool("autorod.prevent-damage", false, "Cancel ordinary damage for out-of-combat players who may receive a rod inside the autorod area.");
         integer("autorod.check-interval-ticks", 40, 10, 200, "How often the autorod area checks for players without a rod.");
         integer("autorod.max-volume", 100000, 1, 1000000, "Maximum blocks in the autorod cuboid.");
 

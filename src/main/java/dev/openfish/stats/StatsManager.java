@@ -2,11 +2,9 @@ package dev.openfish.stats;
 
 import dev.openfish.OpenFishPlugin;
 import dev.openfish.fishing.Catch;
-import dev.openfish.fishing.SizeTier;
 import dev.openfish.util.Fmt;
 import org.bukkit.entity.Player;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -16,7 +14,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.logging.Level;
 
 public final class StatsManager {
     private final OpenFishPlugin plugin;
@@ -43,14 +40,14 @@ public final class StatsManager {
         return store.isReadOnly();
     }
 
-    /** Version the loaded stats.yml was written with. */
+    /** Version the loaded stats were written with. */
     public int loadedVersion() {
         return store.loadedVersion();
     }
 
     /**
-     * Copies stats.yml before the one-time XP curve migration. Returns the
-     * backup path, or null when it could not be made.
+     * Exports the stats to a YAML file before the one-time XP curve migration.
+     * Returns the backup path, or null when it could not be made.
      */
     public Path backupBeforeXpCurveMigration() {
         return store.backup("stats-before-xp-curve");
@@ -132,7 +129,7 @@ public final class StatsManager {
         // Any fish keeps a streak alive; only junk breaks it (handled by the
         // fishing listener). The streak is now a multiplier, so it is a
         // property of the whole fishing session rather than a trophy roll.
-        PlayerStats.RecordUpdate update = stats.add(record, player.getName(), true,
+        PlayerStats.RecordUpdate update = stats.add(record, player.getName(),
                 plugin.config().historySize());
         dirty.set(true);
         return update;
@@ -202,32 +199,20 @@ public final class StatsManager {
         if (!dirty.compareAndSet(true, false)) {
             return;
         }
-        String content = store.toYaml(snapshot());
-        if (content == null) {
-            dirty.set(true);
-            return;
-        }
-        store.writeAsync(content, () -> dirty.set(true));
+        store.writeAsync(snapshot(), () -> dirty.set(true));
     }
 
-    /** Writes immediately; false means the file was not updated. */
+    /** Writes immediately; false means the database was not updated. */
     public boolean saveNow() {
         dirty.set(false);
         if (store.isReadOnly()) {
             return false;
         }
-        String content = store.toYaml(snapshot());
-        if (content == null) {
-            return false;
-        }
-        try {
-            store.writeNow(content);
-            return true;
-        } catch (IOException exception) {
+        if (!store.saveNow(snapshot())) {
             dirty.set(true);
-            plugin.getLogger().log(Level.SEVERE, "Could not write stats.yml", exception);
             return false;
         }
+        return true;
     }
 
     public Collection<PlayerStats> snapshot() {
