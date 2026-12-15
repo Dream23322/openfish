@@ -66,7 +66,7 @@
       <h3>Which Java version?</h3>
       <p>Java 21 or newer. If the server refuses to load the jar, check the Java version the server process is actually using, not just what is installed.</p>
 
-      <h3>Why is the jar named <code>OpenFish-1.1.0.jar</code>?</h3>
+      <h3>Why is the jar named <code>OpenFish-1.2.0.jar</code>?</h3>
       <p>Maven builds it from the project version. Renaming the file is safe; the plugin name and data folder come from <code>plugin.yml</code>.</p>
 
       <h2 id="fishing">Fishing and catches</h2>
@@ -115,13 +115,13 @@
       <h3>My enchantments disappeared</h3>
       <p>
         A rod cannot keep more enchant levels than the stored-XP level pays for. After an XP
-        cut, an API call that lowers XP, or a config change, the rod's Lure, Luck and Weight
+        cut, an API call that lowers XP, or a config change, the rod's Lure, Luck, Weight and Multi-Hook
         are reset and the level's whole pool becomes available again. This is intentional, and
         the player receives a chat notice.
       </p>
 
       <h3>Can a custom rod be enchanted at a table or with <code>/enchant</code>?</h3>
-      <p>No. Use <code>/openfish rod enchant &lt;lure|luck|weight&gt;</code> or the rod menu. An anvil may repair or safely rename a rod, but it cannot add or replace enchantments.</p>
+      <p>No. Use <code>/openfish rod enchant &lt;lure|luck|weight|multi&gt;</code> or the rod menu. An anvil may repair or safely rename a rod, but it cannot add or replace enchantments.</p>
 
       <h2 id="autorod">Autorod</h2>
 
@@ -194,7 +194,7 @@
       <p><code>openfish.db</code> (or the configured MySQL database) could not be opened or read. OpenFish keeps the database untouched and refuses to overwrite it. Fix or restore the database file, then restart. A legacy <code>stats.yml</code> that fails to parse triggers the same read-only state during its one-time import.</p>
 
       <h3>How do I reset one player's rod?</h3>
-      <p>Use <code>/openfish rod setxp &lt;player&gt; 0</code>. The stored-XP level returns to 1 and any over-budget enchantments are repaired. There is no admin command for setting a coin balance; use the API if you need one.</p>
+      <p>Use <code>/openfish rod setxp &lt;player&gt; 0</code>. It also works for offline players by stored name. The stored-XP level returns to 1 and any over-budget enchantments are repaired. There is no admin command for setting a coin balance; use the API if you need one.</p>
 
       <h3>Where are the backups?</h3>
       <p>Only the one-time XP curve migration writes one: <code>stats-before-xp-curve-&lt;timestamp&gt;.yml</code> in the plugin folder.</p>

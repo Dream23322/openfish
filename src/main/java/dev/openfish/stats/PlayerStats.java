@@ -3,10 +3,12 @@ package dev.openfish.stats;
 import dev.openfish.fishing.Bait;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -16,7 +18,9 @@ public final class PlayerStats {
      * Absolute storage ceiling. The configured {@code rods.max-enchant-level}
      * is enforced where points are spent, so a lowered cap never rewrites data.
      */
-    private static final int MAX_ENCHANT_LEVEL = 50;
+    public static final int MAX_ENCHANT_LEVEL = 50;
+    /** Highest stored outfit color index; the palette has ten colors. */
+    public static final int MAX_OUTFIT_COLOR = 9;
 
     private final UUID uuid;
     private String name;
@@ -31,6 +35,12 @@ public final class PlayerStats {
     private int lureLevel;
     private int luckLevel;
     private int weightLevel;
+    private int multiHookLevel;
+    private int outfitColor;
+    private String outfitTrim = "";
+    private String outfitStyle = "classic";
+    private final Set<String> ownedTrims = new LinkedHashSet<>();
+    private final Set<String> ownedStyles = new LinkedHashSet<>(Set.of("classic"));
     private int baitLevel;
     private boolean alertsEnabled;
     private long coins;
@@ -113,6 +123,8 @@ public final class PlayerStats {
         this.lureLevel = Math.max(0, Math.min(MAX_ENCHANT_LEVEL, lureLevel));
         this.luckLevel = Math.max(0, Math.min(MAX_ENCHANT_LEVEL, luckLevel));
         this.weightLevel = Math.max(0, Math.min(MAX_ENCHANT_LEVEL, weightLevel));
+        this.multiHookLevel = 0;
+        this.outfitColor = 0;
         this.baitLevel = Math.max(1, Math.min(Bait.MAX_LEVEL, baitLevel));
         this.alertsEnabled = alertsEnabled;
         this.coins = Math.max(0, coins);
@@ -236,6 +248,90 @@ public final class PlayerStats {
 
     public void setWeightLevel(int weightLevel) {
         this.weightLevel = Math.max(0, Math.min(MAX_ENCHANT_LEVEL, weightLevel));
+    }
+
+    /** Multi-Hook is the fourth rod enchant; it unlocks after prestige 1. */
+    public int multiHookLevel() {
+        return multiHookLevel;
+    }
+
+    public void setMultiHookLevel(int multiHookLevel) {
+        this.multiHookLevel = Math.max(0, Math.min(MAX_ENCHANT_LEVEL, multiHookLevel));
+    }
+
+    /** Stored outfit color index, 0 (brown) through 9 (purple). */
+    public int outfitColor() {
+        return outfitColor;
+    }
+
+    public void setOutfitColor(int outfitColor) {
+        this.outfitColor = Math.max(0, Math.min(MAX_OUTFIT_COLOR, outfitColor));
+    }
+
+    /** Selected trim id, or an empty string for no trim. */
+    public String outfitTrim() {
+        return outfitTrim;
+    }
+
+    public void setOutfitTrim(String outfitTrim) {
+        this.outfitTrim = outfitTrim == null ? "" : outfitTrim.trim().toLowerCase(Locale.ROOT);
+    }
+
+    /** Selected outfit style id; classic is always owned. */
+    public String outfitStyle() {
+        return outfitStyle;
+    }
+
+    public void setOutfitStyle(String outfitStyle) {
+        String value = outfitStyle == null ? "" : outfitStyle.trim().toLowerCase(Locale.ROOT);
+        this.outfitStyle = value.isEmpty() ? "classic" : value;
+    }
+
+    public Set<String> ownedTrims() {
+        return Collections.unmodifiableSet(new LinkedHashSet<>(ownedTrims));
+    }
+
+    public boolean ownsTrim(String id) {
+        return id != null && ownedTrims.contains(id.trim().toLowerCase(Locale.ROOT));
+    }
+
+    public void unlockTrim(String id) {
+        if (id != null && !id.isBlank()) {
+            ownedTrims.add(id.trim().toLowerCase(Locale.ROOT));
+        }
+    }
+
+    public void setOwnedTrims(Collection<String> ids) {
+        ownedTrims.clear();
+        if (ids != null) {
+            for (String id : ids) {
+                unlockTrim(id);
+            }
+        }
+    }
+
+    public Set<String> ownedStyles() {
+        return Collections.unmodifiableSet(new LinkedHashSet<>(ownedStyles));
+    }
+
+    public boolean ownsStyle(String id) {
+        return id != null && ownedStyles.contains(id.trim().toLowerCase(Locale.ROOT));
+    }
+
+    public void unlockStyle(String id) {
+        if (id != null && !id.isBlank()) {
+            ownedStyles.add(id.trim().toLowerCase(Locale.ROOT));
+        }
+    }
+
+    public void setOwnedStyles(Collection<String> ids) {
+        ownedStyles.clear();
+        ownedStyles.add("classic");
+        if (ids != null) {
+            for (String id : ids) {
+                unlockStyle(id);
+            }
+        }
     }
 
     public int baitLevel() {

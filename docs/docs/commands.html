@@ -74,7 +74,12 @@
             <tr>
               <td><code>/openfish gui</code></td>
               <td>—</td>
-              <td>Open the player menu: rod overview, enchant points, bait, junk selling, catch history and leaderboards.</td>
+              <td>Open the player menu: progression tree, rod overview, enchant points, bait, junk selling, catch history and leaderboards.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish outfit</code></td>
+              <td>—</td>
+              <td>Open the prestige outfit editor: colors, trims, styles, a free replacement set and the outfit store. Unlocks after the first prestige.</td>
             </tr>
             <tr>
               <td><code>/openfish stats</code></td>
@@ -89,7 +94,7 @@
             <tr>
               <td><code>/openfish rod info</code></td>
               <td>—</td>
-              <td>Show level, XP, name, lore, enchant levels and the enchant-point pool.</td>
+              <td>Show level, XP, name, lore, enchant levels, Multi-Hook and the enchant-point pool.</td>
             </tr>
             <tr>
               <td><code>/openfish rod name &lt;name&gt;</code></td>
@@ -102,14 +107,14 @@
               <td>Set the rod lore after <code>rods.lore-level</code> (default 5). Use <code>reset</code> to clear. Plain text only.</td>
             </tr>
             <tr>
-              <td><code>/openfish rod enchant &lt;lure|luck|weight&gt;</code></td>
+              <td><code>/openfish rod enchant &lt;lure|luck|weight|multi&gt;</code></td>
               <td><code>openfish.rod.enchant</code></td>
-              <td>Spend one enchant point on Lure, Luck of the Sea or Weight.</td>
+              <td>Spend one enchant point on Lure, Luck of the Sea, Weight or Multi-Hook. Multi-Hook unlocks after the first prestige.</td>
             </tr>
             <tr>
               <td><code>/openfish rod respec</code></td>
               <td><code>openfish.rod.enchant</code></td>
-              <td>Clear Lure, Luck and Weight for <code>rods.respec-cost</code> coins and return every point to the pool. The rod menu's reset button does the same after a second click.</td>
+              <td>Clear Lure, Luck, Weight and Multi-Hook for <code>rods.respec-cost</code> coins and return every point to the pool. The rod menu's reset button does the same after a second click.</td>
             </tr>
             <tr>
               <td><code>/openfish quests</code></td>
@@ -119,7 +124,7 @@
             <tr>
               <td><code>/openfish prestige</code></td>
               <td>—</td>
-              <td>At the level cap: start the track again with a star. XP and the three enchants reset, the prestige coin reward is paid, and every level of the next run needs more XP.</td>
+              <td>At the level cap: start the track again with a star. XP and all four enchants reset, the prestige coin reward is paid, every level of the next run needs more XP, and the prestige adds bonus enchant points and raises the enchant level cap. The first prestige also unlocks the fishing outfit and Multi-Hook.</td>
             </tr>
             <tr>
               <td><code>/openfish alerts</code></td>
@@ -198,7 +203,7 @@
             </tr>
             <tr>
               <td><code>/openfish rod setxp &lt;player&gt; &lt;0-100000000&gt;</code></td>
-              <td>Set stored fishing XP directly. Useful for testing and event recovery.</td>
+              <td>Set stored fishing XP directly. Works for offline players by name. Useful for testing and event recovery.</td>
             </tr>
             <tr>
               <td><code>/openfish rod list</code></td>

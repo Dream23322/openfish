@@ -9,6 +9,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 public final class ItemBuilder {
     private final NamespacedKey actionKey;
@@ -21,6 +22,12 @@ public final class ItemBuilder {
 
     public ItemStack build(Material material, String name, List<String> lore,
                            String action, String arg, boolean glint) {
+        return build(material, name, lore, action, arg, glint, null);
+    }
+
+    public ItemStack build(Material material, String name, List<String> lore,
+                           String action, String arg, boolean glint,
+                           Consumer<ItemMeta> customizer) {
         ItemStack stack = new ItemStack(material);
         ItemMeta meta = stack.getItemMeta();
         meta.displayName(Text.parse(name));
@@ -36,6 +43,9 @@ public final class ItemBuilder {
         }
         if (arg != null) {
             meta.getPersistentDataContainer().set(argKey, PersistentDataType.STRING, arg);
+        }
+        if (customizer != null) {
+            customizer.accept(meta);
         }
         stack.setItemMeta(meta);
         return stack;

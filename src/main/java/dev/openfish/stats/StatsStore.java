@@ -68,7 +68,13 @@ public final class StatsStore {
                 current_streak INTEGER NOT NULL DEFAULT 0,
                 best_streak INTEGER NOT NULL DEFAULT 0,
                 prestige INTEGER NOT NULL DEFAULT 0,
-                quests_completed INTEGER NOT NULL DEFAULT 0
+                quests_completed INTEGER NOT NULL DEFAULT 0,
+                multi_hook_level INTEGER NOT NULL DEFAULT 0,
+                outfit_color INTEGER NOT NULL DEFAULT 0,
+                outfit_trim TEXT NOT NULL DEFAULT '',
+                outfit_style TEXT NOT NULL DEFAULT 'classic',
+                owned_trims TEXT NOT NULL DEFAULT '',
+                owned_styles TEXT NOT NULL DEFAULT 'classic'
             ){{suffix}}
             """,
             """
@@ -133,8 +139,9 @@ public final class StatsStore {
     private static final String INSERT_PLAYER =
             "INSERT INTO players (uuid, name, total_fish, total_weight, xp, rod_name, rod_lore, "
                     + "lure_level, luck_level, weight_level, bait_level, alerts_enabled, coins, "
-                    + "current_streak, best_streak, prestige, quests_completed) "
-                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                    + "current_streak, best_streak, prestige, quests_completed, multi_hook_level, "
+                    + "outfit_color, outfit_trim, outfit_style, owned_trims, owned_styles) "
+                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
     private static final String INSERT_RECORD =
             "INSERT INTO player_records (uuid, kind, species, species_name, weight, length, "
                     + "spot_id, spot_name, caught_at, special) VALUES (?,?,?,?,?,?,?,?,?,?)";
@@ -173,6 +180,12 @@ public final class StatsStore {
             // column; CREATE TABLE IF NOT EXISTS cannot add it afterwards.
             database.addColumn("players", "prestige", "INTEGER NOT NULL DEFAULT 0");
             database.addColumn("players", "quests_completed", "INTEGER NOT NULL DEFAULT 0");
+            database.addColumn("players", "multi_hook_level", "INTEGER NOT NULL DEFAULT 0");
+            database.addColumn("players", "outfit_color", "INTEGER NOT NULL DEFAULT 0");
+            database.addColumn("players", "outfit_trim", "TEXT NOT NULL DEFAULT ''");
+            database.addColumn("players", "outfit_style", "TEXT NOT NULL DEFAULT 'classic'");
+            database.addColumn("players", "owned_trims", "TEXT NOT NULL DEFAULT ''");
+            database.addColumn("players", "owned_styles", "TEXT NOT NULL DEFAULT 'classic'");
             result.putAll(readAll());
             loadedVersion = readVersion();
             if (result.isEmpty() && Files.exists(legacyFile) && !legacyImported()) {
@@ -312,6 +325,12 @@ public final class StatsStore {
                     insertPlayer.setInt(15, stats.bestStreak());
                     insertPlayer.setInt(16, stats.prestige());
                     insertPlayer.setInt(17, stats.questsCompleted());
+                    insertPlayer.setInt(18, stats.multiHookLevel());
+                    insertPlayer.setInt(19, stats.outfitColor());
+                    insertPlayer.setString(20, stats.outfitTrim());
+                    insertPlayer.setString(21, stats.outfitStyle());
+                    insertPlayer.setString(22, join(stats.ownedTrims()));
+                    insertPlayer.setString(23, join(stats.ownedStyles()));
                     insertPlayer.addBatch();
 
                     bindRecord(insertRecord, id, "biggest", stats.biggest());
@@ -457,7 +476,7 @@ public final class StatsStore {
                 while (result.next()) {
                     UUID uuid = UUID.fromString(result.getString("uuid"));
                     String base = uuid + "|";
-                    players.put(uuid, new PlayerStats(
+                    PlayerStats stats = new PlayerStats(
                             uuid,
                             result.getString("name"),
                             result.getInt("total_fish"),
@@ -482,7 +501,14 @@ public final class StatsStore {
                             result.getInt("prestige"),
                             quests.getOrDefault(uuid, Map.of()),
                             result.getInt("quests_completed")
-                    ));
+                    );
+                    stats.setMultiHookLevel(result.getInt("multi_hook_level"));
+                    stats.setOutfitColor(result.getInt("outfit_color"));
+                    stats.setOutfitTrim(result.getString("outfit_trim"));
+                    stats.setOutfitStyle(result.getString("outfit_style"));
+                    stats.setOwnedTrims(csv(result.getString("owned_trims")));
+                    stats.setOwnedStyles(csv(result.getString("owned_styles")));
+                    players.put(uuid, stats);
                 }
             }
             return players;
@@ -598,6 +624,12 @@ public final class StatsStore {
                         readQuests(section),
                         section.getInt("quests-completed", 0)
                 );
+                stats.setMultiHookLevel(section.getInt("multi-hook-level", 0));
+                stats.setOutfitColor(section.getInt("outfit-color", 0));
+                stats.setOutfitTrim(section.getString("outfit-trim", ""));
+                stats.setOutfitStyle(section.getString("outfit-style", "classic"));
+                stats.setOwnedTrims(section.getStringList("owned-trims"));
+                stats.setOwnedStyles(section.getStringList("owned-styles"));
                 result.put(uuid, stats);
             } catch (RuntimeException exception) {
                 plugin.getLogger().warning("Skipping invalid stats entry " + key + ": "
@@ -729,6 +761,23 @@ public final class StatsStore {
         return value == null ? fallback : String.valueOf(value);
     }
 
+    private static List<String> csv(String value) {
+        if (value == null || value.isBlank()) {
+            return List.of();
+        }
+        List<String> result = new ArrayList<>();
+        for (String part : value.split(",")) {
+            if (!part.isBlank()) {
+                result.add(part.trim());
+            }
+        }
+        return result;
+    }
+
+    private static String join(Set<String> values) {
+        return String.join(",", values);
+    }
+
     private static double doubleValue(Object value) {
         return value instanceof Number number ? number.doubleValue() : 0;
     }
@@ -762,6 +811,14 @@ public final class StatsStore {
             yaml.set(base + "lure-level", stats.lureLevel());
             yaml.set(base + "luck-level", stats.luckLevel());
             yaml.set(base + "weight-level", stats.weightLevel());
+            yaml.set(base + "multi-hook-level", stats.multiHookLevel());
+            yaml.set(base + "outfit-color", stats.outfitColor());
+            yaml.set(base + "outfit-trim", stats.outfitTrim());
+            yaml.set(base + "outfit-style", stats.outfitStyle());
+            if (!stats.ownedTrims().isEmpty()) {
+                yaml.set(base + "owned-trims", new ArrayList<>(stats.ownedTrims()));
+            }
+            yaml.set(base + "owned-styles", new ArrayList<>(stats.ownedStyles()));
             yaml.set(base + "bait-level", stats.baitLevel());
             yaml.set(base + "alerts-enabled", stats.alertsEnabled());
             if (!stats.unlockedAchievements().isEmpty()) {

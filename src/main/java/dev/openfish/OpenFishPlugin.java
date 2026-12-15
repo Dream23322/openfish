@@ -21,6 +21,7 @@ import dev.openfish.gui.GuiListener;
 import dev.openfish.leaderboard.LeaderboardListener;
 import dev.openfish.leaderboard.LeaderboardManager;
 import dev.openfish.gui.GuiManager;
+import dev.openfish.outfit.OutfitManager;
 import dev.openfish.quest.QuestManager;
 import dev.openfish.rod.RodListener;
 import dev.openfish.rod.RodManager;
@@ -46,6 +47,7 @@ public class OpenFishPlugin extends JavaPlugin {
     private StatsManager stats;
     private AchievementManager achievements;
     private CollectionManager collection;
+    private OutfitManager outfits;
     private RodManager rods;
     private ProgressionBarManager progressionBars;
     private AutorodManager autorod;
@@ -90,6 +92,7 @@ public class OpenFishPlugin extends JavaPlugin {
         // it loads.
         quests = new QuestManager(this);
         quests.load();
+        outfits = new OutfitManager(this);
         rods = new RodManager(this);
         rods.load();
         quests.startTask();
@@ -167,6 +170,9 @@ public class OpenFishPlugin extends JavaPlugin {
         if (quests != null) {
             quests.reload();
         }
+        if (rods != null) {
+            rods.refreshCustomRodTooltips();
+        }
     }
 
     @Override
@@ -221,6 +227,10 @@ public class OpenFishPlugin extends JavaPlugin {
 
     public CollectionManager collection() {
         return collection;
+    }
+
+    public OutfitManager outfits() {
+        return outfits;
     }
 
     public RodManager rods() {

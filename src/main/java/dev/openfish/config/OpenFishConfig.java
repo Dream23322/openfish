@@ -96,9 +96,10 @@ public final class OpenFishConfig {
         integer("rods.max-level", 30, 1, 200, "Maximum custom fishing rod level; above 100 the abyssal ranks continue.");
         integer("rods.abyssal-unlock-level", 100, 1, 200, "Rod level needed to buy abyssal bait (levels 6-8) for fish tiers 11-15; set it above rods.max-level to keep abyssal bait locked.");
         decimal("rods.tier-xp-bonus", 0.2, 0, 2, "Extra XP fraction per fish tier above tier 1, so rare species are worth leveling for.");
+        decimal("rods.lure-rng-per-step", 0.0025, 0, 1, "RNG tuning gained per Lure level per catch streak step; it slowly raises rare fish, catch tier and junk-reduction odds until the tuning reaches 1.0.");
         integer("rods.rank-reward-coins", 150, 0, 100000, "Coins awarded each time the rod reaches a new named rank (every fifth level by default).");
         bool("rods.broadcast-ranks", false, "Broadcast rank-ups to the whole server.");
-        integer("rods.respec-cost", 250, 0, 100000, "Coins needed to reset Lure, Luck and Weight and free the whole enchant point pool.");
+        integer("rods.respec-cost", 250, 0, 100000, "Coins needed to reset Lure, Luck, Weight and Multi-Hook and free the whole enchant point pool.");
         integer("rods.xp-per-level", 250, 1, 100000, "XP needed to reach level 2; each later level adds this much plus the step below.");
         integer("rods.xp-step-per-level", 75, 0, 10000, "Extra XP added to the gap to the next custom rod level at each level.");
         decimal("rods.xp-per-kg", 4, 0, 100, "Bonus fishing XP per kilogram.");
@@ -106,15 +107,21 @@ public final class OpenFishConfig {
         decimal("rods.quality-bonus", 0.5, 0, 2, "Extra XP fraction at a quality 100 spot.");
         integer("rods.lore-level", 5, 1, 100, "Level required to edit the custom rod lore.");
         integer("rods.name-level", 10, 1, 100, "Level required to edit the custom rod name.");
-        integer("rods.max-enchant-level", 10, 1, 50, "Highest level Lure, Luck of the Sea or Weight can reach on a custom rod.");
-        integer("rods.enchant-point-every", 2, 1, 100, "Every N rod levels grants one fishing-enchant point (up to three per max-enchant-level).");
+        integer("rods.max-enchant-level", 10, 1, 50, "Base highest level Lure, Luck of the Sea, Weight or Multi-Hook can reach on a custom rod, before prestige bonuses.");
+        integer("rods.enchant-point-every", 2, 1, 100, "Every N rod levels grants one fishing-enchant point; each prestige also adds rods.prestige-enchant-points.");
         integer("rods.level-cost-base", 100, 0, 100000, "Coins needed to buy the first rod level with junk money.");
         integer("rods.level-cost-per-level", 50, 0, 100000, "Extra coins added to the price of each rod level above the first.");
         integer("rods.max-prestige", 10, 0, 100, "Prestiges allowed after the level cap; 0 turns prestige off.");
         decimal("rods.prestige-xp-step", 0.25, 0, 10, "Extra XP fraction every level needs per prestige, so each prestige is longer than the last.");
         decimal("rods.prestige-xp-bonus", 0.10, 0, 1, "Extra catch XP fraction per prestige, so a prestige pays back while it takes longer.");
+        integer("rods.prestige-enchant-points", 3, 0, 50, "Extra enchant points added to the rod's pool per prestige; the bonus is available right away and lasts through the run.");
+        integer("rods.prestige-enchant-level", 1, 0, 10, "Extra maximum level for Lure, Luck of the Sea, Weight and Multi-Hook per prestige, so the bonus enchant points have room to be spent (capped at 50).");
         integer("rods.prestige-reward-coins", 5000, 0, 10000000, "Coins awarded when a rod prestiges.");
         bool("rods.broadcast-prestige", false, "Broadcast every prestige to the whole server.");
+        integer("rods.multi-hook-max-level", 20, 0, 50, "Highest Multi-Hook level; 0 disables it. Multi-Hook unlocks after the first prestige.");
+        decimal("rods.multi-hook-chance-per-level", 0.05, 0, 1, "Chance for a second fish per Multi-Hook level; at 1.0 every catch brings two fish.");
+
+        bool("outfit.enabled", true, "Enable the prestige fishing outfit, its colors, trims, styles and editor.");
 
         bool("feedback.boss-bar", true, "Show the Hypixel-style fishing level and streak bar at the top of the screen.");
         integer("feedback.boss-bar-seconds", 8, 0, 300, "Seconds the boss bar stays after XP changes; 0 keeps it visible until logout.");
@@ -293,6 +300,9 @@ public final class OpenFishConfig {
         crossValidate(path, normalized);
         setting.writer().accept(raw(), normalized);
         plugin.saveConfig();
+        if (plugin.rods() != null) {
+            plugin.rods().refreshCustomRodTooltips();
+        }
         return normalized;
     }
 
@@ -609,6 +619,11 @@ public final class OpenFishConfig {
         return clamp(raw().getDouble("rods.quality-bonus", 0.5), 0, 2);
     }
 
+    /** RNG tuning a Lure level gains for each catch streak step, up to 1.0. */
+    public double rodLureRngPerStep() {
+        return clamp(raw().getDouble("rods.lure-rng-per-step", 0.0025), 0, 1);
+    }
+
     public int rodLoreLevel() {
         return clamp(raw().getInt("rods.lore-level", 5), 1, 100);
     }
@@ -623,6 +638,14 @@ public final class OpenFishConfig {
 
     public int rodEnchantPointEvery() {
         return clamp(raw().getInt("rods.enchant-point-every", 2), 1, 100);
+    }
+
+    public int rodPrestigeEnchantPoints() {
+        return clamp(raw().getInt("rods.prestige-enchant-points", 3), 0, 50);
+    }
+
+    public int rodPrestigeEnchantLevel() {
+        return clamp(raw().getInt("rods.prestige-enchant-level", 1), 0, 10);
     }
 
     public long rodLevelCostBase() {
@@ -651,6 +674,18 @@ public final class OpenFishConfig {
 
     public boolean rodBroadcastPrestige() {
         return raw().getBoolean("rods.broadcast-prestige", false);
+    }
+
+    public int rodMultiHookMaxLevel() {
+        return clamp(raw().getInt("rods.multi-hook-max-level", 20), 0, 50);
+    }
+
+    public double rodMultiHookChancePerLevel() {
+        return clamp(raw().getDouble("rods.multi-hook-chance-per-level", 0.05), 0, 1);
+    }
+
+    public boolean outfitEnabled() {
+        return raw().getBoolean("outfit.enabled", true);
     }
 
     public boolean bossBarEnabled() {

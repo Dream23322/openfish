@@ -76,7 +76,7 @@ mvn install</code></pre>
       <pre><code>&lt;dependency&gt;
   &lt;groupId&gt;dev.openfish&lt;/groupId&gt;
   &lt;artifactId&gt;openfish&lt;/artifactId&gt;
-  &lt;version&gt;1.1.0&lt;/version&gt;
+  &lt;version&gt;1.2.0&lt;/version&gt;
   &lt;scope&gt;provided&lt;/scope&gt;
 &lt;/dependency&gt;</code></pre>
 
@@ -84,7 +84,7 @@ mvn install</code></pre>
 
       <pre><code># plugin.yml
 name: MyFishingPlugin
-version: 1.1.0
+version: 1.2.0
 main: com.example.fishing.MyFishingPlugin
 api-version: '1.21'
 depend: [OpenFish]</code></pre>
@@ -172,7 +172,7 @@ if (api.getCustomRod(player).level() != level) {
             <tr><td><code>refreshCustomRod(Player)</code></td><td><code>boolean</code></td><td>Re-renders owned rods from stored stats, including the stored-XP level.</td></tr>
             <tr><td><code>setCustomName(Player, String)</code></td><td><code>boolean</code></td><td>Needs access, <code>openfish.rod.name</code> and <code>rods.name-level</code>. Empty string resets.</td></tr>
             <tr><td><code>setCustomLore(Player, String)</code></td><td><code>boolean</code></td><td>Needs access, <code>openfish.rod.lore</code> and <code>rods.lore-level</code>. Empty string resets.</td></tr>
-            <tr><td><code>addRodEnchant(Player, String)</code></td><td><code>boolean</code></td><td>Spends one point on <code>lure</code>, <code>luck</code> or <code>weight</code>.</td></tr>
+            <tr><td><code>addRodEnchant(Player, String)</code></td><td><code>boolean</code></td><td>Spends one point on <code>lure</code>, <code>luck</code>, <code>weight</code> or <code>multi</code>. Multi-Hook unlocks after the first prestige.</td></tr>
             <tr><td><code>featurePermission(String)</code></td><td><code>String</code></td><td>Maps <code>name</code>, <code>lore</code> or <code>enchant</code> to its permission node; other values throw <code>IllegalArgumentException</code>.</td></tr>
           </tbody>
         </table>
@@ -190,8 +190,8 @@ if (api.getCustomRod(player).level() != level) {
             <tr><td><code>getCoins(Player)</code><br><code>getCoins(UUID)</code></td><td><code>long</code></td><td>Junk-coin balance, or 0 when no record exists.</td></tr>
             <tr><td><code>addCoins(Player, long)</code></td><td><code>long</code></td><td>Adds coins and returns the new balance. Negative amounts are ignored; the balance saturates at <code>Long.MAX_VALUE</code>.</td></tr>
             <tr><td><code>spendCoins(Player, long)</code></td><td><code>boolean</code></td><td>True when the balance covers the amount. Zero is a successful no-op; negative amounts return false.</td></tr>
-            <tr><td><code>getBaitLevel(Player)</code><br><code>getBaitLevel(UUID)</code></td><td><code>int</code></td><td>Bait level 1-5; unknown players read as 1.</td></tr>
-            <tr><td><code>getBaitUpgradeCost(Player)</code></td><td><code>long</code></td><td>Next bait upgrade cost, or 0 at level 5.</td></tr>
+            <tr><td><code>getBaitLevel(Player)</code><br><code>getBaitLevel(UUID)</code></td><td><code>int</code></td><td>Bait level 1-8; unknown players read as 1.</td></tr>
+            <tr><td><code>getBaitUpgradeCost(Player)</code></td><td><code>long</code></td><td>Next bait upgrade cost, or 0 at level 8.</td></tr>
             <tr><td><code>upgradeBait(Player)</code></td><td><code>boolean</code></td><td>Spends coins on the next bait level. No custom event is fired.</td></tr>
             <tr><td><code>isInternalXpEnabled()</code></td><td><code>boolean</code></td><td>The current <code>rods.internal-xp</code> value.</td></tr>
           </tbody>
@@ -212,8 +212,9 @@ if (api.getCustomRod(player).level() != level) {
             <tr><td><code>xpForNextLevel</code></td><td><code>long</code></td><td>Total XP required for the next level, not the remaining amount.</td></tr>
             <tr><td><code>customName</code>, <code>customLore</code></td><td><code>String</code></td><td>Saved cosmetics, or empty strings.</td></tr>
             <tr><td><code>lureLevel</code>, <code>luckLevel</code>, <code>weightLevel</code></td><td><code>int</code></td><td>Stored enchant levels.</td></tr>
-            <tr><td><code>enchantPoints</code></td><td><code>int</code></td><td>Points granted by the stored-XP level.</td></tr>
-            <tr><td><code>enchantPointsUsed</code></td><td><code>int</code></td><td>Points spent on Lure, Luck and Weight.</td></tr>
+            <tr><td><code>enchantPoints</code></td><td><code>int</code></td><td>Points granted by the stored-XP level and prestige bonuses.</td></tr>
+            <tr><td><code>enchantPointsUsed</code></td><td><code>int</code></td><td>Points spent on Lure, Luck, Weight and Multi-Hook.</td></tr>
+            <tr><td><code>prestige</code></td><td><code>int</code></td><td>Completed prestiges at the level cap.</td></tr>
           </tbody>
         </table>
       </div>

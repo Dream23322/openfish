@@ -39,6 +39,7 @@ class PrestigeTest extends PluginTestBase {
         stats.setLureLevel(3);
         stats.setLuckLevel(2);
         stats.setWeightLevel(1);
+        stats.setMultiHookLevel(2);
         long before = stats.coins();
 
         assertEquals(RodManager.PrestigeResult.DONE, plugin.rods().prestige(player));
@@ -48,6 +49,9 @@ class PrestigeTest extends PluginTestBase {
         assertEquals(0, stats.lureLevel());
         assertEquals(0, stats.luckLevel());
         assertEquals(0, stats.weightLevel());
+        assertEquals(0, stats.multiHookLevel());
+        assertTrue(plugin.outfits().items().hasFullSet(player),
+                "prestige 1 has to hand over the fishing outfit");
         assertEquals(5000L, stats.coins() - before);
         assertEquals(1, plugin.rods().getRodLevel(player));
         assertEquals("★", plugin.rods().getCustomRod(player).prestigeStars());

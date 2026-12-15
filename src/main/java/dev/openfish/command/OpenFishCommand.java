@@ -32,10 +32,12 @@ import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 
@@ -134,6 +136,7 @@ public final class OpenFishCommand {
                                         .suggests(valueSuggestions())
                                         .executes(this::configSet))))
                 .then(Commands.literal("gui").executes(this::gui))
+                .then(Commands.literal("outfit").executes(this::outfit))
                 .then(Commands.literal("achievements").executes(this::achievements))
                 .then(Commands.literal("quests").executes(this::quests))
                 .then(Commands.literal("list").requires(this::isAdmin)
@@ -235,7 +238,7 @@ public final class OpenFishCommand {
                                                 .executes(this::rodXpGive))))
                         .then(Commands.literal("setxp").requires(this::isAdmin)
                                 .then(Commands.argument("player", StringArgumentType.word())
-                                        .suggests(playerSuggestions())
+                                        .suggests(playerOrStoredSuggestions())
                                         .then(Commands.argument("amount", IntegerArgumentType.integer(0, 100000000))
                                                 .executes(this::rodXpSet)))))
                 .then(Commands.literal("prestige")
@@ -379,6 +382,15 @@ public final class OpenFishCommand {
             return 0;
         }
         plugin.gui().openMain(player);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int outfit(CommandContext<CommandSourceStack> context) {
+        Player player = playerOf(context.getSource().getSender());
+        if (player == null) {
+            return 0;
+        }
+        plugin.gui().openOutfit(player);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -1159,6 +1171,15 @@ public final class OpenFishCommand {
                 "used", Integer.toString(view.enchantPointsUsed()),
                 "points", Integer.toString(view.enchantPoints())
         ));
+        if (plugin.rods().multiHookUnlocked(view.prestige())) {
+            PlayerStats rodStats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+            plugin.messages().send(sender, "rod-info-multi", Map.of(
+                    "level", Integer.toString(rodStats.multiHookLevel()),
+                    "max", Integer.toString(plugin.rods().multiHookMaxLevel(view.prestige())),
+                    "chance", Integer.toString((int) Math.round(
+                            plugin.rods().multiHookChance(rodStats) * 100))
+            ));
+        }
         if (view.prestige() > 0) {
             plugin.messages().send(sender, "rod-info-prestige", Map.of(
                     "prestige", Integer.toString(view.prestige()),
@@ -1166,7 +1187,9 @@ public final class OpenFishCommand {
                     "bonus", Integer.toString((int) Math.round(
                             plugin.config().rodPrestigeXpBonus() * 100 * view.prestige())),
                     "step", Integer.toString((int) Math.round(
-                            plugin.config().rodPrestigeXpStep() * 100 * view.prestige()))
+                            plugin.config().rodPrestigeXpStep() * 100 * view.prestige())),
+                    "enchant-points", Integer.toString(plugin.rods().prestigeEnchantPointBonus(view.prestige())),
+                    "max-enchant", Integer.toString(plugin.rods().maxEnchantLevel(view.prestige()))
             ));
         }
         if (view.level() >= view.maxLevel() && plugin.rods().maxPrestige() > 0
@@ -1288,16 +1311,28 @@ public final class OpenFishCommand {
                 "level", Integer.toString(plugin.config().rodNameLevel()),
                 "feature", "custom name (safe names only)"));
         int every = plugin.config().rodEnchantPointEvery();
+        String enchantFeature = "one fishing-enchant point, then one every " + every
+                + " levels: " + plugin.rods().enchantPointsFor(plugin.rods().maxLevel())
+                + " points at the level cap; all three base enchants need "
+                + plugin.rods().maxEnchantPoints();
+        int prestigePoints = plugin.config().rodPrestigeEnchantPoints();
+        int prestigeLevels = plugin.config().rodPrestigeEnchantLevel();
+        if (plugin.rods().maxPrestige() > 0 && (prestigePoints > 0 || prestigeLevels > 0)) {
+            enchantFeature += "; each prestige adds " + prestigePoints + " points and +"
+                    + prestigeLevels + " max enchant level";
+        }
         plugin.messages().send(sender, "rod-list-entry", Map.of(
                 "level", Integer.toString(every),
-                "feature", "one fishing-enchant point, then one every " + every
-                        + " levels: " + plugin.rods().enchantPointsFor(plugin.rods().maxLevel())
-                        + " points at the level cap; all three enchants need "
-                        + plugin.rods().maxEnchantPoints()));
+                "feature", enchantFeature));
         plugin.messages().send(sender, "rod-list-entry", Map.of(
                 "level", "—",
-                "feature", "/openfish rod respec resets the three enchants for "
+                "feature", "/openfish rod respec resets the three base enchants and Multi-Hook for "
                         + plugin.config().rodRespecCost() + " coins"));
+        if (plugin.rods().maxPrestige() > 0) {
+            plugin.messages().send(sender, "rod-list-entry", Map.of(
+                    "level", "Prestige 1",
+                    "feature", "Fishing Outfit and the Multi-Hook enchant"));
+        }
         return Command.SINGLE_SUCCESS;
     }
 
@@ -1361,14 +1396,23 @@ public final class OpenFishCommand {
         if (!requireAdmin(sender)) {
             return 0;
         }
-        Player target = Bukkit.getPlayerExact(StringArgumentType.getString(context, "player"));
+        String name = StringArgumentType.getString(context, "player");
+        long amount = IntegerArgumentType.getInteger(context, "amount");
+        Player target = Bukkit.getPlayerExact(name);
         if (target == null) {
-            plugin.messages().send(sender, "stats-not-found", Map.of(
-                    "player", StringArgumentType.getString(context, "player")));
-            play(sender, UiSound.ERROR);
-            return 0;
+            PlayerStats offline = plugin.stats().findByName(name);
+            if (offline == null) {
+                plugin.messages().send(sender, "stats-not-found", Map.of("player", name));
+                play(sender, UiSound.ERROR);
+                return 0;
+            }
+            long xp = plugin.rods().setStoredFishingXp(offline, amount);
+            plugin.messages().send(sender, "rod-xp-set", Map.of(
+                    "player", offline.name(), "xp", Long.toString(xp)));
+            play(sender, UiSound.SUCCESS);
+            return Command.SINGLE_SUCCESS;
         }
-        long xp = plugin.rods().setFishingXp(target, IntegerArgumentType.getInteger(context, "amount"));
+        long xp = plugin.rods().setFishingXp(target, amount);
         plugin.messages().send(sender, "rod-xp-set", Map.of(
                 "player", target.getName(), "xp", Long.toString(xp)));
         play(sender, UiSound.SUCCESS);
@@ -1416,6 +1460,7 @@ public final class OpenFishCommand {
             builder.suggest("lure");
             builder.suggest("luck");
             builder.suggest("weight");
+            builder.suggest("multi");
             return builder.buildFuture();
         };
     }
@@ -1537,6 +1582,31 @@ public final class OpenFishCommand {
                 }
                 if (spot.name().toLowerCase(Locale.ROOT).startsWith(remaining) && !spot.name().equals(spot.id())) {
                     builder.suggest(spot.name());
+                }
+            }
+            return builder.buildFuture();
+        };
+    }
+
+    /** Online players plus stored names, so offline players can be picked too. */
+    private SuggestionProvider<CommandSourceStack> playerOrStoredSuggestions() {
+        return (context, builder) -> {
+            String remaining = builder.getRemaining().toLowerCase(Locale.ROOT);
+            Set<String> seen = new HashSet<>();
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                if (player.getName().toLowerCase(Locale.ROOT).startsWith(remaining)) {
+                    seen.add(player.getName().toLowerCase(Locale.ROOT));
+                    builder.suggest(player.getName());
+                }
+            }
+            for (PlayerStats stats : plugin.stats().snapshot()) {
+                String stored = stats.name();
+                if (stored == null || stored.isBlank()) {
+                    continue;
+                }
+                String lower = stored.toLowerCase(Locale.ROOT);
+                if (lower.startsWith(remaining) && seen.add(lower)) {
+                    builder.suggest(stored);
                 }
             }
             return builder.buildFuture();

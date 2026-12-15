@@ -22,13 +22,21 @@ autorod areas and floating leaderboards.
   species, the level track can go to 200 with four new ranks (Admiral, Corsair,
   Leviathan, Titan), and three new achievements track the deep.
 - **Custom rods** — owner-bound rods that gain XP, follow a widening level curve, award
-  enchant points and carry their own name, lore, Lure, Luck and Weight.
+  enchant points and carry their own name, lore, Lure, Luck, Weight and, after prestige,
+  Multi-Hook. Lure also slowly tunes the RNG as the catch streak grows, and the
+  **Progression Tree** in `/openfish gui` maps levels, unlocks, ranks, enchants, prestige,
+  bait and the Fishing Log in one chest.
 - **Prestige** — at the level cap, start the track again with a star. Every prestige pays
-  coins, raises catch XP and makes each level need more XP, so the climb stays long.
+  coins, raises catch XP, makes each level need more XP, adds bonus enchant points and
+  raises the enchant level cap, so the rod can add more points. The first prestige also
+  unlocks the fishing outfit and Multi-Hook.
+- **Fishing outfit** — a four-piece leather set with ten colors, twelve trims and four
+  styles. One more color unlocks at every prestige, ending with white, black and purple;
+  trims and styles are bought with junk coins in the outfit editor.
 - **Daily and weekly quests** — rotating contracts (catch N fish, a tier, a weight or a
   streak) that count every catch, pay coins and XP, and keep per-player progress.
-- **A junk economy** — junk sells itself when it leaves an inventory; coins buy rod levels
-  and bait.
+- **A junk economy** — junk sells itself when it leaves an inventory; coins buy rod levels,
+  bait, outfit trims and outfit styles.
 - **Catch history and records** — biggest, smallest, averages and a per-player history in
   the OpenFish menu.
 - **Autorod areas** — saved fishing zones that hand out a rod after combat, keep fish
@@ -79,12 +87,12 @@ through the packaged jar alone (`mvn verify`).
 git clone https://github.com/Dream23322/openfish.git
 cd openfish
 mvn package
-cp target/OpenFish-1.1.0.jar /path/to/server/plugins/
+cp target/OpenFish-1.2.0.jar /path/to/server/plugins/
 ```
 
 `mvn verify` also runs the database checks. A test-scoped MariaDB binary is started, the
 plugin is booted with `database.type: mysql`, and the packaged
-`target/OpenFish-1.1.0.jar` is loaded in a separate JVM whose classpath holds no loose
+`target/OpenFish-1.2.0.jar` is loaded in a separate JVM whose classpath holds no loose
 driver jar: `org.mariadb.jdbc.Driver` has to register from the jar through
 `META-INF/services/java.sql.Driver`, `DriverManager` has to open a session, and the
 storage path has to create its table and take the meta update branch. The MySQL checks

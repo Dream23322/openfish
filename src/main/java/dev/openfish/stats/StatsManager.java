@@ -105,6 +105,12 @@ public final class StatsManager {
         return stats == null ? 0 : stats.weightLevel();
     }
 
+    /** Lure level of a player who has not fished yet is 0. */
+    public int lureLevel(UUID uuid) {
+        PlayerStats stats = players.get(uuid);
+        return stats == null ? 0 : stats.lureLevel();
+    }
+
     public boolean alertsEnabled(UUID uuid) {
         PlayerStats stats = players.get(uuid);
         return stats != null && stats.alertsEnabled();

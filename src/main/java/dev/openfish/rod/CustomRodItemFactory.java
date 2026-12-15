@@ -24,12 +24,14 @@ public final class CustomRodItemFactory {
     private final NamespacedKey ownerKey;
     private final NamespacedKey levelKey;
     private final NamespacedKey weightKey;
+    private final NamespacedKey multiHookKey;
 
     public CustomRodItemFactory(OpenFishPlugin plugin) {
         this.plugin = plugin;
         this.ownerKey = new NamespacedKey(plugin, "custom-rod-owner");
         this.levelKey = new NamespacedKey(plugin, "custom-rod-level");
         this.weightKey = new NamespacedKey(plugin, "custom-rod-weight");
+        this.multiHookKey = new NamespacedKey(plugin, "custom-rod-multi-hook");
     }
 
     public ItemStack create(CustomRodView view) {
@@ -54,8 +56,13 @@ public final class CustomRodItemFactory {
             int bonus = (int) Math.round(plugin.config().rodPrestigeXpBonus() * 100 * view.prestige());
             lore.add(Text.parse("<gold>Prestige " + view.prestige() + "</gold> <dark_gray>| <gray>+"
                     + bonus + "% catch XP"));
+            lore.add(Text.parse("<gray>Prestige bonus: <green>+"
+                    + plugin.rods().prestigeEnchantPointBonus(view.prestige())
+                    + " enchant points</green> <dark_gray>| <gray>max "
+                    + plugin.rods().maxEnchantLevel(view.prestige()) + " per enchant"));
         }
         PlayerStats ownerStats = plugin.stats().get(view.owner());
+        int multiHookLevel = ownerStats == null ? 0 : ownerStats.multiHookLevel();
         if (ownerStats != null && plugin.quests().enabled()) {
             int questsDone = plugin.quests().completedCount(ownerStats);
             int questsTotal = plugin.quests().active().size();
@@ -68,11 +75,23 @@ public final class CustomRodItemFactory {
                         + " <white>" + state.progress() + "/" + nextQuest.target()));
             }
         }
-        RodManager.Unlock nextUnlock = plugin.rods().nextUnlock(view.level());
+        RodManager.Unlock nextUnlock = plugin.rods().nextUnlock(view.level(), view.prestige());
         if (nextUnlock == null) {
             lore.add(Text.parse("<gold>Maximum level reached"));
             if (plugin.rods().maxPrestige() > 0 && view.prestige() < plugin.rods().maxPrestige()) {
+                RodManager.PrestigeEnchantGain gain = plugin.rods().nextPrestigeEnchantGain(view.prestige());
                 lore.add(Text.parse("<yellow>Prestige ready: <white>/openfish prestige"));
+                if (gain.points() > 0 && gain.raisesCap()) {
+                    lore.add(Text.parse("<gray>Prestige gives <green>+" + gain.points()
+                            + " enchant points</green> <dark_gray>| <gray>max <green>"
+                            + gain.maxEnchantLevel() + "</green> per enchant"));
+                } else if (gain.points() > 0) {
+                    lore.add(Text.parse("<gray>Prestige gives <green>+" + gain.points()
+                            + " enchant points</green>"));
+                } else if (gain.raisesCap()) {
+                    lore.add(Text.parse("<gray>Prestige raises max enchant to <green>"
+                            + gain.maxEnchantLevel() + "</green> per enchant"));
+                }
             }
         } else {
             lore.add(Text.parse("<dark_gray>Next: Level " + nextUnlock.level()
@@ -90,13 +109,24 @@ public final class CustomRodItemFactory {
         }
 
         if (view.lureLevel() > 0) {
-            lore.add(Text.parse("<gray>Lure <white>" + view.lureLevel()));
+            String tuning = "";
+            if (ownerStats != null) {
+                int percent = plugin.rods().lureTuningPercent(view.lureLevel(), ownerStats.currentStreak());
+                tuning = " <dark_gray>| <gray>streak tuning <white>" + percent + "%";
+            }
+            lore.add(Text.parse("<gray>Lure <white>" + view.lureLevel() + tuning));
         }
         if (view.luckLevel() > 0) {
             lore.add(Text.parse("<gray>Luck of the Sea <white>" + view.luckLevel()));
         }
         if (view.weightLevel() > 0) {
             lore.add(Text.parse("<gray>Weight <white>" + view.weightLevel()));
+        }
+        if (multiHookLevel > 0) {
+            lore.add(Text.parse("<gray>Multi-Hook <white>" + multiHookLevel
+                    + "</white> <dark_gray>| <gray>"
+                    + Math.round(plugin.rods().multiHookChance(ownerStats) * 100)
+                    + "% chance for a second fish"));
         }
 
         int loreLevel = plugin.config().rodLoreLevel();
@@ -115,8 +145,10 @@ public final class CustomRodItemFactory {
             lore.add(Text.parse("<dark_gray>Enchant points used: " + view.enchantPointsUsed()
                     + "/" + view.enchantPoints()));
         }
-        lore.add(Text.parse("<dark_gray>All three enchants need "
-                + plugin.rods().maxEnchantPoints() + " points"));
+        lore.add(Text.parse("<dark_gray>All "
+                + (plugin.rods().enchantCount(view.prestige()) == 4 ? "four" : "three")
+                + " enchants need " + plugin.rods().maxEnchantPoints(view.prestige())
+                + " points"));
 
         lore.add(Text.parse("<dark_gray><strikethrough>                    </strikethrough>"));
         lore.add(Text.parse("<dark_gray>OpenFish"));
@@ -134,6 +166,7 @@ public final class CustomRodItemFactory {
         // a copy for its tooltip and so a stale rod is recognizable; gameplay
         // reads the authoritative level from the player's stats.
         applyWeightLevel(meta, view.weightLevel());
+        applyMultiHookLevel(meta, multiHookLevel);
 
         meta.getPersistentDataContainer().set(ownerKey, PersistentDataType.STRING, view.owner().toString());
         meta.getPersistentDataContainer().set(levelKey, PersistentDataType.LONG, (long) view.level());
@@ -186,6 +219,25 @@ public final class CustomRodItemFactory {
         }
         Integer level = stack.getItemMeta().getPersistentDataContainer()
                 .get(weightKey, PersistentDataType.INTEGER);
+        return level == null ? 0 : Math.max(0, level);
+    }
+
+    /**
+     * Writes the Multi-Hook level into an item's data so a stale container rod
+     * is recognizable when its owner's stats no longer have that enchant.
+     */
+    public void applyMultiHookLevel(ItemMeta meta, int level) {
+        meta.getPersistentDataContainer().set(multiHookKey, PersistentDataType.INTEGER,
+                Math.max(0, level));
+    }
+
+    /** Multi-Hook level stored on a custom rod, or 0 for anything else. */
+    public int multiHookLevel(ItemStack stack) {
+        if (stack == null || stack.getItemMeta() == null) {
+            return 0;
+        }
+        Integer level = stack.getItemMeta().getPersistentDataContainer()
+                .get(multiHookKey, PersistentDataType.INTEGER);
         return level == null ? 0 : Math.max(0, level);
     }
 

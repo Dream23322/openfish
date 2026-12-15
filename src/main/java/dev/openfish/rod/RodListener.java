@@ -129,6 +129,7 @@ public final class RodListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) {
         plugin.rods().reconcileCustomRod(event.getPlayer());
+        plugin.outfits().refresh(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

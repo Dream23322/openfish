@@ -235,10 +235,10 @@
       <h3 id="prestige">Prestige</h3>
       <p>
         The level cap is not the end. At the cap, <code>/openfish prestige</code> starts the
-        track again: XP goes back to zero, Lure, Luck and Weight are cleared, the prestige
-        count rises by one, and <code>rods.prestige-reward-coins</code> (5,000 by default)
-        is paid. Stars next to the level (for example <code>30 ★★</code>) show the count on
-        the rod, the boss bar, the rod menu and the level leaderboard.
+        track again: XP goes back to zero, Lure, Luck, Weight and Multi-Hook are cleared, the
+        prestige count rises by one, and <code>rods.prestige-reward-coins</code> (5,000 by
+        default) is paid. Stars next to the level (for example <code>30 ★★</code>) show the
+        count on the rod, the boss bar, the rod menu and the level leaderboard.
       </p>
       <p>
         Every prestige makes the climb longer and still worth it. The XP every level needs
@@ -247,6 +247,40 @@
         second run therefore takes longer than the first, and the third longer than the
         second. <code>rods.max-prestige</code> (10) sets how many runs are allowed; set it
         to 0 to turn prestige off.
+      </p>
+      <p>
+        Prestige also unlocks more enchant points. Every prestige adds
+        <code>rods.prestige-enchant-points</code> (3 by default) to the rod's enchant point
+        pool right away, and raises the maximum level of Lure, Luck of the Sea, Weight and Multi-Hook by
+        <code>rods.prestige-enchant-level</code> (1 by default, up to the storage cap of 50)
+        so the extra points have room to be spent. The bonus stays with the rod through the
+        run, so a prestiged rod can add more points than a fresh rod.
+      </p>
+      <p>
+        The first prestige also unlocks the <strong>Fishing Outfit</strong> and the
+        <strong>Multi-Hook</strong> enchant. Both are permanent account unlocks; later
+        prestiges add outfit colors and raise the Multi-Hook cap with the other enchants.
+      </p>
+
+      <h3 id="outfit">Fishing outfit</h3>
+      <p>
+        Prestige 1 grants a four-piece leather fishing outfit: jacket, trousers, boots and
+        hat. It is a personal cosmetic, so it never changes a catch. Open it with
+        <code>/openfish outfit</code> or the <strong>Fishing Outfit</strong> button at slot 22
+        of <code>/openfish gui</code>. The editor has buttons for color, trim, style, a free
+        replacement set and the outfit store.
+      </p>
+      <p>
+        Every prestige unlocks one more color. The track starts with brown at prestige 1,
+        then green, blue, cyan, yellow, orange and red; the last three are white, black and
+        purple at prestiges 8, 9 and 10. A color can only be worn after its prestige is
+        reached. The editor previews the current color on a leather chestplate.
+      </p>
+      <p>
+        The outfit store sells twelve vanilla armor trims for 500-3,000 junk coins and four
+        outfit styles: Classic (free), Rain (1,500), Captain (2,500) and Abyssal (5,000).
+        One trim and one style can be active at a time. Purchases are permanent, and the
+        <strong>Get Outfit</strong> button replaces any missing pieces without charging.
       </p>
 
       <h3 id="quests">Quests</h3>
@@ -289,6 +323,15 @@
         boss bar show the live multiplier, so Weight's extra junk chance while
         sneaking is a real risk/reward choice.
       </p>
+      <p>
+        <strong>Lure tuning.</strong> Lure also slowly optimises the RNG on a long streak.
+        Its tuning is <code>Lure level × streak × rods.lure-rng-per-step</code>
+        (0.0025 by default), capped at 1.0, so it builds slowly and pays off on long runs.
+        At full tuning, rare-species weights rise by up to 15% per tier above 1, catch
+        ratings become 3% OUTSTANDING and 18% GREAT instead of 1% and 10%, the legendary
+        find chance doubles, and junk chance drops by 25%. The rod tooltip and the Lure
+        button in the rod menu show the current tuning percent.
+      </p>
 
       <h3 id="rod-cosmetics">Name and lore</h3>
       <p>
@@ -305,41 +348,65 @@
         use the rod menu or <code>/openfish rod enchant</code> instead.
       </p>
 
+      <h3 id="progression-tree">Progression tree</h3>
+      <p>
+        <code>/openfish gui</code> opens the main menu. Click <strong>Progression Tree</strong>
+        (slot 20) to see the climb in one chest: the <strong>Fishing Journey</strong> root
+        connects the <strong>Rod Levels</strong> branch (Level Progress, Level Unlocks, Ranks),
+        the enchant column (Enchant Points, Fishing Enchants, Prestige) and the
+        <strong>Bait &amp; Depths</strong> branch (Bait, Abyssal Depths, Fishing Log). Lime
+        nodes are unlocked, yellow nodes show the next goal and gray nodes unlock later.
+        Rod Levels, Fishing Enchants, Bait and the Fishing Log open their full menu when
+        clicked.
+      </p>
+
+      <figure style="margin:1.25rem 0;">
+        <img src="../assets/progression-tree.png" alt="OpenFish Progression Tree menu with the Fishing Enchants tooltip" style="border-radius:12px;border:1px solid rgba(125,211,252,0.25);">
+        <figcaption style="margin-top:0.5rem;font-size:0.85rem;opacity:0.72;">
+          Annotated preview rendered from the real Progression Tree inventory for a level 16 angler.
+        </figcaption>
+      </figure>
+
       <h3 id="enchant-points">Enchant points</h3>
       <p>
         Every <code>rods.enchant-point-every</code> levels (2 by default) grants one enchant
-        point, starting at level 2. At the default 30 levels that is <strong>15 points</strong>,
-        while maxing all three enchantments costs 30. The build is a choice: spend the pool
-        where it helps your water, then change it later. Raising
-        <code>rods.max-level</code> earns three points per
-        <code>rods.max-enchant-level</code> in total. Points are spent one at a time:
+        point, starting at level 2. At the default 30 levels that is <strong>15 points</strong>
+        on a fresh rod. Every prestige adds <code>rods.prestige-enchant-points</code> (3 by
+        default) to the pool right away and raises each enchant's maximum level by
+        <code>rods.prestige-enchant-level</code> (1 by default). At prestige 1 the rod starts
+        with 3 points at level 1, has 18 points at level 30, and each enchant can reach level
+        11 instead of 10. Maxing all four at prestige 1 costs 44 points, so the build stays a
+        choice: spend the pool where it helps your water, then change it later. Points are
+        spent one at a time:
       </p>
 
       <div class="table-wrap">
         <table>
           <thead><tr><th>Enchantment</th><th>Effect per level</th></tr></thead>
           <tbody>
-            <tr><td>Lure</td><td>Shortens the wait for a bite.</td></tr>
+            <tr><td>Lure</td><td>Shortens the wait for a bite. Each level also slowly tunes the RNG as the catch streak grows: rare species, catch ratings and legendary finds become more likely, and junk less likely.</td></tr>
             <tr><td>Luck of the Sea</td><td>Improves catch quality and the size roll.</td></tr>
             <tr><td>Weight</td><td>+10% coin value on junk. While sneaking, +5 percentage points of junk chance per level.</td></tr>
+            <tr><td>Multi-Hook</td><td>Chance for a second fish on the same catch. +5% per level by default, so level 20 is guaranteed. Unlocks at prestige 1; its cap follows the enchant cap: level 11 (55%) at prestige 1 and level 20 (100%) at prestige 10.</td></tr>
           </tbody>
         </table>
       </div>
 
       <p>
-        A rod can never keep more enchant levels than the player's stored-XP level pays for.
-        If the pool shrinks (an XP cut, an API call that lowers XP, or a config change), Lure,
-        Luck and Weight are reset and the level's whole pool becomes available again, with a
-        chat notice. The check runs on login, on the periodic rod refresh, when a rod is used
-        and when a container is opened.
+        A rod can never keep more enchant levels than its stored-XP level and prestiges pay
+        for, or more than the effective per-enchant cap. If the pool or cap shrinks (an XP
+        cut, an API call that lowers XP, or a config change), Lure, Luck, Weight and
+        Multi-Hook are reset and the rod's whole pool becomes available again, with a chat
+        notice. The check runs on login, on the periodic rod refresh, when a rod is used and
+        when a container is opened.
       </p>
 
       <p>
         <strong>Respec.</strong> <code>/openfish rod respec</code>, or double-clicking the
-        reset button at slot 31 of the rod menu, clears Lure, Luck and Weight and returns
-        every point to the pool. It costs <code>rods.respec-cost</code> (250 coins) and is
-        refused when no points are spent or the balance is too low. The rod menu shows a
-        text progress bar, the next unlock and the real <code>used/available</code> budget
+        reset button at slot 31 of the rod menu, clears Lure, Luck, Weight and Multi-Hook and
+        returns every point to the pool. It costs <code>rods.respec-cost</code> (250 coins)
+        and is refused when no points are spent or the balance is too low. The rod menu shows
+        a text progress bar, the next unlock and the real <code>used/available</code> budget
         next to the button.
       </p>
 
@@ -352,10 +419,11 @@
         because they used the sell button in <code>/openfish gui</code>.
       </p>
 
-      <p>Coins buy two things:</p>
+      <p>Coins buy three things:</p>
       <ul>
         <li><strong>Rod levels.</strong> A level costs <code>rods.level-cost-base</code> plus <code>rods.level-cost-per-level</code> for every level above the first: 100, 150, 200, ... by default.</li>
         <li><strong>Bait.</strong> Levels 2-5 cost 100, 150, 200 and 250 coins; abyssal bait (levels 6-8, from level 100) costs 400, 650 and 900 coins.</li>
+        <li><strong>Outfit trims and styles.</strong> The prestige outfit store sells twelve trims for 500-3,000 coins and four styles for 0-5,000 coins. Each purchase is permanent.</li>
       </ul>
 
       <p>Bought levels go through the normal XP and upgrade event path, so a plugin that vetoes the gain also gets its coins refunded.</p>

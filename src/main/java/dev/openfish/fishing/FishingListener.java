@@ -199,18 +199,22 @@ public final class FishingListener implements Listener {
         // OpenFish catch, so no non-fish item can reach them from fishing.
         ItemStack rod = rodOf(player, event.getHand());
         boolean openWater = event.getHook().isInOpenWater();
-        // Weight belongs to the player's OpenFish stats, not to a copy on the
-        // item: a rod pulled from a container, or one whose item data is stale
-        // after a refund, must not grant a level the stats no longer own. A
-        // normal fishing rod never gets the custom-rod bonus.
-        int weightLevel = rod != null && plugin.rods().items().isCustomRod(rod)
-                ? plugin.stats().weightLevel(player.getUniqueId()) : 0;
+        // Weight and Lure belong to the player's OpenFish stats, not to a copy
+        // on the item: a rod pulled from a container, or one whose item data is
+        // stale after a refund, must not grant a level the stats no longer own.
+        // A normal fishing rod never gets the custom-rod bonus.
+        boolean customRod = rod != null && plugin.rods().items().isCustomRod(rod);
+        int weightLevel = customRod ? plugin.stats().weightLevel(player.getUniqueId()) : 0;
+        int lureLevel = customRod ? plugin.stats().lureLevel(player.getUniqueId()) : 0;
         int baitLevel = plugin.stats().baitLevel(player.getUniqueId());
 
         PlayerStats sessionStats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         int streak = sessionStats.currentStreak();
+        // Lure slowly optimises the RNG as the streak grows: better species,
+        // catch tiers and legendary finds, and less junk that would break it.
+        double lureTuning = plugin.rods().lureTuning(lureLevel, streak);
         Junk junk = roller.rollJunk(spot, junkValueMultiplier(weightLevel, streak),
-                junkChanceBonus(weightLevel, player.isSneaking()));
+                junkChanceBonus(weightLevel, player.isSneaking()), lureTuning);
         if (junk != null) {
             setCatchItem(event, player, itemEntity, plugin.junkItems().create(junk), hookLocation);
             plugin.messages().actionBar(player, "junk-catch", Map.of(
@@ -222,6 +226,7 @@ public final class FishingListener implements Listener {
             // carries the streak bonus the run had earned.
             sessionStats.breakStreak();
             plugin.stats().markDirty();
+            plugin.rods().refreshLureTooltip(player);
             plugin.progressionBars().update(player);
             return;
         }
@@ -229,7 +234,8 @@ public final class FishingListener implements Listener {
         // Kelp or seagrass anywhere at or below the bobber makes the size roll
         // 20% larger by default (sizes.kelp-bonus), on top of the other bonuses.
         boolean weedy = WaterWeeds.below(hookLocation);
-        Catch caught = roller.roll(rod, openWater, isRainingAt(hookLocation), spot, baitLevel, weedy);
+        Catch caught = roller.roll(rod, openWater, isRainingAt(hookLocation), spot,
+                baitLevel, weedy, lureTuning);
         ItemStack custom = itemFactory.create(caught);
         setCatchItem(event, player, itemEntity, custom, hookLocation);
 
@@ -246,6 +252,16 @@ public final class FishingListener implements Listener {
         // Quests count the recorded streak, not the pre-catch value, because
         // this catch is already included in it.
         plugin.quests().trackCatch(player, caught, update.currentStreak());
+        if (plugin.rods().multiHookUnlocked(sessionStats.prestige())
+                && plugin.rods().multiHookProc(sessionStats)) {
+            catchMultiHookFish(player, hookLocation, spot, rod, openWater, baitLevel, weedy,
+                    lureTuning);
+        }
+        // With internal XP off, awardCatch skips the rod refresh. Keep the
+        // streak-dependent Lure tuning line current after the catch.
+        if (!plugin.config().rodsInternalXp()) {
+            plugin.rods().refreshLureTooltip(player);
+        }
         if (plugin.stats().isReadOnly()) {
             if (plugin.config().compactCatches()) {
                 plugin.messages().send(player, "stats-readonly", Map.of());
@@ -258,6 +274,43 @@ public final class FishingListener implements Listener {
         if (baseExp > 0 && plugin.config().expMultiplier() > 0) {
             event.setExpToDrop(Math.max(1, (int) Math.round(baseExp * plugin.config().expMultiplier())));
         }
+    }
+
+    /**
+     * Multi-Hook adds one more fish to a catch. The extra fish is recorded and
+     * rewarded like any other catch, but it does not replace the first catch's
+     * feedback or title. If the inventory is full it drops at the player and
+     * uses the normal delayed pickup.
+     */
+    private void catchMultiHookFish(Player player, Location hookLocation, Spot spot,
+                                    ItemStack rod, boolean openWater, int baitLevel,
+                                    boolean weedy, double lureTuning) {
+        Catch second = roller.roll(rod, openWater, isRainingAt(hookLocation), spot,
+                baitLevel, weedy, lureTuning);
+        ItemStack item = itemFactory.create(second);
+        Map<Integer, ItemStack> leftovers = player.getInventory().addItem(item);
+        if (!leftovers.isEmpty()) {
+            World world = hookLocation.getWorld();
+            if (world != null) {
+                for (ItemStack leftover : leftovers.values()) {
+                    Item dropped = world.dropItemNaturally(player.getLocation(), leftover);
+                    schedulePickup(player, dropped, hookLocation);
+                }
+            }
+            plugin.messages().actionBar(player, "inventory-full", Map.of());
+        }
+
+        PlayerStats.RecordUpdate update = plugin.stats().record(player, second);
+        plugin.collection().record(player, second);
+        var reward = plugin.rods().awardCatch(player, second);
+        plugin.achievements().checkCatch(player, second);
+        plugin.rods().notifyCatchReward(player, reward, true);
+        plugin.quests().trackCatch(player, second, update.currentStreak());
+        plugin.messages().send(player, "multi-hook-catch", Map.of(
+                "fish", second.displayName(),
+                "weight", Fmt.kg(second.weightKg())
+        ));
+        plugin.sounds().play(player, UiSound.CATCH);
     }
 
     /**
@@ -448,7 +501,7 @@ public final class FishingListener implements Listener {
         placeholders.put("weight-compact", Fmt.compactKg(caught.weightKg()));
         placeholders.put("fish-key", fishKey(caught));
         placeholders.put("streak", Integer.toString(streak));
-        placeholders.put("streak-bonus", Integer.toString(bonus));
+        placeholders.put("bonus", Integer.toString(bonus));
 
         Component actionBar;
         if (compact) {

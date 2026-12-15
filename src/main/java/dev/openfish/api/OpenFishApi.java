@@ -56,7 +56,7 @@ public interface OpenFishApi {
      * Source-compatible contract version of this interface.
      *
      * <p>Version {@code 1} is the OpenFish 1.0.0 API. Minor releases such as
-     * 1.1.0 add members without changing this version.</p>
+     * 1.2.0 add members without changing this version.</p>
      */
     int API_VERSION = 1;
 
@@ -288,16 +288,18 @@ public interface OpenFishApi {
     boolean setCustomLore(Player player, String lore);
 
     /**
-     * Spends one enchant point on Lure, Luck of the Sea or Weight.
+     * Spends one enchant point on Lure, Luck of the Sea, Weight or Multi-Hook.
      *
      * <p>The player must have rod access, the {@code openfish.rod.enchant}
-     * permission, enough level-granted points, and headroom below
-     * {@code rods.max-enchant-level}. The enchantment is stored on the player's
-     * record and the owned rod is re-rendered. The feature name is
-     * case-insensitive.</p>
+     * permission, enough level-granted and prestige-bonus points, and headroom
+     * below the effective cap ({@code rods.max-enchant-level} plus
+     * {@code rods.prestige-enchant-level} per prestige). The enchantment is
+     * stored on the player's record and the owned rod is re-rendered. The
+     * feature name is case-insensitive.</p>
      *
      * @param player  the online player; must not be {@code null}
-     * @param enchant {@code "lure"}, {@code "luck"} or {@code "weight"}
+     * @param enchant {@code "lure"}, {@code "luck"}, {@code "weight"} or {@code "multi"}
+     *                (Multi-Hook unlocks after the first prestige)
      * @return {@code true} when a level was purchased with a point
      */
     boolean addRodEnchant(Player player, String enchant);

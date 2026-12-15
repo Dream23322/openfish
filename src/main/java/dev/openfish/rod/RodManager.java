@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.HashMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Pattern;
 
 /**
@@ -55,11 +56,6 @@ public final class RodManager implements OpenFishApi {
      * can never run it again.
      */
     private static final int XP_CURVE_MIGRATION_FROM_VERSION = 1;
-    /**
-     * Lure, Luck of the Sea and Weight cost one point per level, so a rod can
-     * earn three points for every level of {@code rods.max-enchant-level}.
-     */
-    private static final int ENCHANT_POINTS_PER_LEVEL = 3;
     private static final List<String> EXPENSIVE_WORDS = List.of(
             "netherite", "diamond", "emerald", "elytra", "trident", "mace", "shulker",
             "sword", "pickaxe", "helmet", "chestplate", "leggings", "boots", "totem",
@@ -86,11 +82,12 @@ public final class RodManager implements OpenFishApi {
 
     /**
      * What an over-budget enchant repair found: the level it judged by, the
-     * points the rod had spent and the points that level actually allows.
+     * points the rod had spent, the points that level and prestige allow, and
+     * whether any enchantments were reset.
      */
-    public record EnchantRefund(int level, int spent, int allowed) {
-        public boolean repaired() {
-            return spent > allowed;
+    public record EnchantRefund(int level, int spent, int allowed, boolean repaired) {
+        public EnchantRefund(int level, int spent, int allowed) {
+            this(level, spent, allowed, spent > allowed);
         }
     }
 
@@ -150,6 +147,27 @@ public final class RodManager implements OpenFishApi {
     }
 
     /**
+     * Re-renders every online player's owned rods after a config change, so
+     * config-dependent tooltip lines (prestige bonuses, enchant caps and point
+     * totals) do not stay stale. Repairs an over-budget rod first, and keeps
+     * an external item level when {@code rods.auto-upgrade} is off.
+     */
+    public void refreshCustomRodTooltips() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (!hasCustomRod(player)) {
+                continue;
+            }
+            try {
+                repairExcessEnchants(player);
+                refreshCustomRodPreservingLevel(player);
+            } catch (RuntimeException exception) {
+                plugin.getLogger().warning("Could not refresh the custom rod tooltip for "
+                        + player.getName() + ": " + exception.getMessage());
+            }
+        }
+    }
+
+    /**
      * Brings an online player's owned rods back in line with their stored
      * stats: repairs an over-spent point budget, normalizes enchantment data
      * and tooltips, and follows a stale item level. Safe to call from any
@@ -185,11 +203,12 @@ public final class RodManager implements OpenFishApi {
             }
             // Weight is stored in the item data as well as in stats. Comparing
             // both catches a rod pulled from a container after its owner's
-            // points were reset: its old Lure, Luck and Weight (and the lore
+            // points were reset: its old Lure, Luck, Weight and Multi-Hook (and the lore
             // that advertises them) have to disappear together.
             boolean enchantsMatch = item.getEnchantments().equals(expected);
             boolean weightMatches = items.weightLevel(item) == stats.weightLevel();
-            if (enchantsMatch && weightMatches) {
+            boolean multiHookMatches = items.multiHookLevel(item) == stats.multiHookLevel();
+            if (enchantsMatch && weightMatches && multiHookMatches) {
                 continue;
             }
             inventory.setItem(slot, renderRodPreservingLevel(item, stats));
@@ -365,6 +384,19 @@ public final class RodManager implements OpenFishApi {
     }
 
     /**
+     * Re-renders owned rods without adopting the stored-XP level when the
+     * player has Lure, so the streak-dependent tuning line in the rod tooltip
+     * follows a catch or a broken streak. Does nothing without Lure.
+     */
+    public boolean refreshLureTooltip(Player player) {
+        PlayerStats stats = plugin.stats().get(player.getUniqueId());
+        if (stats == null || stats.lureLevel() <= 0) {
+            return false;
+        }
+        return refreshCustomRodPreservingLevel(player);
+    }
+
+    /**
      * Re-renders names, lore and enchant levels without adopting the stored XP
      * level. This keeps {@code rods.auto-upgrade: false} external progression
      * intact when an admin command changes a cosmetic field.
@@ -506,8 +538,13 @@ public final class RodManager implements OpenFishApi {
 
     /** What a level actually unlocked, for the boss-bar flash. */
     public String levelUpReward(int oldLevel, int newLevel) {
+        return levelUpReward(oldLevel, newLevel, 0);
+    }
+
+    /** What a level actually unlocked for a rod at the given prestige. */
+    public String levelUpReward(int oldLevel, int newLevel, int prestige) {
         List<String> rewards = new ArrayList<>();
-        int points = enchantPointsFor(newLevel) - enchantPointsFor(oldLevel);
+        int points = enchantPointsFor(newLevel, prestige) - enchantPointsFor(oldLevel, prestige);
         if (points > 0) {
             rewards.add("+" + points + " enchant point" + (points == 1 ? "" : "s"));
         }
@@ -527,7 +564,7 @@ public final class RodManager implements OpenFishApi {
     }
 
     /**
-     * Clears Lure, Luck and Weight and frees the whole point pool. This is the
+     * Clears Lure, Luck, Weight and Multi-Hook and frees the whole point pool. This is the
      * respec: the level still grants the same points, so the player can spend
      * them on a different build instead of being locked into an early choice.
      */
@@ -548,7 +585,8 @@ public final class RodManager implements OpenFishApi {
             return false;
         }
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
-        int spent = stats.lureLevel() + stats.luckLevel() + stats.weightLevel();
+        int spent = stats.lureLevel() + stats.luckLevel() + stats.weightLevel()
+                + stats.multiHookLevel();
         if (spent <= 0) {
             plugin.messages().send(player, "rod-respec-none", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
@@ -566,6 +604,7 @@ public final class RodManager implements OpenFishApi {
         stats.setLureLevel(0);
         stats.setLuckLevel(0);
         stats.setWeightLevel(0);
+        stats.setMultiHookLevel(0);
         plugin.stats().markDirty();
         refreshCustomRodPreservingLevel(player);
         plugin.messages().send(player, "rod-respec-done", Map.of(
@@ -581,10 +620,13 @@ public final class RodManager implements OpenFishApi {
     public enum PrestigeResult { DONE, NOT_AT_MAX, MAX_PRESTIGE, NO_ROD, DENIED }
 
     /**
-     * Starts the next prestige run: XP and the three enchants go back to zero,
+     * Starts the next prestige run: XP and the four enchants go back to zero,
      * the prestige count rises, and the player is paid the prestige coins.
      * A prestige raises the XP every level needs, so each run is longer than
-     * the last one. The level cap never rises; the stars mark the new track.
+     * the last one. It also adds bonus enchant points to the rod's pool and
+     * raises the effective enchant level cap, so the player can add more
+     * points on the new run. The level cap never rises; the stars mark the new
+     * track.
      */
     public PrestigeResult prestige(Player player) {
         if (!hasRodAccess(player)) {
@@ -627,6 +669,7 @@ public final class RodManager implements OpenFishApi {
         stats.setLureLevel(0);
         stats.setLuckLevel(0);
         stats.setWeightLevel(0);
+        stats.setMultiHookLevel(0);
         long reward = Math.max(0L, plugin.config().rodPrestigeRewardCoins());
         if (reward > 0) {
             stats.addCoins(reward);
@@ -641,9 +684,15 @@ public final class RodManager implements OpenFishApi {
                 "prestige", Integer.toString(next),
                 "stars", prestigeStars(next),
                 "coins", Fmt.coins(reward),
-                "bonus", Integer.toString(bonusPercent)
+                "bonus", Integer.toString(bonusPercent),
+                "enchant-points", Integer.toString(prestigeEnchantPointBonus(next)),
+                "max-enchant", Integer.toString(maxEnchantLevel(next))
         );
         plugin.messages().send(player, "prestige-done", placeholders);
+        if (next == 1) {
+            plugin.messages().send(player, "prestige-unlocks", Map.of());
+        }
+        plugin.outfits().onPrestige(player, next);
         player.showTitle(Title.title(
                 plugin.messages().component("title-prestige", placeholders),
                 plugin.messages().component("subtitle-prestige", placeholders),
@@ -743,6 +792,40 @@ public final class RodManager implements OpenFishApi {
         return stats.xp();
     }
 
+    /**
+     * How strongly Lure tunes the RNG at this catch streak, from 0 to 1.
+     * Each Lure level builds slowly as the streak grows:
+     * {@code level * streak * rods.lure-rng-per-step}, capped at 1.0.
+     */
+    public double lureTuning(int lureLevel, int streak) {
+        if (lureLevel <= 0 || streak <= 0) {
+            return 0;
+        }
+        double perStep = plugin.config().rodLureRngPerStep();
+        if (perStep <= 0) {
+            return 0;
+        }
+        return Math.min(1.0, (double) Math.max(0, lureLevel) * Math.max(0, streak) * perStep);
+    }
+
+    /** Lure tuning as a whole percentage for menus and tooltips. */
+    public int lureTuningPercent(int lureLevel, int streak) {
+        return (int) Math.round(lureTuning(lureLevel, streak) * 100);
+    }
+
+    /**
+     * Sets stored fishing XP for an offline player. Enchantments the new
+     * level no longer pays for are cleared right away, and the owned rod item
+     * catches up from the stored stats the next time its owner joins.
+     */
+    public long setStoredFishingXp(PlayerStats stats, long xp) {
+        stats.setXp(xp);
+        plugin.stats().markDirty();
+        repairExcessEnchants(stats);
+        plugin.stats().saveAsync();
+        return stats.xp();
+    }
+
     @Override
     public boolean upgradeRod(Player player) {
         if (!hasCustomRod(player)) {
@@ -771,7 +854,7 @@ public final class RodManager implements OpenFishApi {
 
     private void rollbackToItemLevel(Player player, int itemLevel) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
-        long cap = xpForLevel(itemLevel);
+        long cap = xpForLevel(itemLevel, stats.prestige());
         if (stats.xp() > cap) {
             stats.setXp(cap);
             plugin.stats().markDirty();
@@ -932,7 +1015,9 @@ public final class RodManager implements OpenFishApi {
             return false;
         }
         String type = enchant == null ? "" : enchant.toLowerCase(Locale.ROOT);
-        if (!type.equals("lure") && !type.equals("luck") && !type.equals("weight")) {
+        boolean multi = type.equals("multi") || type.equals("multi-hook")
+                || type.equals("multihook");
+        if (!type.equals("lure") && !type.equals("luck") && !type.equals("weight") && !multi) {
             plugin.messages().send(player, "rod-enchant-invalid", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
@@ -947,38 +1032,56 @@ public final class RodManager implements OpenFishApi {
         // rod before this checks whether any points are left.
         repairExcessEnchants(player);
         int level = getRodLevel(player);
-        int points = enchantPointsFor(level);
+        int points = enchantPointsFor(level, stats.prestige());
         if (points <= 0) {
             plugin.messages().send(player, "rod-enchant-locked", Map.of(
                     "level", Integer.toString(plugin.config().rodEnchantPointEvery())));
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        int used = stats.lureLevel() + stats.luckLevel() + stats.weightLevel();
+        int used = stats.lureLevel() + stats.luckLevel() + stats.weightLevel()
+                + stats.multiHookLevel();
         if (used >= points) {
             plugin.messages().send(player, "rod-enchant-no-points", Map.of(
                     "points", Integer.toString(points)));
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        int maxEnchant = maxEnchantLevel();
-        if (type.equals("lure")) {
+        int maxEnchant = maxEnchantLevel(stats.prestige());
+        if (multi) {
+            if (!multiHookUnlocked(stats.prestige())) {
+                plugin.messages().send(player, "multi-hook-locked", Map.of());
+                plugin.sounds().play(player, UiSound.ERROR);
+                return false;
+            }
+            int maxMulti = multiHookMaxLevel(stats.prestige());
+            if (stats.multiHookLevel() >= maxMulti) {
+                plugin.messages().send(player, "rod-enchant-maxed", Map.of(
+                        "enchant", "Multi-Hook", "max", Integer.toString(maxMulti)));
+                plugin.sounds().play(player, UiSound.ERROR);
+                return false;
+            }
+            stats.setMultiHookLevel(stats.multiHookLevel() + 1);
+        } else if (type.equals("lure")) {
             if (stats.lureLevel() >= maxEnchant) {
-                plugin.messages().send(player, "rod-enchant-maxed", Map.of("enchant", "Lure"));
+                plugin.messages().send(player, "rod-enchant-maxed", Map.of(
+                        "enchant", "Lure", "max", Integer.toString(maxEnchant)));
                 plugin.sounds().play(player, UiSound.ERROR);
                 return false;
             }
             stats.setLureLevel(stats.lureLevel() + 1);
         } else if (type.equals("luck")) {
             if (stats.luckLevel() >= maxEnchant) {
-                plugin.messages().send(player, "rod-enchant-maxed", Map.of("enchant", "Luck of the Sea"));
+                plugin.messages().send(player, "rod-enchant-maxed", Map.of(
+                        "enchant", "Luck of the Sea", "max", Integer.toString(maxEnchant)));
                 plugin.sounds().play(player, UiSound.ERROR);
                 return false;
             }
             stats.setLuckLevel(stats.luckLevel() + 1);
         } else {
             if (stats.weightLevel() >= maxEnchant) {
-                plugin.messages().send(player, "rod-enchant-maxed", Map.of("enchant", "Weight"));
+                plugin.messages().send(player, "rod-enchant-maxed", Map.of(
+                        "enchant", "Weight", "max", Integer.toString(maxEnchant)));
                 plugin.sounds().play(player, UiSound.ERROR);
                 return false;
             }
@@ -986,12 +1089,12 @@ public final class RodManager implements OpenFishApi {
         }
         plugin.stats().markDirty();
         refreshCustomRodPreservingLevel(player);
-        String enchantName = switch (type) {
+        String enchantName = multi ? "Multi-Hook" : switch (type) {
             case "lure" -> "Lure";
             case "luck" -> "Luck of the Sea";
             default -> "Weight";
         };
-        int newLevel = switch (type) {
+        int newLevel = multi ? stats.multiHookLevel() : switch (type) {
             case "lure" -> stats.lureLevel();
             case "luck" -> stats.luckLevel();
             default -> stats.weightLevel();
@@ -1034,7 +1137,7 @@ public final class RodManager implements OpenFishApi {
 
     public CustomRodView view(Player player) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
-        return view(stats, levelForXp(stats.xp()));
+        return view(stats, levelForXp(stats.xp(), stats.prestige()));
     }
 
     /**
@@ -1049,14 +1152,15 @@ public final class RodManager implements OpenFishApi {
                 stats.xp(),
                 level,
                 maxLevel(),
-                xpForLevel(Math.min(maxLevel(), level + 1)),
+                xpForLevel(Math.min(maxLevel(), level + 1), stats.prestige()),
                 stats.rodName(),
                 stats.rodLore(),
                 stats.lureLevel(),
                 stats.luckLevel(),
                 stats.weightLevel(),
-                enchantPointsFor(levelForXp(stats.xp(), stats.prestige())),
-                stats.lureLevel() + stats.luckLevel() + stats.weightLevel(),
+                enchantPointsFor(levelForXp(stats.xp(), stats.prestige()), stats.prestige()),
+                stats.lureLevel() + stats.luckLevel() + stats.weightLevel()
+                        + stats.multiHookLevel(),
                 stats.prestige()
         );
     }
@@ -1184,6 +1288,40 @@ public final class RodManager implements OpenFishApi {
         return Math.max(0, plugin.config().rodMaxPrestige());
     }
 
+    /**
+     * Bonus enchant points from completed prestiges, capped by the effective
+     * enchant total for that prestige. The points are available immediately
+     * after a prestige and stay in the pool for the rest of the run.
+     */
+    public int prestigeEnchantPointBonus(int prestige) {
+        long bonus = (long) Math.max(0, prestige) * plugin.config().rodPrestigeEnchantPoints();
+        return (int) Math.min(maxEnchantPoints(prestige), bonus);
+    }
+
+    /** What the next prestige would add to a rod's enchant pool. */
+    public record PrestigeEnchantGain(int points, int maxEnchantLevel, boolean raisesCap) {
+        public boolean grantsAnything() {
+            return points > 0 || raisesCap;
+        }
+    }
+
+    /**
+     * The enchant reward the next prestige would grant a rod at the given
+     * prestige. Returns no reward when prestige is off or already maxed, and
+     * accounts for the storage cap and the point cap so UI hints never promise
+     * a bonus that cannot be applied.
+     */
+    public PrestigeEnchantGain nextPrestigeEnchantGain(int prestige) {
+        int safe = Math.max(0, prestige);
+        int currentCap = maxEnchantLevel(safe);
+        if (safe >= maxPrestige()) {
+            return new PrestigeEnchantGain(0, currentCap, false);
+        }
+        int points = Math.max(0, prestigeEnchantPointBonus(safe + 1) - prestigeEnchantPointBonus(safe));
+        int nextCap = maxEnchantLevel(safe + 1);
+        return new PrestigeEnchantGain(points, nextCap, nextCap > currentCap);
+    }
+
     /** Star display for a prestige count, capped so the tooltip stays short. */
     public String prestigeStars(int prestige) {
         return "★".repeat(Math.max(0, Math.min(10, prestige)));
@@ -1225,6 +1363,11 @@ public final class RodManager implements OpenFishApi {
     }
 
     public Unlock nextUnlock(int level) {
+        return nextUnlock(level, 0);
+    }
+
+    /** The next level that unlocks something for a rod at the given prestige. */
+    public Unlock nextUnlock(int level, int prestige) {
         int max = maxLevel();
         if (level >= max) {
             return null;
@@ -1241,9 +1384,9 @@ public final class RodManager implements OpenFishApi {
             target = name;
             label = "custom name";
         }
-        int points = enchantPointsFor(level);
+        int points = enchantPointsFor(level, prestige);
         for (int next = level + 1; next <= max; next++) {
-            if (enchantPointsFor(next) > points) {
+            if (enchantPointsFor(next, prestige) > points) {
                 if (next < target) {
                     target = next;
                     label = "enchant point";
@@ -1276,44 +1419,66 @@ public final class RodManager implements OpenFishApi {
      * the default of 2 the rod earns a point at levels 2, 4, 6 and so on.
      */
     public int enchantPointsFor(int level) {
-        int every = Math.max(1, plugin.config().rodEnchantPointEvery());
-        return Math.min(maxEnchantPoints(), Math.max(0, level) / every);
+        return enchantPointsFor(level, 0);
     }
 
     /**
-     * Clears Lure, Luck of the Sea and Weight when the rod spent more points
-     * than the player's XP level pays for. The level's whole point pool is
+     * The point pool for a level on the given prestige run. Every prestige
+     * adds its bonus points to the pool, and the whole pool is capped by the
+     * effective enchant cap. The bonus does not require a level, so a player
+     * gets it as soon as the prestige resets the run.
+     */
+    public int enchantPointsFor(int level, int prestige) {
+        int every = Math.max(1, plugin.config().rodEnchantPointEvery());
+        int base = Math.max(0, level) / every;
+        long pool = (long) base + prestigeEnchantPointBonus(prestige);
+        return (int) Math.min(maxEnchantPoints(prestige), pool);
+    }
+
+    /**
+     * Clears Lure, Luck of the Sea, Weight and Multi-Hook when the rod spent more points
+     * than the player's XP level and prestiges pay for, or when one enchant
+     * is above the current per-enchant cap. The rod's whole point pool is
      * left available so the player can choose a valid combination again.
      *
      * <p>This happens after the one-time XP curve cut, after an API call that
-     * lowers XP, or after a config change lowers the pool. A rod within its
-     * budget is left untouched. The stored XP is used even when
+     * lowers XP, or after a config change lowers the pool or cap. A rod within
+     * its budget is left untouched. The stored XP is used even when
      * {@code rods.internal-xp: false}, because the API's external progression
      * drives that same stored XP and {@code addRodEnchant} spends from it.</p>
      */
     public EnchantRefund repairExcessEnchants(PlayerStats stats) {
         if (stats == null) {
-            return new EnchantRefund(0, 0, 0);
+            return new EnchantRefund(0, 0, 0, false);
         }
         int level = levelForXp(stats.xp(), stats.prestige());
-        int allowed = enchantPointsFor(level);
-        int spent = stats.lureLevel() + stats.luckLevel() + stats.weightLevel();
-        if (spent <= allowed) {
-            return new EnchantRefund(level, spent, allowed);
+        int allowed = enchantPointsFor(level, stats.prestige());
+        int maxPerEnchant = maxEnchantLevel(stats.prestige());
+        int spent = stats.lureLevel() + stats.luckLevel() + stats.weightLevel()
+                + stats.multiHookLevel();
+        int multiMax = multiHookMaxLevel(stats.prestige());
+        boolean overPerEnchant = stats.lureLevel() > maxPerEnchant
+                || stats.luckLevel() > maxPerEnchant
+                || stats.weightLevel() > maxPerEnchant
+                || stats.multiHookLevel() > multiMax;
+        if (spent <= allowed && !overPerEnchant) {
+            return new EnchantRefund(level, spent, allowed, false);
         }
         stats.setLureLevel(0);
         stats.setLuckLevel(0);
         stats.setWeightLevel(0);
+        stats.setMultiHookLevel(0);
         plugin.stats().markDirty();
         plugin.getLogger().info("Reset rod enchants for " + stats.name() + " (" + stats.uuid()
-                + "): " + spent + " point(s) were spent but level " + level + " allows " + allowed
-                + "; all " + allowed + " point(s) are available again");
-        return new EnchantRefund(level, spent, allowed);
+                + "): " + spent + " point(s) were spent but level " + level + " at prestige "
+                + stats.prestige() + " allows " + allowed + " point(s), max " + maxPerEnchant
+                + " per enchant; all " + allowed + " point(s) are available again");
+        return new EnchantRefund(level, spent, allowed, true);
     }
 
     /**
      * Repairs an online player's over-budget enchantments, re-renders the rod
-     * so the stale Lure, Luck and Weight disappear, and tells the player how
+     * so the stale Lure, Luck, Weight and Multi-Hook disappear, and tells the player how
      * many points their level actually gives them back.
      */
     public EnchantRefund repairExcessEnchants(Player player) {
@@ -1326,19 +1491,70 @@ public final class RodManager implements OpenFishApi {
         plugin.messages().send(player, "rod-enchant-refunded", Map.of(
                 "used", Integer.toString(refund.spent()),
                 "points", Integer.toString(refund.allowed()),
-                "level", Integer.toString(refund.level())
+                "level", Integer.toString(refund.level()),
+                "max", Integer.toString(maxEnchantLevel(stats.prestige()))
         ));
         return refund;
     }
 
-    /** Highest Lure or Luck of the Sea level a custom rod can reach. */
+    /** Base highest Lure or Luck of the Sea level before prestige bonuses. */
     public int maxEnchantLevel() {
-        return Math.max(1, plugin.config().rodMaxEnchantLevel());
+        return maxEnchantLevel(0);
     }
 
-    /** Points needed to raise all three fishing enchantments to their maximum. */
+    /**
+     * Highest Lure, Luck of the Sea, Weight or Multi-Hook level a rod at the
+     * given prestige can reach. Each prestige raises the configured base cap by
+     * {@code rods.prestige-enchant-level}, up to the storage ceiling.
+     */
+    public int maxEnchantLevel(int prestige) {
+        int base = Math.max(1, plugin.config().rodMaxEnchantLevel());
+        long bonus = (long) Math.max(0, prestige) * plugin.config().rodPrestigeEnchantLevel();
+        long effective = Math.min(PlayerStats.MAX_ENCHANT_LEVEL, base + bonus);
+        return (int) Math.max(1, effective);
+    }
+
+    /** Points needed to raise every unlocked fishing enchantment to its cap. */
     public int maxEnchantPoints() {
-        return ENCHANT_POINTS_PER_LEVEL * maxEnchantLevel();
+        return maxEnchantPoints(0);
+    }
+
+    /** Points needed to raise every unlocked enchantment to the cap at this prestige. */
+    public int maxEnchantPoints(int prestige) {
+        return enchantCount(prestige) * maxEnchantLevel(prestige);
+    }
+
+    /** Three enchants before the first prestige, four after Multi-Hook unlocks. */
+    public int enchantCount(int prestige) {
+        return multiHookUnlocked(prestige) ? 4 : 3;
+    }
+
+    /** Multi-Hook is the fourth enchant and unlocks after the first prestige. */
+    public boolean multiHookUnlocked(int prestige) {
+        return prestige >= 1 && plugin.config().rodMultiHookMaxLevel() > 0;
+    }
+
+    /** Effective Multi-Hook cap: its own maximum, limited by the enchant cap. */
+    public int multiHookMaxLevel(int prestige) {
+        if (!multiHookUnlocked(prestige)) {
+            return 0;
+        }
+        return Math.min(plugin.config().rodMultiHookMaxLevel(), maxEnchantLevel(prestige));
+    }
+
+    /** Chance for a second fish at one Multi-Hook level. */
+    public double multiHookChance(int level) {
+        return Math.min(1.0, Math.max(0, level) * plugin.config().rodMultiHookChancePerLevel());
+    }
+
+    public double multiHookChance(PlayerStats stats) {
+        return stats == null ? 0 : multiHookChance(stats.multiHookLevel());
+    }
+
+    /** Rolls the Multi-Hook chance for one fish catch. */
+    public boolean multiHookProc(PlayerStats stats) {
+        double chance = multiHookChance(stats);
+        return chance > 0 && ThreadLocalRandom.current().nextDouble() < chance;
     }
 
     public long xpFor(Catch caught) {

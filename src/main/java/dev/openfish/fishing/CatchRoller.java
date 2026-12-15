@@ -20,6 +20,10 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class CatchRoller {
     /** Steepness of the size curve. Higher means more small fish. */
     private static final double SIZE_CURVE = 3.0;
+    /** Full Lure tuning multiplies the legendary find chance by this much. */
+    private static final double LEGENDARY_TUNING_BOOST = 1.0;
+    /** Full Lure tuning cuts the junk chance by this fraction. */
+    private static final double JUNK_TUNING_REDUCTION = 0.25;
 
     private final OpenFishConfig config;
 
@@ -41,16 +45,27 @@ public final class CatchRoller {
      */
     public Catch roll(ItemStack rod, boolean openWater, boolean raining, Spot spot,
                       int baitLevel, boolean weedy) {
+        return roll(rod, openWater, raining, spot, baitLevel, weedy, 0.0);
+    }
+
+    /**
+     * Rolls a catch with Lure's streak tuning (0-1). The tuning slowly optimises
+     * every roll: rare species become more common, catch tiers improve, the
+     * legendary find chance rises and junk becomes less likely.
+     */
+    public Catch roll(ItemStack rod, boolean openWater, boolean raining, Spot spot,
+                      int baitLevel, boolean weedy, double lureTuning) {
         ThreadLocalRandom random = ThreadLocalRandom.current();
+        double tuning = Math.max(0.0, Math.min(1.0, lureTuning));
         // Legendary Nemo and Dory are special finds with their own chance; the
         // spot level caps ordinary fish only.
-        SpecialFish special = SpecialFish.roll(random, config.legendaryChance());
+        SpecialFish special = SpecialFish.roll(random, legendaryChance(tuning));
         int maxTier = Bait.maxFishTier(baitLevel);
         if (spot != null) {
             maxTier = Math.min(maxTier, spot.level());
         }
         FishSpecies species = special == null
-                ? FishSpecies.random(random, maxTier)
+                ? FishSpecies.random(random, maxTier, tuning)
                 : special.species();
 
         double bias = sizeBias(rod, openWater, raining, spot, weedy);
@@ -64,13 +79,20 @@ public final class CatchRoller {
                 weight,
                 length,
                 SizeTier.fromPercentile(percentile),
-                special == null ? CatchTier.roll(random) : CatchTier.OUTSTANDING,
+                special == null ? CatchTier.roll(random, tuning) : CatchTier.OUTSTANDING,
                 spot == null ? "" : spot.id(),
                 spot == null ? "Open Water" : spot.name(),
                 spot == null ? 0 : spot.quality(),
                 System.currentTimeMillis(),
                 special
         );
+    }
+
+    /** Legendary find chance after Lure's streak tuning. */
+    double legendaryChance(double lureTuning) {
+        double tuning = Math.max(0.0, Math.min(1.0, lureTuning));
+        return Math.max(0.0, Math.min(1.0,
+                config.legendaryChance() * (1.0 + LEGENDARY_TUNING_BOOST * tuning)));
     }
 
     /**
@@ -97,7 +119,15 @@ public final class CatchRoller {
      * units as {@code fishing.junk-chance}.
      */
     public Junk rollJunk(Spot spot, double valueMultiplier, double extraChance) {
-        double chance = Math.min(1.0, Math.max(0.0, config.junkChance() + Math.max(0, extraChance)));
+        return rollJunk(spot, valueMultiplier, extraChance, 0.0);
+    }
+
+    /**
+     * Rolls one piece of junk with Lure's streak tuning (0-1), which lowers the
+     * effective junk chance by up to {@code JUNK_TUNING_REDUCTION}.
+     */
+    public Junk rollJunk(Spot spot, double valueMultiplier, double extraChance, double lureTuning) {
+        double chance = junkChance(extraChance, lureTuning);
         if (chance <= 0) {
             return null;
         }
@@ -113,6 +143,13 @@ public final class CatchRoller {
                 spot == null ? "Open Water" : spot.name(),
                 System.currentTimeMillis()
         );
+    }
+
+    /** Effective junk chance after Weight's extra chance and Lure's tuning. */
+    double junkChance(double extraChance, double lureTuning) {
+        double tuning = Math.max(0.0, Math.min(1.0, lureTuning));
+        double base = Math.min(1.0, Math.max(0.0, config.junkChance() + Math.max(0, extraChance)));
+        return base * (1.0 - JUNK_TUNING_REDUCTION * tuning);
     }
 
     private double qualityMultiplier(Spot spot) {

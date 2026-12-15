@@ -38,7 +38,7 @@ class ShadedDriverIT {
         assumeTrue(System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows"),
                 "the bundled MariaDB binary is Windows-only; add mariaDB4j-db-<platform> to run this test here");
 
-        Path jar = Path.of(System.getProperty("openfish.shadedJar", "target/OpenFish-1.1.0.jar"))
+        Path jar = Path.of(System.getProperty("openfish.shadedJar", "target/OpenFish-1.2.0.jar"))
                 .toAbsolutePath().normalize();
         assertTrue(Files.isRegularFile(jar), "mvn verify has to run after the shaded jar exists: " + jar);
         assertFalse(jar.toString().contains("mariadb-java-client"),

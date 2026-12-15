@@ -6,6 +6,9 @@ import dev.openfish.api.CustomRodView;
 import dev.openfish.config.OpenFishConfig;
 import dev.openfish.fishing.Bait;
 import dev.openfish.fishing.FishSpecies;
+import dev.openfish.outfit.OutfitColor;
+import dev.openfish.outfit.OutfitStyle;
+import dev.openfish.outfit.OutfitTrim;
 import dev.openfish.quest.Quest;
 import dev.openfish.quest.QuestManager;
 import dev.openfish.quest.QuestType;
@@ -27,6 +30,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.LeatherArmorMeta;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -150,6 +154,25 @@ public final class GuiManager {
         }
 
         CustomRodView rod = plugin.rods().getCustomRod(player);
+        RodRank mainRank = RodRank.forLevel(rod.level(), rod.maxLevel());
+        RodManager.Unlock mainNext = plugin.rods().nextUnlock(rod.level(), rod.prestige());
+        inventory.setItem(20, items.build(Material.EXPERIENCE_BOTTLE,
+                "<gradient:#38bdf8:#a855f7><bold>Progression Tree</bold></gradient>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Level: <white>" + rod.level() + "</white>/<white>" + rod.maxLevel()
+                                + (rod.prestige() > 0 ? " <gold>" + rod.prestigeStars() : "")
+                                + " <dark_gray>| <gray>Rank <" + mainRank.color() + ">"
+                                + mainRank.displayName(),
+                        mainNext == null
+                                ? "<gold>Maximum level reached"
+                                : "<gray>Next: <yellow>Level " + mainNext.level()
+                                        + "</yellow> <gray>— <white>" + mainNext.label(),
+                        "<gray>Levels, enchants, prestige and",
+                        "<gray>bait in one tree.",
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<yellow>Click to view!"
+                ), "main-progression", null, false));
         inventory.setItem(21, items.build(Material.FISHING_ROD,
                 "<aqua><bold>Your Rod</bold></aqua>",
                 List.of(
@@ -162,6 +185,44 @@ public final class GuiManager {
                         "<dark_gray><strikethrough>                          </strikethrough>",
                         "<yellow>Click to upgrade!"
                 ), "main-rod", null, false));
+
+        PlayerStats outfitStats = stats == null
+                ? plugin.stats().getOrCreate(player.getUniqueId(), player.getName()) : stats;
+        boolean outfitUnlocked = plugin.outfits().unlocked(outfitStats);
+        OutfitColor outfitColor = OutfitColor.byIndex(outfitStats.outfitColor());
+        OutfitTrim outfitTrim = OutfitTrim.byId(outfitStats.outfitTrim());
+        OutfitStyle outfitStyle = OutfitStyle.byId(outfitStats.outfitStyle());
+        if (outfitStyle == null) {
+            outfitStyle = OutfitStyle.CLASSIC;
+        }
+        List<String> outfitLore = new ArrayList<>();
+        outfitLore.add("<dark_gray><strikethrough>                          </strikethrough>");
+        if (outfitUnlocked) {
+            outfitLore.add("<gray>Color: <color:" + outfitColor.hex() + ">"
+                    + outfitColor.displayName() + "</color>");
+            outfitLore.add("<gray>Trim: <white>"
+                    + (outfitTrim == null ? "None" : outfitTrim.displayName()));
+            outfitLore.add("<gray>Style: <white>" + outfitStyle.displayName());
+            outfitLore.add("<gray>Colors unlocked: <white>"
+                    + plugin.outfits().unlockedColorCount(outfitStats) + "</white>/<white>"
+                    + OutfitColor.values().length);
+            outfitLore.add("<dark_gray><strikethrough>                          </strikethrough>");
+            outfitLore.add("<yellow>Click to edit!");
+        } else {
+            outfitLore.add("<gray>Unlocks after your first prestige.");
+            outfitLore.add("<gray>Each prestige adds one more color.");
+            outfitLore.add("<dark_gray><strikethrough>                          </strikethrough>");
+            outfitLore.add("<dark_gray>Locked");
+        }
+        inventory.setItem(22, items.build(Material.LEATHER_CHESTPLATE,
+                (outfitUnlocked ? "<color:" + outfitColor.hex() + "><bold>Fishing Outfit</bold></color>"
+                        : "<dark_gray><bold>Fishing Outfit</bold>"),
+                outfitLore, "main-outfit", null, false,
+                meta -> {
+                    if (meta instanceof LeatherArmorMeta leather) {
+                        leather.setColor(outfitColor.bukkitColor());
+                    }
+                }));
 
         inventory.setItem(23, items.build(Material.COD,
                 "<aqua><bold>Your Stats</bold></aqua>",
@@ -280,6 +341,7 @@ public final class GuiManager {
         // level really grants, even if the periodic sweep has not run yet.
         plugin.rods().reconcileCustomRod(player);
         CustomRodView rod = plugin.rods().getCustomRod(player);
+        PlayerStats rodStats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         RodRank rank = RodRank.forLevel(rod.level(), rod.maxLevel());
         boolean owned = plugin.rods().hasCustomRod(player);
         GuiHolder holder = new GuiHolder(GuiType.ROD, "");
@@ -301,13 +363,27 @@ public final class GuiManager {
                     + rod.xpForNextLevel());
             info.add(progressLine(rod));
         }
+        int enchantCount = plugin.rods().enchantCount(rod.prestige());
         info.add("<gray>Enchant points: <white>" + rod.enchantPointsUsed()
-                + "</white>/<white>" + rod.enchantPoints() + " <dark_gray>| <gray>all three need <white>"
-                + plugin.rods().maxEnchantPoints());
+                + "</white>/<white>" + rod.enchantPoints() + " <dark_gray>| <gray>all "
+                + (enchantCount == 4 ? "four" : "three") + " need <white>"
+                + plugin.rods().maxEnchantPoints(rod.prestige()));
+        if (plugin.rods().multiHookUnlocked(rod.prestige())) {
+            info.add("<gray>Multi-Hook: <white>" + rodStats.multiHookLevel()
+                    + "</white>/<white>" + plugin.rods().multiHookMaxLevel(rod.prestige())
+                    + "</white> <dark_gray>| <gray>"
+                    + Math.round(plugin.rods().multiHookChance(rodStats) * 100)
+                    + "% chance for a second fish");
+        }
+        if (rod.prestige() > 0) {
+            info.add("<gray>Prestige bonus: <green>+" + plugin.rods().prestigeEnchantPointBonus(rod.prestige())
+                    + " points</green> <dark_gray>| <green>max enchant <white>"
+                    + plugin.rods().maxEnchantLevel(rod.prestige()) + "</white></green>");
+        }
         info.add("<gray>Species: <white>" + plugin.collection().uniqueCount(
                 plugin.stats().getOrCreate(player.getUniqueId(), player.getName()))
                 + "</white>/<white>" + plugin.collection().totalSpecies());
-        RodManager.Unlock nextUnlock = plugin.rods().nextUnlock(rod.level());
+        RodManager.Unlock nextUnlock = plugin.rods().nextUnlock(rod.level(), rod.prestige());
         info.add(nextUnlock == null
                 ? "<gold>Maximum level reached"
                 : "<dark_gray>Next: <gray>Level <white>" + nextUnlock.level()
@@ -315,6 +391,17 @@ public final class GuiManager {
         if (nextUnlock == null && plugin.rods().maxPrestige() > 0
                 && rod.prestige() < plugin.rods().maxPrestige()) {
             info.add("<yellow>Prestige ready: <white>/openfish prestige");
+            RodManager.PrestigeEnchantGain gain = plugin.rods().nextPrestigeEnchantGain(rod.prestige());
+            if (gain.points() > 0 && gain.raisesCap()) {
+                info.add("<gray>Prestige gives <green>+" + gain.points()
+                        + " points</green> and raises the enchant cap to <green>"
+                        + gain.maxEnchantLevel() + "</green>.");
+            } else if (gain.points() > 0) {
+                info.add("<gray>Prestige gives <green>+" + gain.points() + " points</green>.");
+            } else if (gain.raisesCap()) {
+                info.add("<gray>Prestige raises the enchant cap to <green>"
+                        + gain.maxEnchantLevel() + "</green>.");
+            }
         }
         if (plugin.quests().enabled()) {
             PlayerStats questStats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
@@ -342,13 +429,19 @@ public final class GuiManager {
         inventory.setItem(4, items.build(Material.FISHING_ROD,
                 "<aqua><bold>Custom Fishing Rod</bold></aqua>", info, null, null, false));
 
-        inventory.setItem(20, enchantButton("Lure", "Makes fish bite faster.",
-                rod.lureLevel(), rod, "rod-enchant", "lure"));
+        inventory.setItem(19, multiHookButton(rodStats, rod));
+        int lureTuningPercent = plugin.rods().lureTuningPercent(rod.lureLevel(), rodStats.currentStreak());
+        inventory.setItem(20, enchantButton("Lure",
+                "Faster bites. Slowly tunes RNG on streaks: better fish, catches and fewer junk.",
+                rod.lureLevel(), rod, "rod-enchant", "lure",
+                List.of("<gray>Streak tuning: <aqua>" + lureTuningPercent
+                        + "%</aqua> <dark_gray>(streak <white>" + rodStats.currentStreak()
+                        + "</white>)")));
         inventory.setItem(21, enchantButton("Weight",
                 "Each level: +10% junk value; sneaking: +5% junk chance per level.",
-                rod.weightLevel(), rod, "rod-enchant", "weight"));
+                rod.weightLevel(), rod, "rod-enchant", "weight", List.of()));
         inventory.setItem(22, enchantButton("Luck of the Sea", "Improves treasure and catch quality.",
-                rod.luckLevel(), rod, "rod-enchant", "luck"));
+                rod.luckLevel(), rod, "rod-enchant", "luck", List.of()));
 
         int baitLevel = plugin.rods().baitLevel(player);
         boolean baitMaxed = baitLevel >= Bait.MAX_LEVEL;
@@ -425,7 +518,7 @@ public final class GuiManager {
         List<String> respec = new ArrayList<>();
         respec.add("<dark_gray><strikethrough>                          </strikethrough>");
         respec.add("<gray>Frees every point spent on Lure,");
-        respec.add("<gray>Luck of the Sea and Weight.");
+        respec.add("<gray>Luck of the Sea, Weight and Multi-Hook.");
         respec.add("<gray>Spent: <white>" + rod.enchantPointsUsed() + "</white>/<white>"
                 + rod.enchantPoints());
         long respecCost = plugin.config().rodRespecCost();
@@ -466,30 +559,91 @@ public final class GuiManager {
     }
 
     private ItemStack enchantButton(String name, String description, int currentLevel,
-                                    CustomRodView rod, String action, String arg) {
+                                    CustomRodView rod, String action, String arg,
+                                    List<String> extraLore) {
         int available = rod.enchantPointsAvailable();
-        int max = plugin.config().rodMaxEnchantLevel();
+        int max = plugin.rods().maxEnchantLevel(rod.prestige());
         boolean maxed = currentLevel >= max;
         boolean canSpend = !maxed && available > 0;
         List<String> lore = new ArrayList<>();
         lore.add("<dark_gray><strikethrough>                          </strikethrough>");
         lore.add("<gray>" + description);
         lore.add("<gray>Current: " + name + " <white>" + currentLevel + "</white>/<white>" + max);
+        lore.addAll(extraLore);
         lore.add("<gray>Cost: <white>1</white> enchant point");
         lore.add("<gray>Available: <white>" + available);
         lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+        RodManager.PrestigeEnchantGain nextPrestige = plugin.rods().nextPrestigeEnchantGain(rod.prestige());
         if (maxed) {
             lore.add("<red>Already at maximum level.");
+            if (nextPrestige.raisesCap()) {
+                lore.add("<gray>Prestige raises the cap to <white>"
+                        + nextPrestige.maxEnchantLevel() + "</white>.");
+            }
         } else if (available <= 0) {
             lore.add("<red>No enchant points available.");
             lore.add("<gray>One point every <white>" + plugin.config().rodEnchantPointEvery()
                     + "</white> rod levels.");
+            if (nextPrestige.points() > 0) {
+                lore.add("<gray>The next prestige grants <green>+" + nextPrestige.points()
+                        + " points</green>.");
+            }
         } else {
             lore.add("<yellow>Click to upgrade!");
         }
         return items.build(Material.ENCHANTED_BOOK,
                 "<aqua><bold>" + name + "</bold></aqua> <gray>» <white>" + currentLevel + "/" + max,
                 lore, action, arg, canSpend);
+    }
+
+    private ItemStack multiHookButton(PlayerStats stats, CustomRodView rod) {
+        if (!plugin.rods().multiHookUnlocked(rod.prestige())) {
+            return items.build(Material.BARRIER,
+                    "<dark_gray><bold>Multi-Hook</bold>",
+                    List.of(
+                            "<dark_gray><strikethrough>                          </strikethrough>",
+                            "<gray>Unlocks after your first prestige.",
+                            "<gray>Each level adds a chance for a second fish.",
+                            "<dark_gray><strikethrough>                          </strikethrough>",
+                            "<dark_gray>Locked"
+                    ), null, null, false);
+        }
+        int max = plugin.rods().multiHookMaxLevel(rod.prestige());
+        int current = stats.multiHookLevel();
+        int available = rod.enchantPointsAvailable();
+        boolean maxed = current >= max;
+        boolean canSpend = !maxed && available > 0;
+        List<String> lore = new ArrayList<>();
+        lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+        lore.add("<gray>Each level adds <white>"
+                + Math.round(plugin.config().rodMultiHookChancePerLevel() * 100)
+                + "%</white> chance for a second fish.");
+        lore.add("<gray>Current: <white>" + current + "</white>/<white>" + max);
+        lore.add("<gray>Chance: <white>"
+                + Math.round(plugin.rods().multiHookChance(current) * 100) + "%");
+        lore.add("<gray>Cost: <white>1</white> enchant point");
+        lore.add("<gray>Available: <white>" + available);
+        lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+        if (maxed) {
+            lore.add("<red>Already at maximum level.");
+            int nextMax = plugin.rods().multiHookMaxLevel(rod.prestige() + 1);
+            if (nextMax > max) {
+                lore.add("<gray>Prestige raises the cap to <white>" + nextMax + "</white>.");
+            }
+        } else if (available <= 0) {
+            lore.add("<red>No enchant points available.");
+            RodManager.PrestigeEnchantGain nextPrestige =
+                    plugin.rods().nextPrestigeEnchantGain(rod.prestige());
+            if (nextPrestige.points() > 0) {
+                lore.add("<gray>The next prestige grants <green>+" + nextPrestige.points()
+                        + " points</green>.");
+            }
+        } else {
+            lore.add("<yellow>Click to upgrade!");
+        }
+        return items.build(Material.TRIDENT,
+                "<aqua><bold>Multi-Hook</bold></aqua> <gray>» <white>" + current + "/" + max,
+                lore, "rod-enchant", "multi", canSpend);
     }
 
     public void openSpots(Player player, int page) {
@@ -729,6 +883,371 @@ public final class GuiManager {
         long needed = Math.max(1, next - start);
         int percent = (int) Math.round(100.0 * Math.min(1.0, earned / (double) needed));
         return "<gray>" + Fmt.bar(earned, needed, 10) + " <white>" + percent + "%";
+    }
+
+    /**
+     * Progression tree: a journey card at the root branches into three paths.
+     * The left path is the rod level track, the middle path covers enchant
+     * points, enchants and prestige, and the right path covers bait, the
+     * abyssal depths and the fishing log. Nodes are green when unlocked,
+     * yellow when they are the next goal and dark gray while locked.
+     */
+    public void openProgression(Player player) {
+        plugin.rods().reconcileCustomRod(player);
+        CustomRodView rod = plugin.rods().getCustomRod(player);
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        int level = rod.level();
+        int maxLevel = rod.maxLevel();
+        int prestige = rod.prestige();
+        RodRank rank = RodRank.forLevel(level, maxLevel);
+        RodManager.Unlock nextUnlock = plugin.rods().nextUnlock(level, prestige);
+        String divider = "<dark_gray><strikethrough>                          </strikethrough>";
+        String stars = prestige > 0 ? " <gold>" + rod.prestigeStars() : "";
+
+        GuiHolder holder = new GuiHolder(GuiType.PROGRESSION, "");
+        Inventory inventory = base(holder, 54,
+                "<gradient:#38bdf8:#a855f7><bold>Progression Tree</bold></gradient> <dark_gray>» <gray>Level "
+                        + level + (prestige > 0 ? " " + rod.prestigeStars() : ""));
+
+        // Root: the current journey and the next goal.
+        List<String> journey = new ArrayList<>();
+        journey.add(divider);
+        journey.add("<gray>Level: <white>" + level + "</white>/<white>" + maxLevel + stars
+                + " <dark_gray>| <gray>Rank <" + rank.color() + ">" + rank.displayName());
+        journey.add("<gray>Prestige: <gold>"
+                + (prestige > 0 ? rod.prestigeStars() + " (" + prestige + ")" : "0")
+                + "</gold><dark_gray>/</dark_gray><white>" + plugin.rods().maxPrestige());
+        journey.add("<gray>Enchant points: <white>" + rod.enchantPointsUsed()
+                + "</white>/<white>" + rod.enchantPoints() + "</white> <dark_gray>| <gray>Bait: <white>"
+                + stats.baitLevel() + "</white>/<white>" + Bait.MAX_LEVEL);
+        journey.add("<gray>Species: <white>" + plugin.collection().uniqueCount(stats)
+                + "</white>/<white>" + plugin.collection().totalSpecies());
+        journey.add(divider);
+        if (nextUnlock != null) {
+            journey.add("<gray>Next unlock: <yellow>Level " + nextUnlock.level()
+                    + "</yellow> <gray>— <white>" + nextUnlock.label());
+        } else if (canPrestige(rod)) {
+            journey.add("<yellow>Prestige ready! <gray>Run <white>/openfish prestige</white>.");
+        } else {
+            journey.add("<gold><bold>Maximum level reached</bold></gold>");
+        }
+        inventory.setItem(13, items.build(Material.NETHER_STAR,
+                "<gradient:#7dd3fc:#a855f7><bold>Fishing Journey</bold></gradient>",
+                journey, null, null, false));
+
+        // Branch headers: the root connects to the side branches with lines.
+        inventory.setItem(11, items.build(Material.FISHING_ROD,
+                "<aqua><bold>Rod Levels</bold></aqua>",
+                List.of(divider,
+                        "<gray>Ranks, names, lore and enchant",
+                        "<gray>points unlocked on the climb to",
+                        "<gray>level <white>" + maxLevel + "</white>.",
+                        divider,
+                        "<yellow>Click to open the rod menu!"),
+                "main-rod", null, false));
+        inventory.setItem(12, items.filler(Material.LIGHT_BLUE_STAINED_GLASS_PANE));
+        inventory.setItem(14, items.filler(Material.YELLOW_STAINED_GLASS_PANE));
+        inventory.setItem(15, items.build(Material.SLIME_BALL,
+                "<yellow><bold>Bait & Depths</bold></yellow>",
+                List.of(divider,
+                        "<gray>Bait unlocks fish tiers, from the",
+                        "<gray>pond up to the abyssal depths",
+                        "<gray>and the Fishing Log.",
+                        divider,
+                        "<yellow>Click to open the rod menu!"),
+                "main-rod", null, false));
+
+        // ---- left branch: rod levels ----------------------------------------
+        int loreLevel = Math.min(maxLevel, plugin.config().rodLoreLevel());
+        int nameLevel = Math.min(maxLevel, plugin.config().rodNameLevel());
+        int every = Math.max(1, plugin.config().rodEnchantPointEvery());
+        int currentPoints = plugin.rods().enchantPointsFor(level, prestige);
+        int nextPoint = -1;
+        for (int next = level + 1; next <= maxLevel; next++) {
+            if (plugin.rods().enchantPointsFor(next, prestige) > currentPoints) {
+                nextPoint = next;
+                break;
+            }
+        }
+        int abyssalLevel = plugin.rods().abyssalUnlockLevel();
+        boolean abyssalAvailable = plugin.rods().abyssalAvailable();
+        boolean abyssalDone = abyssalAvailable && level >= abyssalLevel;
+
+        List<String> levelLore = new ArrayList<>();
+        levelLore.add(divider);
+        levelLore.add("<gray>Rank: <" + rank.color() + ">" + rank.displayName()
+                + " <dark_gray>| <gray>XP: <aqua>" + rod.xp() + "</aqua>"
+                + (level >= maxLevel ? " <dark_gray>(max level)" : "<dark_gray>/</dark_gray><white>"
+                + rod.xpForNextLevel()));
+        levelLore.add(progressLine(rod));
+        if (level >= maxLevel) {
+            levelLore.add("<green><bold>Maximum level reached</bold></green>");
+            levelLore.add(canPrestige(rod)
+                    ? "<yellow>Prestige is ready in the Prestige node."
+                    : "<gray>Every level reward is unlocked.");
+            inventory.setItem(20, items.build(Material.EXPERIENCE_BOTTLE,
+                    "<green><bold>Level Progress</bold></green> <gray>» <white>" + level + "/" + maxLevel
+                            + stars,
+                    levelLore, null, null, true));
+        } else {
+            levelLore.add("<gray>Next level: <white>" + (level + 1));
+            if (nextUnlock != null) {
+                levelLore.add("<yellow>Next unlock: <white>Level " + nextUnlock.level()
+                        + "</white> — " + nextUnlock.label());
+            }
+            levelLore.add("<yellow><bold>Current goal</bold></yellow>");
+            inventory.setItem(20, items.build(Material.EXPERIENCE_BOTTLE,
+                    "<aqua><bold>Level Progress</bold></aqua> <gray>» <white>" + level + "/" + maxLevel
+                            + stars,
+                    levelLore, null, null, false));
+        }
+
+        boolean loreDone = level >= loreLevel;
+        boolean nameDone = level >= nameLevel;
+        List<String> unlockLore = new ArrayList<>();
+        unlockLore.add(divider);
+        unlockLore.add(unlockLine("Custom lore", loreLevel, loreDone));
+        unlockLore.add(unlockLine("Custom name", nameLevel, nameDone));
+        unlockLore.add(nextPoint > 0
+                ? "<gray>Enchant point: <white>every " + every + " levels</white> <dark_gray>(next at level <white>"
+                        + nextPoint + "</white>)"
+                : "<green>✓ Enchant point every " + every + " levels</green>");
+        unlockLore.add("<gray>Rank reward: <gold>" + Fmt.coins(plugin.config().rodRankRewardCoins())
+                + "</gold> <gray>each");
+        if (abyssalAvailable) {
+            unlockLore.add(unlockLine("Abyssal bait", abyssalLevel, abyssalDone));
+        }
+        unlockLore.add(divider);
+        boolean everyUnlockDone = loreDone && nameDone && nextPoint < 0 && (!abyssalAvailable || abyssalDone);
+        unlockLore.add(everyUnlockDone
+                ? "<green><bold>All level unlocks earned</bold></green>"
+                : "<yellow><bold>Keep leveling to unlock more</bold></yellow>");
+        inventory.setItem(29, items.build(loreDone || nameDone ? Material.NAME_TAG : Material.PAPER,
+                (everyUnlockDone ? "<green>" : "<aqua>") + "<bold>Level Unlocks</bold>"
+                        + (everyUnlockDone ? "</green>" : "</aqua>"),
+                unlockLore, null, null, everyUnlockDone));
+
+        int nextRankLevel = RodRank.nextLevel(level, maxLevel);
+        RodRank topRank = RodRank.forLevel(maxLevel, maxLevel);
+        List<String> rankLore = new ArrayList<>();
+        rankLore.add(divider);
+        rankLore.add("<gray>Current: <" + rank.color() + ">" + rank.displayName());
+        if (nextRankLevel > 0) {
+            RodRank nextRank = RodRank.forLevel(nextRankLevel, maxLevel);
+            rankLore.add("<gray>Next: <" + nextRank.color() + ">" + nextRank.displayName()
+                    + " <dark_gray>| <gray>at level <white>" + nextRankLevel);
+        } else {
+            rankLore.add("<green>Top rank reached</green>");
+        }
+        rankLore.add("<gray>Top rank: <" + topRank.color() + ">" + topRank.displayName()
+                + " <dark_gray>| <gray>at level <white>" + maxLevel);
+        rankLore.add("<gray>Each rank pays <gold>" + Fmt.coins(plugin.config().rodRankRewardCoins()) + "</gold>.");
+        rankLore.add(divider);
+        rankLore.add(nextRankLevel > 0
+                ? "<yellow><bold>Next rank: level " + nextRankLevel + "</bold></yellow>"
+                : "<green><bold>Every rank earned</bold></green>");
+        inventory.setItem(38, items.build(Material.GOLDEN_APPLE,
+                "<gold><bold>Ranks</bold></gold> <gray>» <" + rank.color() + ">" + rank.displayName(),
+                rankLore, null, null, nextRankLevel < 0));
+
+        // ---- middle branch: enchant points, enchants and prestige --------
+        int availablePoints = rod.enchantPointsAvailable();
+        List<String> pointLore = new ArrayList<>();
+        pointLore.add(divider);
+        pointLore.add("<gray>Available: <white>" + availablePoints + "</white>");
+        pointLore.add("<gray>Spent: <white>" + rod.enchantPointsUsed() + "</white>/<white>"
+                + rod.enchantPoints() + "</white>");
+        pointLore.add("<gray>One point every <white>" + every + "</white> rod levels.");
+        if (prestige > 0) {
+            pointLore.add("<gray>Prestige bonus: <green>+"
+                    + plugin.rods().prestigeEnchantPointBonus(prestige) + " points</green>");
+        }
+        pointLore.add(divider);
+        pointLore.add(availablePoints > 0
+                ? "<green><bold>" + availablePoints + " point(s) ready to spend</bold></green>"
+                : nextPoint > 0
+                        ? "<yellow>Next point at level <white>" + nextPoint + "</white></yellow>"
+                        : "<dark_gray>No more points on this level track</dark_gray>");
+        inventory.setItem(22, items.build(Material.AMETHYST_SHARD,
+                (availablePoints > 0 ? "<green>" : "<aqua>") + "<bold>Enchant Points</bold>"
+                        + (availablePoints > 0 ? "</green>" : "</aqua>") + " <gray>» <white>"
+                        + availablePoints + " free",
+                pointLore, null, null, availablePoints > 0));
+
+        List<String> enchantLore = new ArrayList<>();
+        enchantLore.add(divider);
+        enchantLore.add("<gray>Lure <white>" + rod.lureLevel() + "</white>"
+                + (rod.lureLevel() > 0
+                        ? " <dark_gray>| <gray>streak tuning <white>"
+                                + plugin.rods().lureTuningPercent(rod.lureLevel(), stats.currentStreak()) + "%"
+                        : ""));
+        enchantLore.add("<gray>Luck of the Sea <white>" + rod.luckLevel());
+        enchantLore.add("<gray>Weight <white>" + rod.weightLevel());
+        if (plugin.rods().multiHookUnlocked(prestige)) {
+            enchantLore.add("<gray>Multi-Hook <white>" + stats.multiHookLevel() + "</white>/<white>"
+                    + plugin.rods().multiHookMaxLevel(prestige));
+        } else {
+            enchantLore.add("<dark_gray>Multi-Hook: unlocks at prestige 1");
+        }
+        enchantLore.add(divider);
+        enchantLore.add("<gray>Enchant points: <white>" + rod.enchantPointsUsed()
+                + "</white>/<white>" + rod.enchantPoints());
+        enchantLore.add("<yellow>Click to open the rod menu!");
+        inventory.setItem(31, items.build(Material.ENCHANTED_BOOK,
+                "<gradient:#38bdf8:#a855f7><bold>Fishing Enchants</bold></gradient>",
+                enchantLore, "main-rod", null, availablePoints > 0));
+
+        int maxPrestige = plugin.rods().maxPrestige();
+        boolean prestigeReady = canPrestige(rod);
+        List<String> prestigeLore = new ArrayList<>();
+        prestigeLore.add(divider);
+        prestigeLore.add("<gray>Prestige: <gold>"
+                + (prestige > 0 ? rod.prestigeStars() + " (" + prestige + ")" : "0")
+                + "</gold><dark_gray>/</dark_gray><white>" + maxPrestige);
+        if (maxPrestige <= 0) {
+            prestigeLore.add("<red>Prestige is disabled on this server.");
+        } else if (prestige >= maxPrestige) {
+            prestigeLore.add("<green><bold>Highest prestige reached</bold></green>");
+        } else if (prestigeReady) {
+            prestigeLore.add("<yellow><bold>Ready now! <white>/openfish prestige</bold></yellow>");
+        } else {
+            prestigeLore.add("<dark_gray>Reach level <white>" + maxLevel + "</white> to prestige.</dark_gray>");
+        }
+        if (maxPrestige > 0) {
+            if (prestige > 0) {
+                prestigeLore.add("<gray>Current bonus: <green>+"
+                        + Math.round(prestige * plugin.config().rodPrestigeXpBonus() * 100)
+                        + "% catch XP</green>");
+            }
+            RodManager.PrestigeEnchantGain gain = plugin.rods().nextPrestigeEnchantGain(prestige);
+            if (gain.grantsAnything()) {
+                List<String> rewards = new ArrayList<>();
+                if (gain.points() > 0) {
+                    rewards.add("<green>+" + gain.points() + " points</green>");
+                }
+                if (gain.raisesCap()) {
+                    rewards.add("<green>max enchant " + gain.maxEnchantLevel() + "</green>");
+                }
+                prestigeLore.add("<gray>Next prestige: " + String.join(" <dark_gray>| <gray>", rewards));
+            }
+            prestigeLore.add("<gray>Each prestige: <green>+"
+                    + Math.round(plugin.config().rodPrestigeXpBonus() * 100)
+                    + "% catch XP</green> <gray>and <green>+"
+                    + Math.round(plugin.config().rodPrestigeXpStep() * 100)
+                    + "% XP per level</green>.");
+        }
+        if (prestige < 1 && maxPrestige > 0) {
+            prestigeLore.add(divider);
+            prestigeLore.add("<dark_gray>Prestige 1 unlocks Multi-Hook");
+            prestigeLore.add("<dark_gray>and the Fishing Outfit.");
+        }
+        prestigeLore.add(divider);
+        inventory.setItem(40, items.build(Material.FIREWORK_ROCKET,
+                (prestigeReady ? "<yellow>" : prestige >= 1 ? "<gold>" : "<dark_gray>")
+                        + "<bold>Prestige</bold>"
+                        + (prestigeReady ? "</yellow>" : prestige >= 1 ? "</gold>" : "</dark_gray>"),
+                prestigeLore, null, null, prestigeReady || prestige >= 1));
+
+        // ---- right branch: bait, abyssal depths and the fishing log ------
+        int baitLevel = stats.baitLevel();
+        boolean baitMaxed = baitLevel >= Bait.MAX_LEVEL;
+        boolean baitLocked = !baitMaxed && Bait.needsAbyssalUnlock(baitLevel) && level < abyssalLevel;
+        long baitCost = Bait.upgradeCost(baitLevel);
+        List<String> baitLore = new ArrayList<>();
+        baitLore.add(divider);
+        baitLore.add("<gray>Bait: <white>" + baitLevel + "</white>/<white>" + Bait.MAX_LEVEL
+                + (baitLevel >= Bait.ABYSSAL_BAIT_LEVEL ? " <dark_aqua>(abyssal)</dark_aqua>" : ""));
+        baitLore.add("<gray>Now catches: <white>tiers 1-" + Bait.maxFishTier(baitLevel) + "</white>");
+        if (baitMaxed) {
+            baitLore.add("<green><bold>Bait fully upgraded</bold></green>");
+        } else if (baitLocked) {
+            baitLore.add("<dark_gray>Abyssal bait unlocks at level <white>" + abyssalLevel + "</white>.</dark_gray>");
+        } else {
+            baitLore.add("<gray>Next: <white>tiers 1-" + Bait.maxFishTier(baitLevel + 1) + "</white>");
+            baitLore.add("<gray>Cost: <gold>" + Fmt.coins(baitCost)
+                    + "</gold> <dark_gray>| <gray>You have <gold>" + Fmt.coins(stats.coins()) + "</gold>");
+            baitLore.add(stats.coins() >= baitCost
+                    ? "<yellow><bold>Can upgrade now</bold></yellow>"
+                    : "<yellow>Save up to upgrade</yellow>");
+        }
+        baitLore.add(divider);
+        baitLore.add("<yellow>Click to open the rod menu!");
+        inventory.setItem(24, items.build(Material.TROPICAL_FISH,
+                "<green><bold>Bait</bold></green> <gray>» <white>" + baitLevel + "/" + Bait.MAX_LEVEL,
+                baitLore, "main-rod", null, baitMaxed));
+
+        List<String> abyssLore = new ArrayList<>();
+        abyssLore.add(divider);
+        if (!abyssalAvailable) {
+            abyssLore.add("<gray>Abyssal bait needs level <white>" + abyssalLevel + "</white>.");
+            abyssLore.add("<dark_gray>This server's level cap is " + maxLevel + ".");
+            abyssLore.add("<dark_gray><bold>Not available on this track</bold></dark_gray>");
+        } else if (abyssalDone) {
+            abyssLore.add("<green><bold>Unlocked</bold></green> <dark_gray>(level " + abyssalLevel + ")");
+            abyssLore.add("<gray>Abyssal bait levels 6-8 open");
+            abyssLore.add("<gray>fish tiers 11-15 for coins.");
+            abyssLore.add(baitLevel >= Bait.ABYSSAL_BAIT_LEVEL
+                    ? "<green>You are fishing the abyssal depths.</green>"
+                    : "<yellow>Buy abyssal bait in the rod menu.");
+        } else {
+            abyssLore.add("<dark_gray><bold>Locked</bold></dark_gray>");
+            abyssLore.add("<gray>Reach fishing level <white>" + abyssalLevel + "</white>.");
+            abyssLore.add("<gray>You are level <white>" + level + "</white> <dark_gray>("
+                    + Math.max(0, abyssalLevel - level) + " to go)");
+            abyssLore.add("<gray>Opens fish tiers <white>11-15</white>.");
+        }
+        abyssLore.add(divider);
+        inventory.setItem(33, items.build(Material.HEART_OF_THE_SEA,
+                (abyssalDone ? "<dark_aqua>" : "<dark_gray>") + "<bold>Abyssal Depths</bold>"
+                        + (abyssalDone ? "</dark_aqua>" : "</dark_gray>"),
+                abyssLore, null, null, abyssalDone));
+
+        int unique = plugin.collection().uniqueCount(stats);
+        int totalSpecies = plugin.collection().totalSpecies();
+        int percent = totalSpecies == 0 ? 0 : (int) Math.round(100.0 * unique / totalSpecies);
+        List<String> logLore = new ArrayList<>();
+        logLore.add(divider);
+        logLore.add("<gray>Species discovered: <white>" + unique + "</white>/<white>" + totalSpecies + "</white>");
+        logLore.add("<gray>Progress: " + Fmt.bar(unique, Math.max(1, totalSpecies), 10)
+                + " <white>" + percent + "%");
+        logLore.add(unique < totalSpecies
+                ? "<yellow>Find the missing fish to complete the log.</yellow>"
+                : "<green><bold>Every species discovered!</bold></green>");
+        logLore.add(divider);
+        logLore.add("<yellow>Click to open the Fishing Log!");
+        inventory.setItem(42, items.build(Material.WRITTEN_BOOK,
+                "<green><bold>Fishing Log</bold></green> <gray>» <white>" + unique + "/" + totalSpecies,
+                logLore, "main-collection", null, unique >= totalSpecies));
+
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the OpenFish menu."),
+                "back", "main", false));
+        inventory.setItem(47, legendPane(Material.LIME_STAINED_GLASS_PANE,
+                "<green><bold>Unlocked</bold></green>", "Complete or already earned."));
+        inventory.setItem(48, legendPane(Material.YELLOW_STAINED_GLASS_PANE,
+                "<yellow><bold>Next goal</bold></yellow>", "What to work toward now."));
+        inventory.setItem(50, legendPane(Material.GRAY_STAINED_GLASS_PANE,
+                "<gray><bold>Locked</bold></gray>", "Unlocks later."));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
+    }
+
+    private boolean canPrestige(CustomRodView rod) {
+        return rod.level() >= rod.maxLevel()
+                && plugin.rods().maxPrestige() > 0
+                && rod.prestige() < plugin.rods().maxPrestige();
+    }
+
+    private ItemStack legendPane(Material material, String name, String text) {
+        return items.build(material, name, List.of("<gray>" + text), null, null, false);
+    }
+
+    private static String unlockLine(String label, int unlockLevel, boolean unlocked) {
+        return unlocked
+                ? "<green>✓ " + label + "</green> <dark_gray>(level " + unlockLevel + ")"
+                : "<dark_gray>• " + label + " <gray>at level " + unlockLevel + "</dark_gray>";
     }
 
     public void openStats(Player player, PlayerStats stats) {
@@ -1250,6 +1769,287 @@ public final class GuiManager {
         plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
     }
 
+    /** The prestige outfit editor: color, trim, style, a free set and the store. */
+    public void openOutfit(Player player) {
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        if (!plugin.outfits().unlocked(stats)) {
+            plugin.messages().send(player, "outfit-locked", Map.of());
+            plugin.sounds().play(player, dev.openfish.util.UiSound.ERROR);
+            return;
+        }
+        OutfitColor color = OutfitColor.byIndex(stats.outfitColor());
+        OutfitTrim trim = OutfitTrim.byId(stats.outfitTrim());
+        OutfitStyle style = OutfitStyle.byId(stats.outfitStyle());
+        if (style == null) {
+            style = OutfitStyle.CLASSIC;
+        }
+        GuiHolder holder = new GuiHolder(GuiType.OUTFIT, "");
+        Inventory inventory = base(holder, 54,
+                "<gradient:#38bdf8:#a855f7><bold>Fishing Outfit</bold></gradient> <dark_gray>» <gray>Prestige "
+                        + stats.prestige());
+
+        List<String> info = new ArrayList<>();
+        info.add("<dark_gray><strikethrough>                          </strikethrough>");
+        info.add("<gray>Color: <color:" + color.hex() + ">" + color.displayName() + "</color>");
+        info.add("<gray>Trim: <white>" + (trim == null ? "None" : trim.displayName()));
+        info.add("<gray>Style: <white>" + style.displayName());
+        info.add("<gray>Colors unlocked: <white>"
+                + plugin.outfits().unlockedColorCount(stats) + "</white>/<white>"
+                + OutfitColor.values().length);
+        info.add("<gray>Trims owned: <white>" + stats.ownedTrims().size()
+                + "</white>/<white>" + OutfitTrim.values().length);
+        info.add("<dark_gray><strikethrough>                          </strikethrough>");
+        info.add("<gray>Every prestige unlocks one more color.");
+        inventory.setItem(4, items.build(Material.LEATHER_CHESTPLATE,
+                "<color:" + color.hex() + "><bold>Fishing Outfit</bold></color>",
+                info, null, null, false,
+                meta -> {
+                    if (meta instanceof LeatherArmorMeta leather) {
+                        leather.setColor(color.bukkitColor());
+                    }
+                }));
+
+        inventory.setItem(20, items.build(Material.LEATHER_CHESTPLATE,
+                "<color:" + color.hex() + "><bold>Color</bold></color>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Current: <color:" + color.hex() + ">" + color.displayName() + "</color>",
+                        "<gray>Unlocked: <white>" + plugin.outfits().unlockedColorCount(stats)
+                                + "</white>/<white>" + OutfitColor.values().length,
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<yellow>Click to choose a color!"
+                ), "outfit-colors", null, false,
+                meta -> {
+                    if (meta instanceof LeatherArmorMeta leather) {
+                        leather.setColor(color.bukkitColor());
+                    }
+                }));
+        inventory.setItem(21, items.build(Material.SMITHING_TABLE,
+                "<aqua><bold>Trim</bold></aqua>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Current: <white>" + (trim == null ? "None" : trim.displayName()),
+                        "<gray>Owned: <white>" + stats.ownedTrims().size()
+                                + "</white>/<white>" + OutfitTrim.values().length,
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<yellow>Click to choose a trim!"
+                ), "outfit-trims", null, false));
+        inventory.setItem(22, items.build(Material.LEATHER_CHESTPLATE,
+                "<gold><bold>Style</bold></gold>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Current: <white>" + style.displayName(),
+                        "<gray>Owned: <white>" + stats.ownedStyles().size()
+                                + "</white>/<white>" + OutfitStyle.values().length,
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<yellow>Click to choose a style!"
+                ), "outfit-styles", null, false));
+        inventory.setItem(23, items.build(Material.ARMOR_STAND,
+                "<green><bold>Get Outfit</bold></green>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Get any missing outfit pieces.",
+                        "<gray>Lost pieces can be replaced here.",
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<yellow>Click to get the set!"
+                ), "outfit-get", null, false));
+        inventory.setItem(30, items.build(Material.EMERALD,
+                "<gold><bold>Outfit Store</bold></gold>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Buy trims and outfit styles",
+                        "<gray>with junk coins.",
+                        "<gray>Your coins: <gold>" + Fmt.coins(stats.coins()),
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<yellow>Click to open!"
+                ), "outfit-store", null, false));
+
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the OpenFish menu."),
+                "back", "main", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.CLICK);
+    }
+
+    public void openOutfitColors(Player player) {
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        if (!plugin.outfits().unlocked(stats)) {
+            plugin.messages().send(player, "outfit-locked", Map.of());
+            return;
+        }
+        GuiHolder holder = new GuiHolder(GuiType.OUTFIT, "colors");
+        Inventory inventory = base(holder, 54,
+                "<gradient:#38bdf8:#a855f7><bold>Outfit Colors</bold></gradient> <dark_gray>» <gray>"
+                        + plugin.outfits().unlockedColorCount(stats) + "/"
+                        + OutfitColor.values().length);
+        int unlocked = plugin.outfits().unlockedColorCount(stats);
+        for (int index = 0; index < OutfitColor.values().length; index++) {
+            OutfitColor color = OutfitColor.values()[index];
+            boolean open = index < unlocked;
+            boolean selected = stats.outfitColor() == index;
+            List<String> lore = new ArrayList<>();
+            lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+            lore.add("<gray>Color: <color:" + color.hex() + ">" + color.displayName() + "</color>");
+            lore.add(open
+                    ? (selected ? "<green><bold>Selected</bold>" : "<yellow>Click to wear this color!")
+                    : "<red>Unlocks at prestige <white>" + color.unlockPrestige() + "</white>.");
+            inventory.setItem(CONTENT_SLOTS[index], items.build(Material.LEATHER_CHESTPLATE,
+                    "<color:" + color.hex() + "><bold>" + color.displayName() + "</bold></color>",
+                    lore, open ? "outfit-color" : null,
+                    open ? Integer.toString(index) : null, selected,
+                    meta -> {
+                        if (meta instanceof LeatherArmorMeta leather) {
+                            leather.setColor(color.bukkitColor());
+                        }
+                    }));
+        }
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the outfit editor."),
+                "back", "outfit", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
+    }
+
+    public void openOutfitTrims(Player player) {
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        if (!plugin.outfits().unlocked(stats)) {
+            plugin.messages().send(player, "outfit-locked", Map.of());
+            return;
+        }
+        GuiHolder holder = new GuiHolder(GuiType.OUTFIT, "trims");
+        Inventory inventory = base(holder, 54,
+                "<gradient:#38bdf8:#a855f7><bold>Outfit Trims</bold></gradient> <dark_gray>» <gray>"
+                        + stats.ownedTrims().size() + "/" + OutfitTrim.values().length);
+        OutfitTrim[] trims = OutfitTrim.values();
+        for (int index = 0; index < trims.length; index++) {
+            OutfitTrim trim = trims[index];
+            boolean owned = stats.ownsTrim(trim.id());
+            boolean selected = trim.id().equals(stats.outfitTrim());
+            List<String> lore = new ArrayList<>();
+            lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+            lore.add("<gray>Pattern: <white>" + trim.displayName());
+            lore.add("<gray>Material: <white>" + trim.material().getKey().getKey());
+            if (owned) {
+                lore.add(selected ? "<green><bold>Selected</bold>" : "<yellow>Click to wear this trim!");
+            } else {
+                lore.add("<red>Buy in the outfit store for <gold>" + Fmt.coins(trim.price()) + "</gold>.");
+            }
+            inventory.setItem(CONTENT_SLOTS[index], items.build(Material.SMITHING_TABLE,
+                    (owned ? "<aqua>" : "<dark_gray>") + "<bold>" + trim.displayName() + "</bold>",
+                    lore, owned ? "outfit-trim" : null, owned ? trim.id() : null, selected));
+        }
+        boolean noTrim = stats.outfitTrim().isBlank();
+        inventory.setItem(24, items.build(Material.BARRIER,
+                "<gray><bold>No Trim</bold>",
+                List.of("<gray>Wear the outfit without a trim.",
+                        noTrim ? "<green><bold>Selected</bold>" : "<yellow>Click to remove the trim!"),
+                "outfit-trim", "none", noTrim));
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the outfit editor."),
+                "back", "outfit", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
+    }
+
+    public void openOutfitStyles(Player player) {
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        if (!plugin.outfits().unlocked(stats)) {
+            plugin.messages().send(player, "outfit-locked", Map.of());
+            return;
+        }
+        GuiHolder holder = new GuiHolder(GuiType.OUTFIT, "styles");
+        Inventory inventory = base(holder, 54,
+                "<gradient:#38bdf8:#a855f7><bold>Outfit Styles</bold></gradient> <dark_gray>» <gray>"
+                        + stats.ownedStyles().size() + "/" + OutfitStyle.values().length);
+        OutfitStyle[] styles = OutfitStyle.values();
+        for (int index = 0; index < styles.length; index++) {
+            OutfitStyle style = styles[index];
+            boolean owned = stats.ownsStyle(style.id());
+            boolean selected = style.id().equals(stats.outfitStyle());
+            List<String> lore = new ArrayList<>();
+            lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+            lore.add("<gray>Style: <white>" + style.displayName());
+            if (owned) {
+                lore.add(selected ? "<green><bold>Selected</bold>" : "<yellow>Click to wear this style!");
+            } else {
+                lore.add("<red>Buy in the outfit store for <gold>" + Fmt.coins(style.price()) + "</gold>.");
+            }
+            inventory.setItem(CONTENT_SLOTS[index], items.build(Material.LEATHER_CHESTPLATE,
+                    (owned ? "<gold>" : "<dark_gray>") + "<bold>" + style.displayName() + "</bold>",
+                    lore, owned ? "outfit-style" : null, owned ? style.id() : null, selected));
+        }
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the outfit editor."),
+                "back", "outfit", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
+    }
+
+    public void openOutfitStore(Player player) {
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        if (!plugin.outfits().unlocked(stats)) {
+            plugin.messages().send(player, "outfit-locked", Map.of());
+            return;
+        }
+        GuiHolder holder = new GuiHolder(GuiType.OUTFIT_STORE, "");
+        Inventory inventory = base(holder, 54,
+                "<gradient:#fbbf24:#a855f7><bold>Outfit Store</bold></gradient> <dark_gray>» <gray>"
+                        + Fmt.coins(stats.coins()) + " coins");
+        inventory.setItem(4, items.build(Material.EMERALD,
+                "<gold><bold>Outfit Store</bold></gold>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Buy a trim and an outfit style",
+                        "<gray>with junk coins. Each purchase is permanent.",
+                        "<gray>Your coins: <gold>" + Fmt.coins(stats.coins()),
+                        "<dark_gray><strikethrough>                          </strikethrough>"
+                ), null, null, false));
+
+        OutfitTrim[] trims = OutfitTrim.values();
+        for (int index = 0; index < trims.length; index++) {
+            OutfitTrim trim = trims[index];
+            boolean owned = stats.ownsTrim(trim.id());
+            List<String> lore = new ArrayList<>();
+            lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+            lore.add("<gray>Pattern: <white>" + trim.displayName());
+            lore.add("<gray>Price: <gold>" + Fmt.coins(trim.price()));
+            lore.add(owned ? "<green><bold>Owned</bold>" : "<yellow>Click to buy!");
+            inventory.setItem(10 + index, items.build(Material.SMITHING_TABLE,
+                    (owned ? "<green>" : "<aqua>") + "<bold>" + trim.displayName() + " Trim</bold>",
+                    lore, owned ? null : "outfit-buy-trim", owned ? null : trim.id(), owned));
+        }
+
+        OutfitStyle[] styles = OutfitStyle.values();
+        for (int index = 0; index < styles.length; index++) {
+            OutfitStyle style = styles[index];
+            boolean owned = stats.ownsStyle(style.id());
+            List<String> lore = new ArrayList<>();
+            lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+            lore.add("<gray>Style: <white>" + style.displayName());
+            lore.add("<gray>Price: <gold>" + Fmt.coins(style.price()));
+            lore.add(owned ? "<green><bold>Owned</bold>" : "<yellow>Click to buy!");
+            inventory.setItem(28 + index, items.build(Material.LEATHER_CHESTPLATE,
+                    (owned ? "<green>" : "<gold>") + "<bold>" + style.displayName() + " Outfit</bold>",
+                    lore, owned ? null : "outfit-buy-style", owned ? null : style.id(), owned));
+        }
+
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the outfit editor."),
+                "back", "outfit", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
+    }
+
     public void sendHelp(CommandSender sender) {
         boolean admin = sender.hasPermission("openfish.admin");
         plugin.messages().sendRaw(sender, "<dark_gray><strikethrough>                                        </strikethrough>");
@@ -1264,6 +2064,7 @@ public final class GuiManager {
                 ? "<yellow>/openfish stats <gray>[player]"
                 : "<yellow>/openfish stats");
         plugin.messages().sendRaw(sender, "<yellow>/openfish quests <gray>Daily and weekly quests");
+        plugin.messages().sendRaw(sender, "<yellow>/openfish outfit <gray>Prestige outfit colors, trims and styles");
         if (sender.hasPermission("openfish.alerts")) {
             plugin.messages().sendRaw(sender, "<yellow>/openfish alerts <gray>Toggle AutoFish/Cast and AutoFish/Reel alerts.");
         }

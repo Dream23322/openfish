@@ -18,6 +18,10 @@ import java.util.UUID;
  * differ only when an external plugin owns item progression with
  * {@code rods.auto-upgrade: false}.</p>
  *
+ * <p>Prestige bonuses are already included in {@link #enchantPoints()}: each
+ * completed prestige adds bonus points to the pool and raises the effective
+ * enchant level cap.</p>
+ *
  * @param owner              the UUID of the player who owns the rod
  * @param xp                 stored fishing XP
  * @param level              displayed rod level, at least {@code 1}
@@ -30,8 +34,8 @@ import java.util.UUID;
  * @param lureLevel          stored Lure level, at least {@code 0}
  * @param luckLevel          stored Luck of the Sea level, at least {@code 0}
  * @param weightLevel        stored OpenFish Weight level, at least {@code 0}
- * @param enchantPoints      enchant points granted by the stored-XP level
- * @param enchantPointsUsed  points currently spent on Lure, Luck and Weight
+ * @param enchantPoints      enchant points granted by the stored-XP level and prestige bonuses
+ * @param enchantPointsUsed  points currently spent on Lure, Luck, Weight and Multi-Hook
  * @param prestige           completed prestiges at the level cap, at least {@code 0}
  * @since 1.0.0
  */
@@ -63,8 +67,8 @@ public record CustomRodView(
      * @param lureLevel          stored Lure level, at least {@code 0}
      * @param luckLevel          stored Luck of the Sea level, at least {@code 0}
      * @param weightLevel        stored OpenFish Weight level, at least {@code 0}
-     * @param enchantPoints      enchant points granted by the stored-XP level
-     * @param enchantPointsUsed  points currently spent on Lure, Luck and Weight
+     * @param enchantPoints      enchant points granted by the stored-XP level (no prestige bonus)
+     * @param enchantPointsUsed  points currently spent on Lure, Luck, Weight and Multi-Hook
      */
     public CustomRodView(UUID owner, long xp, int level, int maxLevel, long xpForNextLevel,
                          String customName, String customLore, int lureLevel, int luckLevel,

@@ -95,7 +95,8 @@ public final class ProgressionBarManager implements Listener {
         } else {
             flash(player, "boss-bar-level-up", Map.of(
                     "level", Integer.toString(newLevel),
-                    "reward", plugin.rods().levelUpReward(oldLevel, newLevel)
+                    "reward", plugin.rods().levelUpReward(oldLevel, newLevel,
+                            plugin.rods().getCustomRod(player).prestige())
             ));
         }
     }

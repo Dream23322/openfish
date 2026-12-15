@@ -84,6 +84,36 @@ public final class GuiListener implements Listener {
         switch (action) {
             case "main-spots" -> plugin.gui().openSpots(player, 1);
             case "main-rod" -> plugin.gui().openRod(player);
+            case "main-progression" -> plugin.gui().openProgression(player);
+            case "main-outfit" -> plugin.gui().openOutfit(player);
+            case "outfit-colors" -> plugin.gui().openOutfitColors(player);
+            case "outfit-trims" -> plugin.gui().openOutfitTrims(player);
+            case "outfit-styles" -> plugin.gui().openOutfitStyles(player);
+            case "outfit-store" -> plugin.gui().openOutfitStore(player);
+            case "outfit-get" -> {
+                plugin.outfits().giveOutfit(player);
+                plugin.gui().openOutfit(player);
+            }
+            case "outfit-color" -> {
+                plugin.outfits().setColor(player, parse(arg, 0));
+                plugin.gui().openOutfitColors(player);
+            }
+            case "outfit-trim" -> {
+                plugin.outfits().setTrim(player, arg);
+                plugin.gui().openOutfitTrims(player);
+            }
+            case "outfit-style" -> {
+                plugin.outfits().setStyle(player, arg);
+                plugin.gui().openOutfitStyles(player);
+            }
+            case "outfit-buy-trim" -> {
+                plugin.outfits().buyTrim(player, arg);
+                plugin.gui().openOutfitStore(player);
+            }
+            case "outfit-buy-style" -> {
+                plugin.outfits().buyStyle(player, arg);
+                plugin.gui().openOutfitStore(player);
+            }
             case "rod-enchant" -> handleRodEnchant(player, arg);
             case "rod-bait" -> handleBaitUpgrade(player);
             case "rod-rename" -> beginRename(player);
@@ -482,6 +512,8 @@ public final class GuiListener implements Listener {
         } else if ("stats".equals(arg)) {
             PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
             plugin.gui().openStats(player, stats);
+        } else if ("outfit".equals(arg)) {
+            plugin.gui().openOutfit(player);
         } else {
             plugin.gui().openMain(player);
         }

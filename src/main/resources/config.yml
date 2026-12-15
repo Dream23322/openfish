@@ -166,12 +166,18 @@ rods:
   # worth 2.8 times the same catch at tier 1. This makes bait a leveling
   # upgrade instead of a side grade.
   tier-xp-bonus: 0.2
+  # Lure also slowly tunes the RNG as the catch streak grows.
+  # Tuning = Lure level x streak steps x this value, capped at 1.0. At full
+  # tuning: rare-species weights rise by up to 15% per tier above 1, catch
+  # odds become 3% OUTSTANDING / 18% GREAT instead of 1% / 10%, legendary
+  # find chance doubles, and junk chance drops by 25%.
+  lure-rng-per-step: 0.0025
   # Coins awarded when the rod reaches a new named rank (every fifth level by
   # default: Deckhand, Angler, Veteran, Mariner, Captain, Legend).
   rank-reward-coins: 150
   # Broadcast rank-ups to the whole server.
   broadcast-ranks: false
-  # Coins needed to reset Lure, Luck and Weight and free the whole point pool.
+  # Coins needed to reset Lure, Luck, Weight and Multi-Hook and free the whole point pool.
   respec-cost: 250
   xp-per-level: 250
   # Extra XP added to the gap to the next level at each level: with 250 and
@@ -193,21 +199,38 @@ rods:
   # star. Run /openfish prestige (or /of prestige) at the cap. Every prestige
   # makes each level need more XP (prestige-xp-step) and pays more XP per
   # catch (prestige-xp-bonus), so the second climb is longer than the first.
-  # 0 turns prestige off.
+  # It also adds prestige-enchant-points to the rod's enchant point pool right
+  # away and raises each enchant's maximum level by prestige-enchant-level (up
+  # to 50), so the rod can add more enchant points. 0 turns prestige off.
   max-prestige: 10
   prestige-xp-step: 0.25
   prestige-xp-bonus: 0.10
+  prestige-enchant-points: 3
+  prestige-enchant-level: 1
   prestige-reward-coins: 5000
   broadcast-prestige: false
+  # Multi-Hook unlocks after the first prestige. Each level adds this chance
+  # for a second fish; at 1.0 every catch brings two fish. 0 disables it.
+  multi-hook-max-level: 20
+  multi-hook-chance-per-level: 0.05
   lore-level: 5
   name-level: 10
-  # Highest level Lure, Luck of the Sea or Weight can reach on a custom rod.
-  # Each level costs one point, so maxing all three needs three times this.
+  # Base highest level Lure, Luck of the Sea, Weight and Multi-Hook can reach
+  # on a custom rod before prestige bonuses. Each level costs one point, so
+  # maxing all four needs four times the effective level cap.
   max-enchant-level: 10
   # Every N rod levels grants one fishing-enchant point. At the default cap of
-  # 30 levels and N=2 a rod earns 15 points while all three enchants need 30:
-  # the build is a choice, and /openfish rod respec changes it for coins.
+  # 30 levels and N=2 a rod earns 15 points while the three base enchants need
+  # 30; Multi-Hook adds a fourth after prestige 1. The build is a choice, and
+  # /openfish rod respec changes it for coins. Each prestige adds
+  # prestige-enchant-points more, so a prestiged rod can keep adding points.
   enchant-point-every: 2
+
+outfit:
+  # The fishing outfit unlocks after the first prestige. Every prestige
+  # unlocks one more color, from brown to white, black and purple. Trims and
+  # outfit styles are bought with junk coins in the outfit store.
+  enabled: true
 
 feedback:
   # Hypixel-style progression HUD. One boss bar shows level completion, the
@@ -320,11 +343,11 @@ messages:
   rank-broadcast: "<gold><player></gold> reached <white><rank></white> <gray>fishing rank <dark_gray>(level <level>)</dark_gray>!"
   title-rank-up: "<gradient:#fbbf24:#f97316><bold>RANK UP</bold></gradient>"
   subtitle-rank-up: "<white><rank></white> <dark_gray>| <gray>Level <white><level>"
-  rod-respec-confirm: "<yellow>Click the reset button again within 5 seconds to clear Lure, Luck and Weight."
+  rod-respec-confirm: "<yellow>Click the reset button again within 5 seconds to clear Lure, Luck, Weight and Multi-Hook."
   rod-respec-done: "<green>Reset <white><points></white> enchant point(s) for <gold><cost></gold> <dark_gray>| <gray>Balance: <gold><balance>"
   rod-respec-none: "<gray>No enchant points are spent on this rod."
   rod-respec-no-coins: "<red>A respec costs <gold><cost></gold><red>; you have <gold><balance></gold>."
-  prestige-done: "<gradient:#fbbf24:#f97316><bold>PRESTIGE <prestige></bold></gradient> <gold><stars></gold> <gray>Back to level 1 with <gold><coins></gold> coins and <green>+<bonus>% catch XP</green>. The next run needs more XP per level."
+  prestige-done: "<gradient:#fbbf24:#f97316><bold>PRESTIGE <prestige></bold></gradient> <gold><stars></gold> <gray>Back to level 1 with <gold><coins></gold> coins and <green>+<bonus>% catch XP</green>. You now get <green>+<enchant-points> bonus enchant points</green> and enchants can reach level <green><max-enchant></green>. The next run needs more XP per level."
   prestige-ready: "<gold><bold>PRESTIGE READY</bold></gold> <gray>Run <white>/openfish prestige</white> to climb again with stars and a permanent XP bonus. <dark_gray>(<prestige>/<max>)</dark_gray>"
   prestige-not-max: "<red>Prestige is available at level <max>; you are level <level>."
   prestige-max: "<red>You already have the highest prestige (<prestige>)."
@@ -332,7 +355,7 @@ messages:
   prestige-broadcast: "<gold><player></gold> prestiged to <gold><stars></gold> <gray>fishing prestige <white><prestige></white>!"
   title-prestige: "<gradient:#fbbf24:#f97316><bold>PRESTIGE!</bold></gradient>"
   subtitle-prestige: "<gold><stars></gold> <dark_gray>| <gray>Back to level 1"
-  rod-info-prestige: "<gray>Prestige <gold><prestige> <stars></gold> <dark_gray>| <gray>+<bonus>% catch XP <dark_gray>| <gray>+<step>% XP needed per level"
+  rod-info-prestige: "<gray>Prestige <gold><prestige> <stars></gold> <dark_gray>| <gray>+<bonus>% catch XP <dark_gray>| <gray>+<step>% XP needed per level <dark_gray>| <gray>+<enchant-points> enchant points <dark_gray>| <gray>max enchant <white><max-enchant></white>"
   quests-header: "<aqua><bold>Fishing Quests</bold></aqua><gold><stars></gold> <dark_gray>| <white><completed></white>/<white><total></white> done <dark_gray>| <gray>next dailies in <white><reset></white> <dark_gray>| <gray>lifetime <white><lifetime></white>"
   quests-empty: "<gray>No quests are on the board right now."
   quests-footer: "<gray>These rotate on the UTC clock. Every catch counts."
@@ -439,9 +462,9 @@ messages:
   rod-info-header: "<aqua><bold>Custom Rod</bold> <dark_gray>» <white><player>"
   rod-info-not-owned: "<gray>You do not have a custom rod yet. Run <white>/openfish rod</white> to get one, or enter the autorod area."
   rod-unusable: "<red>You cannot use this custom fishing rod: you are not its owner or <white>openfish.nofish</white> blocks your fishing."
-  rod-anvil-enchant-denied: "<red>That anvil change would add or replace enchantments on a custom rod. Use <white>/openfish rod enchant <lure|luck|weight></white> instead."
-  rod-enchant-command-denied: "<red>Custom rods cannot be enchanted with <white>/enchant</white>. Use <white>/openfish rod enchant <lure|luck|weight></white> instead."
-  rod-enchant-table-denied: "<red>Custom rods cannot be enchanted at an enchanting table. Use <white>/openfish rod enchant <lure|luck|weight></white> instead."
+  rod-anvil-enchant-denied: "<red>That anvil change would add or replace enchantments on a custom rod. Use <white>/openfish rod enchant <lure|luck|weight|multi></white> instead."
+  rod-enchant-command-denied: "<red>Custom rods cannot be enchanted with <white>/enchant</white>. Use <white>/openfish rod enchant <lure|luck|weight|multi></white> instead."
+  rod-enchant-table-denied: "<red>Custom rods cannot be enchanted at an enchanting table. Use <white>/openfish rod enchant <lure|luck|weight|multi></white> instead."
   rod-info-level-max: "<gray>Level <white><level></white>/<white><max></white> <dark_gray>| <gray>XP <aqua><xp></aqua> <dark_gray>(max level)"
   rod-already: "<red><player> already has a custom rod."
   rod-inventory-full: "<red><player>'s inventory is full; the custom rod was not added."
@@ -453,6 +476,25 @@ messages:
   rod-info-lore: "<gray>Lore: <white><lore>"
   rod-info-lore-locked: "<gray>Lore: <dark_gray>unlocks at level <white><level>"
   rod-info-enchants: "<gray>Lure <white><lure></white> <dark_gray>| <gray>Luck of the Sea <white><luck></white> <dark_gray>| <gray>Weight <white><weight></white> <dark_gray>| <gray>Enchant points <white><used>/<points>"
+  rod-info-multi: "<gray>Multi-Hook <white><level></white>/<white><max></white> <dark_gray>| <gray><chance>% chance for a second fish"
+  multi-hook-locked: "<red>Multi-Hook unlocks after your first prestige."
+  multi-hook-catch: "<aqua>Multi-Hook</aqua> <gray>also caught <white><fish></white> <dark_gray>(<weight>)</dark_gray>."
+  prestige-unlocks: "<gold><bold>NEW PRESTIGE REWARDS</bold></gold> <gray>You unlocked the <white>Fishing Outfit</white> and the <white>Multi-Hook</white> enchant. Open <white>/openfish outfit</white> or the rod menu."
+  outfit-locked: "<gray>The Fishing Outfit unlocks after your first prestige."
+  outfit-given: "<green>You received the <white>Fishing Outfit</white>. Open <white>/openfish outfit</white> to change its color, trim and style."
+  outfit-inventory-full: "<red>Your inventory is full; make room and run <white>/openfish outfit</white> to get the outfit."
+  outfit-already: "<gray>You already have the full Fishing Outfit."
+  outfit-color-set: "<green>Outfit color set to <white><color-name></white>."
+  outfit-color-locked: "<red>That color unlocks at prestige <white><prestige></white>."
+  outfit-trim-set: "<green>Outfit trim set to <white><trim></white>."
+  outfit-trim-locked: "<red>Buy the <white><trim></white> trim in the outfit store first."
+  outfit-style-set: "<green>Outfit style set to <white><style></white>."
+  outfit-style-locked: "<red>Buy the <white><style></white> outfit in the outfit store first."
+  outfit-trim-bought: "<green>Bought the <white><trim></white> trim for <gold><coins></gold>."
+  outfit-style-bought: "<green>Bought the <white><style></white> outfit for <gold><coins></gold>."
+  outfit-already-owned: "<gray>You already own that outfit option."
+  outfit-no-coins: "<red>That costs <gold><coins></gold><red>; you have <gold><balance></gold>."
+  outfit-invalid: "<red>That outfit option does not exist."
   rod-given: "<green>You received a <aqua>Custom Fishing Rod</aqua>."
   rod-claim-disabled: "<red>Claiming a rod with <white>/openfish rod</white> is disabled on this server. Enter an autorod area to get one."
   rod-level-up: "<gray>[<reset><white><obfuscated>e</obfuscated><reset><gray>] <reset>You are now <aqua>Fishing Level <reset><gold><level><reset>! <gray>[<reset><white><obfuscated>e</obfuscated><reset><gray>]"
@@ -467,13 +509,13 @@ messages:
   rod-lore-invalid: "<red>Rod lore may only use plain letters, numbers and simple punctuation (1-80 characters)."
   rod-lore-locked: "<red>Custom rod lore unlocks at fishing rod level <white><level></white>."
   rod-enchant-added: "<green>Added one level of <white><enchant></white>; it is now level <white><level></white>."
-  rod-enchant-refunded: "<yellow>Your rod's enchantments were reset: they used <used> point(s), but level <level> only grants <points>. <points> enchant point(s) are available again in <white>/openfish gui</white>."
-  rod-enchant-invalid: "<red>Choose <white>lure</white>, <white>luck</white> or <white>weight</white>."
+  rod-enchant-refunded: "<yellow>Your rod's enchantments were reset: they used <used> point(s), but your rod allows <points> point(s) and max <max> per enchant. <points> enchant point(s) are available again in <white>/openfish gui</white>."
+  rod-enchant-invalid: "<red>Choose <white>lure</white>, <white>luck</white>, <white>weight</white> or <white>multi</white>."
   rod-enchant-locked: "<red>Fishing enchant points unlock at rod level <white><level></white>."
   rod-rename-prompt: "<yellow>Type the new rod name in chat, or <white>cancel</white> to keep the current name. <gray>Use <white>reset</white> to clear it."
   rod-rename-cancelled: "<gray>Rod rename cancelled."
-  rod-enchant-no-points: "<red>No enchant points are available yet. Earn more fishing XP; you have <white><points></white> so far."
-  rod-enchant-maxed: "<red><enchant> is already at its maximum level."
+  rod-enchant-no-points: "<red>No enchant points are available yet. Earn more fishing XP or prestige for more points; you have <white><points></white> so far."
+  rod-enchant-maxed: "<red><enchant> is already at its maximum level (<max>)."
   rod-feature-permission: "<red>You do not have permission to edit the <white><feature></white>."
   rod-list-header: "<aqua><bold>Custom Rods</bold> <dark_gray>» <gray>level unlocks"
   rod-list-entry: "<gray>Level <white><level></white> <dark_gray>| <gray><feature>"

@@ -202,9 +202,10 @@
             <tr><td><code>rods.max-level</code></td><td><code>30</code></td><td>Maximum custom rod level, 1-200. Levels 101-200 use the four abyssal ranks (Admiral, Corsair, Leviathan, Titan).</td></tr>
             <tr><td><code>rods.abyssal-unlock-level</code></td><td><code>100</code></td><td>Rod level needed to buy abyssal bait (levels 6-8) for fish tiers 11-15. Set it above <code>rods.max-level</code> to keep abyssal bait locked.</td></tr>
             <tr><td><code>rods.tier-xp-bonus</code></td><td><code>0.2</code></td><td>Extra XP per fish tier above 1: a tier-10 catch is 2.8× a tier-1 catch.</td></tr>
+            <tr><td><code>rods.lure-rng-per-step</code></td><td><code>0.0025</code></td><td>RNG tuning gained per Lure level per catch streak step. Tuning caps at 1.0; at full strength it raises rare-fish weights, catch ratings and legendary chance, and lowers junk chance by 25%.</td></tr>
             <tr><td><code>rods.rank-reward-coins</code></td><td><code>150</code></td><td>Coins awarded at each of the six named ranks.</td></tr>
             <tr><td><code>rods.broadcast-ranks</code></td><td><code>false</code></td><td>Broadcast rank-ups to the whole server.</td></tr>
-            <tr><td><code>rods.respec-cost</code></td><td><code>250</code></td><td>Coins needed to reset Lure, Luck and Weight and free the whole point pool.</td></tr>
+            <tr><td><code>rods.respec-cost</code></td><td><code>250</code></td><td>Coins needed to reset Lure, Luck, Weight and Multi-Hook and free the whole point pool.</td></tr>
             <tr><td><code>rods.xp-per-level</code></td><td><code>250</code></td><td>XP needed to reach level 2. Every later gap adds the step below.</td></tr>
             <tr><td><code>rods.xp-step-per-level</code></td><td><code>75</code></td><td>Extra XP added to each level gap: 250, 325, 400, ...</td></tr>
             <tr><td><code>rods.xp-per-kg</code></td><td><code>4</code></td><td>Bonus XP per kilogram, applied on a logarithmic curve so a whale is a big catch rather than a whole level track.</td></tr>
@@ -215,12 +216,26 @@
             <tr><td><code>rods.max-prestige</code></td><td><code>10</code></td><td>Prestiges allowed after the level cap. 0 turns prestige off.</td></tr>
             <tr><td><code>rods.prestige-xp-step</code></td><td><code>0.25</code></td><td>Extra XP fraction every level needs per prestige, so each run is longer than the last.</td></tr>
             <tr><td><code>rods.prestige-xp-bonus</code></td><td><code>0.10</code></td><td>Extra catch XP fraction per prestige.</td></tr>
+            <tr><td><code>rods.prestige-enchant-points</code></td><td><code>3</code></td><td>Extra enchant points added to the pool for each prestige. The points are available right away and last through the run.</td></tr>
+            <tr><td><code>rods.prestige-enchant-level</code></td><td><code>1</code></td><td>Extra maximum level for Lure, Luck of the Sea, Weight and Multi-Hook per prestige, so the bonus points have room to be spent (capped at 50).</td></tr>
             <tr><td><code>rods.prestige-reward-coins</code></td><td><code>5000</code></td><td>Coins awarded for a prestige.</td></tr>
             <tr><td><code>rods.broadcast-prestige</code></td><td><code>false</code></td><td>Broadcast every prestige to the whole server.</td></tr>
             <tr><td><code>rods.lore-level</code></td><td><code>5</code></td><td>Level required to edit custom rod lore.</td></tr>
             <tr><td><code>rods.name-level</code></td><td><code>10</code></td><td>Level required to edit the custom rod name.</td></tr>
-            <tr><td><code>rods.max-enchant-level</code></td><td><code>10</code></td><td>Highest level Lure, Luck of the Sea or Weight can reach.</td></tr>
-            <tr><td><code>rods.enchant-point-every</code></td><td><code>2</code></td><td>Every N rod levels grants one enchant point. At 30 levels that is 15 points, while all three enchants need 30; use respec to change the build.</td></tr>
+            <tr><td><code>rods.max-enchant-level</code></td><td><code>10</code></td><td>Base highest level Lure, Luck of the Sea, Weight or Multi-Hook can reach before prestige bonuses.</td></tr>
+            <tr><td><code>rods.multi-hook-max-level</code></td><td><code>20</code></td><td>Highest Multi-Hook level; 0 disables it. Multi-Hook unlocks after the first prestige and its effective cap is limited by the enchant cap.</td></tr>
+            <tr><td><code>rods.multi-hook-chance-per-level</code></td><td><code>0.05</code></td><td>Chance for a second fish per Multi-Hook level. At 1.0 every catch brings two fish.</td></tr>
+            <tr><td><code>rods.enchant-point-every</code></td><td><code>2</code></td><td>Every N rod levels grants one enchant point. At 30 levels that is 15 points before prestige; each prestige adds more points and raises the enchant level cap.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="outfit">Fishing outfit</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>outfit.enabled</code></td><td><code>true</code></td><td>Enable the prestige fishing outfit, its color track, trims, styles and editor.</td></tr>
           </tbody>
         </table>
       </div>

@@ -271,6 +271,9 @@ public enum FishSpecies {
         }
     }
 
+    /** Rarity bias per tier above tier 1 at full Lure tuning. */
+    private static final double RARITY_BIAS_PER_TIER = 0.15;
+
     public static FishSpecies random(ThreadLocalRandom random) {
         return random(random, MAX_TIER);
     }
@@ -281,23 +284,68 @@ public enum FishSpecies {
      * tiers without making the lower ones disappear.
      */
     public static FishSpecies random(ThreadLocalRandom random, int maxTier) {
+        return random(random, maxTier, 0.0);
+    }
+
+    /**
+     * Rolls one species with Lure's streak tuning (0-1). Tuning raises the
+     * weight of higher tiers, so rare fish slowly become more common on a long
+     * streak. With no tuning the roll is the plain integer weight roll.
+     */
+    public static FishSpecies random(ThreadLocalRandom random, int maxTier, double lureTuning) {
         int limit = Math.max(1, Math.min(MAX_TIER, maxTier));
-        int total = 0;
+        double tuning = Math.max(0.0, Math.min(1.0, lureTuning));
+        if (tuning <= 0) {
+            int total = 0;
+            for (FishSpecies species : values()) {
+                if (species.tier() <= limit) {
+                    total += species.weight;
+                }
+            }
+            int roll = random.nextInt(Math.max(1, total));
+            for (FishSpecies species : values()) {
+                if (species.tier() > limit) {
+                    continue;
+                }
+                roll -= species.weight;
+                if (roll < 0) {
+                    return species;
+                }
+            }
+            return COD;
+        }
+        double total = 0;
         for (FishSpecies species : values()) {
             if (species.tier() <= limit) {
-                total += species.weight;
+                total += species.rarityWeight(tuning);
             }
         }
-        int roll = random.nextInt(Math.max(1, total));
+        if (total <= 0) {
+            return COD;
+        }
+        double roll = random.nextDouble() * total;
         for (FishSpecies species : values()) {
             if (species.tier() > limit) {
                 continue;
             }
-            roll -= species.weight;
+            roll -= species.rarityWeight(tuning);
             if (roll < 0) {
                 return species;
             }
         }
         return COD;
+    }
+
+    /**
+     * Spawn weight after Lure's streak tuning. At full tuning a species weight
+     * rises by 15% for every tier above tier 1, so rare fish slowly become more
+     * common without removing the everyday catches.
+     */
+    double rarityWeight(double lureTuning) {
+        double tuning = Math.max(0.0, Math.min(1.0, lureTuning));
+        if (tuning <= 0 || tier() <= 1) {
+            return weight;
+        }
+        return weight * (1.0 + tuning * RARITY_BIAS_PER_TIER * (tier() - 1));
     }
 }
