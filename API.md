@@ -44,7 +44,7 @@ long nextLevel = api.getNextRodLevelCost(player); // 0 at the level cap
 api.buyRodLevel(player);            // spend coins on one rod level
 
 int bait = api.getBaitLevel(player);
-long baitCost = api.getBaitUpgradeCost(player);    // 0 at bait 5
+long baitCost = api.getBaitUpgradeCost(player);    // 0 at max bait (level 8)
 api.upgradeBait(player);            // spend coins on the next bait level
 ```
 
@@ -58,7 +58,7 @@ blocked purchase is atomic. The level price follows `rods.level-cost-base` plus
 
 Custom rods are owner-bound and follow `openfish.nofish`: while it blocks a player's fishing (and they do not hold `openfish.nofish.bypass`), they cannot receive or use a rod. An anvil may apply a safe rename, but it cannot add or replace a custom rod's enchantments; enchanting tables and `/enchant` are denied for custom rods. Use the controlled API/commands for names, lore and enchant points.
 
-`CustomRodView.xpForNextLevel` is the absolute XP threshold for the next level, not the remaining amount. Use `xpRemaining()` for the gap, `atMaxLevel()` for the cap and `enchantPointsAvailable()` for the unspent point pool.
+`CustomRodView.xpForNextLevel` is the absolute XP threshold for the next level, not the remaining amount. Use `xpRemaining()` for the gap, `atMaxLevel()` for the cap and `enchantPointsAvailable()` for the unspent point pool. `prestige()` is the number of completed runs at the cap and `prestigeStars()` is its display string; a prestige raises the threshold that `xpForNextLevel` returns.
 
 ## Javadoc
 
@@ -97,10 +97,11 @@ The level requirements and permissions are configurable:
 - the budget is always calculated from the stored XP that `getRodLevel` and `addRodEnchant` use, including with `rods.internal-xp: false`. An external plugin that drives progression through `setFishingXp` therefore gets the same repair when it lowers a level
 - `weight` is an OpenFish enchantment stored in the player's stats (the rod item carries a copy for its tooltip): every level adds 10% to the coin value of junk, so junk sells for double at Weight 10; while the player is sneaking it also adds 5 junk-chance points per level
 - Upgrading from an earlier release replaces the old level-up wording in `messages.rod-level-up` and `messages.rod-level-up-compact` with the bundled text, including a legacy `&`-coded copy in any colour; a message written without the old wording is kept
-- `rods.max-level`, `rods.xp-per-level`, `rods.xp-step-per-level`, `rods.xp-per-kg`, `rods.quality-bonus` control progression; the gap to the next level starts at `rods.xp-per-level` and widens by `rods.xp-step-per-level` (default 75) at every level.
+- `rods.max-level` (1-200), `rods.xp-per-level`, `rods.xp-step-per-level`, `rods.xp-per-kg`, `rods.quality-bonus` control progression; the gap to the next level starts at `rods.xp-per-level` and widens by `rods.xp-step-per-level` (default 75) at every level. Levels 101-200 use the four abyssal ranks (Admiral, Corsair, Leviathan, Titan).
+- `rods.abyssal-unlock-level` (default 100) is the rod level needed to buy abyssal bait (bait levels 6-8) for fish tiers 11-15; set it above `rods.max-level` to keep abyssal bait locked.
 - Upgrading a server that used the old flat curve runs one migration: the stats are exported to `stats-before-xp-curve-<timestamp>.yml` first, every player keeps 75% of their stored XP, and each owned custom rod is re-rendered at the level the new curve grants, so a level 71 rod comes back at level 17 (with the defaults and `rods.max-level` at least 71; a server capped at 30 reports the highest player as level 30). The stored stats `version` in `openfish.db` records the migration, so a restart, `/openfish reload`, or a later stats-format bump never takes another 25%. The cut runs whenever OpenFish's stored XP drives progression; with `rods.internal-xp: false` another plugin owns XP and the migration is skipped. Rod item levels are only rewritten when `rods.auto-upgrade` is true, because that setting hands item progression to the external plugin.
 
-Players spend enchant points, rename their rod and review progression in `/openfish gui`; the old `/openfish rod enchant <lure|luck|weight>` and `/openfish rod name <name>` commands still work.
+Players spend enchant points, rename their rod and review progression in `/openfish gui`; the old `/openfish rod enchant <lure|luck|weight>` and `/openfish rod name <name>` commands still work. `/openfish rod` and `/openfish rod claim` hand a player their custom rod; set `rods.claim-command: false` to turn that self-claim off, so rods come only from autorod zones, `/openfish rod give` and the API.
 
 Names are restricted to plain letters, numbers, spaces, underscores, and dashes. MiniMessage/color codes and names that imitate expensive items are rejected. The same safe rendering is used for lore.
 
@@ -122,18 +123,22 @@ A global wildcard grants restrictive nodes too, including `openfish.nofish`, but
 
 ## Autorod integration
 
-The autorod area is selected with `/openfish autorod wand`, saved with `/openfish autorod`, and persisted in `autorod.yml`. When a player enters it without a fishing rod, OpenFish gives the player's current custom rod once they have been out of combat for `combat.out-of-combat-seconds`.
+Autorod zones are selected with `/openfish autorod wand` and saved with `/openfish autorod` (or `/openfish autorod add`); each save adds a new zone. `/openfish autorod info` lists every zone with its number, `/openfish autorod remove <index>` deletes one zone, and `/openfish autorod clear` deletes all of them. The zones are persisted as an `areas` list in `autorod.yml`; a file from the earlier single-zone format still loads. When a player enters any zone without a fishing rod, OpenFish gives the player's current custom rod once they have been out of combat for `combat.out-of-combat-seconds`.
 
 Only real combat restarts that window: damage from mobs, players, projectiles and explosions, and damage the player deals. Environmental damage (drowning, falling, cactus, lava, hunger) is ignored so a fisher in the water is never locked out of their rod, and the `spots.toxic-water` hazard never counts as combat. Set `autorod.prevent-damage: true` to cancel ordinary damage inside the area, but only for out-of-combat players who may receive a custom rod; a player who is still in combat, or who is blocked by `openfish.nofish`, still takes damage.
 
 Leaving the area removes the player's OpenFish custom rod and OpenFish fish from their inventory. A full inventory never causes OpenFish to drop a rod; the player is notified and the rod can be requested again after space is available.
+
+Eating a fish grants its Regeneration burst only inside a saved autorod area (`fishing.regen-only-in-autorod`, default `true`). Outside the area the fish still restores hunger, and with no area saved every fish keeps its Regeneration.
 
 ## Catch size
 
 Every catch rolls a percentile inside its species' weight and length range.
 Spot quality, Luck of the Sea, rain and open water bias that roll; tune them
 with `sizes.quality-min`, `sizes.quality-max`, `sizes.luck-bonus` and
-`sizes.rain-bonus`. If the bobber's water column contains kelp (`KELP`,
+`sizes.rain-bonus`. Spot level (1-15) caps ordinary fish tiers alongside bait;
+legendary Nemo and Dory finds keep their own chance. Admins can edit spot level
+and quality from the spot screen in the GUI. If the bobber's water column contains kelp (`KELP`,
 `KELP_PLANT`) or seagrass (`SEAGRASS`, `TALL_SEAGRASS`) at or below the bobber,
 the size-roll bias is multiplied by `1 + sizes.kelp-bonus` (default 0.20). The
 search follows the column down through water and air and stops at the first
@@ -147,7 +152,8 @@ a persistent badge menu. Unlocks are stored in each player's `openfish.db` row
 and are checked after catches, when a rod level or bait
 upgrade finishes, when XP is set through the API, and when the menu opens. The
 catalog covers the first catch, 10/100/1,000 fish, a Trophy catch, a 10-catch
-streak, rod level 10, fully upgraded bait, and the two legendary finds.
+streak, rod level 10, fully upgraded bait, the two legendary finds, rod level
+100, the first abyssal catch and every abyssal species.
 
 Every fish catch has `fishing.legendary-chance` (default `0.00001`, or 0.001%)
 to become the legendary Nemo or Dory instead of a normal species. The two are
@@ -166,11 +172,14 @@ the sell button in `/openfish gui`. Coins buy rod levels and bait.
 
 ## Fish tiers and bait
 
-Every species has a rarity tier from 1 (everyday pond fish) to 10 (whales and
-other monsters of the deep), derived from its spawn weight. A player's bait
-level gates which tiers can be hooked: bait 1 catches tiers 1-2, each upgrade
-unlocks two more tiers, and bait 5 reaches every species. The four upgrades cost
-100, 150, 200 and 250 junk coins; the bait button in `/openfish gui` buys them.
+Every species has a rarity tier from 1 (everyday pond fish) to 15 (the abyssal
+monsters). Regular species derive the tier from their spawn weight; the ten
+abyssal species (tiers 11-15) declare theirs. A player's bait level gates which
+tiers can be hooked: bait 1 catches tiers 1-2, each upgrade unlocks two more
+tiers, and bait 5 reaches all ten regular tiers. Bait levels 6-8 are abyssal
+bait: they unlock tiers 11-15 and need the rod to reach
+`rods.abyssal-unlock-level` (100 by default). The upgrades cost 100, 150, 200,
+250, 400, 650 and 900 junk coins; the bait button in `/openfish gui` buys them.
 The fish item and the catch-details line show the caught species' tier.
 
 Every catch is also added to a per-player history capped by

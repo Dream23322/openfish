@@ -39,37 +39,38 @@ public final class SpotStore {
             Database.metaTable(),
             """
             CREATE TABLE IF NOT EXISTS spots (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                world TEXT NOT NULL,
+                id {{text:64}} PRIMARY KEY,
+                name {{text:64}} NOT NULL,
+                world {{text:128}} NOT NULL,
                 min_x INTEGER NOT NULL,
                 min_y INTEGER NOT NULL,
                 min_z INTEGER NOT NULL,
                 max_x INTEGER NOT NULL,
                 max_y INTEGER NOT NULL,
                 max_z INTEGER NOT NULL,
-                cells TEXT,
+                cells {{long}},
                 volume INTEGER NOT NULL DEFAULT 0,
                 quality INTEGER NOT NULL DEFAULT 0,
-                shape TEXT NOT NULL DEFAULT 'FLOOD',
-                created_by TEXT,
-                created_by_name TEXT NOT NULL DEFAULT '?',
-                created_at INTEGER NOT NULL DEFAULT 0,
+                spot_level INTEGER NOT NULL DEFAULT %d,
+                shape {{text:16}} NOT NULL DEFAULT 'FLOOD',
+                created_by {{text:36}},
+                created_by_name {{text:32}} NOT NULL DEFAULT '?',
+                created_at {{big}} NOT NULL DEFAULT 0,
                 home_x REAL NOT NULL DEFAULT 0,
                 home_y REAL NOT NULL DEFAULT 0,
                 home_z REAL NOT NULL DEFAULT 0,
                 home_yaw REAL NOT NULL DEFAULT 0,
                 home_pitch REAL NOT NULL DEFAULT 0,
                 enabled INTEGER NOT NULL DEFAULT 1
-            )
-            """
+            ){{suffix}}
+            """.formatted(Spot.DEFAULT_LEVEL)
     };
 
     private static final String INSERT_SPOT =
             "INSERT INTO spots (id, name, world, min_x, min_y, min_z, max_x, max_y, max_z, "
-                    + "cells, volume, quality, shape, created_by, created_by_name, created_at, "
+                    + "cells, volume, quality, spot_level, shape, created_by, created_by_name, created_at, "
                     + "home_x, home_y, home_z, home_yaw, home_pitch, enabled) "
-                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
 
     private final OpenFishPlugin plugin;
     private final Database database;
@@ -91,6 +92,9 @@ public final class SpotStore {
         skippedIds.clear();
         try {
             database.createSchema(SCHEMA);
+            // Older databases predate spot levels; the top level keeps bait as
+            // the only tier limit for spots that already existed.
+            database.addColumn("spots", "spot_level", "INTEGER NOT NULL DEFAULT " + Spot.DEFAULT_LEVEL);
             List<Spot> spots = readAll();
             if (spots.isEmpty() && Files.exists(legacyFile) && !legacyImported()) {
                 spots = importLegacy();
@@ -99,7 +103,7 @@ public final class SpotStore {
         } catch (Database.StorageException exception) {
             readFailed = true;
             plugin.getLogger().log(Level.SEVERE,
-                    "Could not read openfish.db; keeping it untouched", exception);
+                    "Could not read " + database.describe() + "; keeping it untouched", exception);
             return List.of();
         }
     }
@@ -160,7 +164,7 @@ public final class SpotStore {
         return new Spot(
                 id, result.getString("name"), worldName,
                 min[0], min[1], min[2], max[0], max[1], max[2],
-                cells, volume, result.getInt("quality"),
+                cells, volume, result.getInt("quality"), result.getInt("spot_level"),
                 shape == null ? SpotShape.FLOOD : SpotShape.valueOf(shape),
                 createdBy, result.getString("created_by_name"),
                 result.getLong("created_at"), home, result.getInt("enabled") != 0
@@ -233,6 +237,7 @@ public final class SpotStore {
                         id, section.getString("name", id), worldName,
                         min[0], min[1], min[2], max[0], max[1], max[2],
                         cells, volume, section.getInt("quality", 0),
+                        section.getInt("spot-level", Spot.DEFAULT_LEVEL),
                         SpotShape.valueOf(section.getString("shape", "FLOOD")),
                         createdBy, section.getString("created-by-name", "?"),
                         section.getLong("created-at", System.currentTimeMillis()),
@@ -248,10 +253,12 @@ public final class SpotStore {
             writeAll(spots);
         } catch (RuntimeException exception) {
             plugin.getLogger().log(Level.SEVERE,
-                    "Could not import spots.yml into openfish.db; the YAML file is untouched", exception);
+                    "Could not import spots.yml into " + database.describe()
+                            + "; the YAML file is untouched", exception);
             return spots;
         }
-        plugin.getLogger().info("Imported " + spots.size() + " spot(s) from spots.yml into openfish.db");
+        plugin.getLogger().info("Imported " + spots.size() + " spot(s) from spots.yml into "
+                + database.describe());
         return spots;
     }
 
@@ -264,7 +271,7 @@ public final class SpotStore {
     }
 
     private boolean legacyImported() {
-        return "1".equals(database.read(connection -> Database.meta(connection, META_IMPORTED)));
+        return "1".equals(database.read(connection -> database.meta(connection, META_IMPORTED)));
     }
 
     public boolean isReadOnly() {
@@ -303,7 +310,8 @@ public final class SpotStore {
                 writeAll(spots);
                 persistedRevision.set(revisionNumber);
             } catch (RuntimeException exception) {
-                plugin.getLogger().log(Level.SEVERE, "Could not write openfish.db", exception);
+                plugin.getLogger().log(Level.SEVERE,
+                        "Could not write " + database.describe(), exception);
             }
         }
     }
@@ -327,21 +335,22 @@ public final class SpotStore {
                     insert.setString(10, spot.encodeCells());
                     insert.setInt(11, spot.volume());
                     insert.setInt(12, spot.quality());
-                    insert.setString(13, spot.shape().name());
-                    insert.setString(14, spot.createdBy() == null ? null : spot.createdBy().toString());
-                    insert.setString(15, spot.createdByName());
-                    insert.setLong(16, spot.createdAt());
-                    insert.setDouble(17, spot.home().getX());
-                    insert.setDouble(18, spot.home().getY());
-                    insert.setDouble(19, spot.home().getZ());
-                    insert.setDouble(20, spot.home().getYaw());
-                    insert.setDouble(21, spot.home().getPitch());
-                    insert.setInt(22, spot.enabled() ? 1 : 0);
+                    insert.setInt(13, spot.level());
+                    insert.setString(14, spot.shape().name());
+                    insert.setString(15, spot.createdBy() == null ? null : spot.createdBy().toString());
+                    insert.setString(16, spot.createdByName());
+                    insert.setLong(17, spot.createdAt());
+                    insert.setDouble(18, spot.home().getX());
+                    insert.setDouble(19, spot.home().getY());
+                    insert.setDouble(20, spot.home().getZ());
+                    insert.setDouble(21, spot.home().getYaw());
+                    insert.setDouble(22, spot.home().getPitch());
+                    insert.setInt(23, spot.enabled() ? 1 : 0);
                     insert.addBatch();
                 }
                 insert.executeBatch();
             }
-            Database.setMeta(connection, META_IMPORTED, "1");
+            database.setMeta(connection, META_IMPORTED, "1");
             return null;
         });
     }

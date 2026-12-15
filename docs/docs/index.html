@@ -58,7 +58,7 @@
       <ul class="pill-row">
         <li class="pill"><strong>Paper</strong> 1.21.x</li>
         <li class="pill"><strong>Java</strong> 21+</li>
-        <li class="pill"><strong>Version</strong> 1.0.0</li>
+        <li class="pill"><strong>Version</strong> 1.1.0</li>
         <li class="pill"><strong>Dependencies</strong> none</li>
       </ul>
 
@@ -76,14 +76,14 @@
 cd openfish
 mvn package</code></pre>
 
-      <p>The jar is written to <code>target/OpenFish-1.0.0.jar</code>. Copy it into the server's plugin folder and restart:</p>
+      <p>The jar is written to <code>target/OpenFish-1.1.0.jar</code>. Copy it into the server's plugin folder and restart:</p>
 
-      <pre><code>cp target/OpenFish-1.0.0.jar /path/to/server/plugins/
+      <pre><code>cp target/OpenFish-1.1.0.jar /path/to/server/plugins/
 # restart the server (a first install is not a live reload)</code></pre>
 
       <p>On startup the console should show something like:</p>
 
-      <pre><code>[OpenFish] OpenFish 1.0.0 enabled with 0 spot(s), custom rods, and autorod support</code></pre>
+      <pre><code>[OpenFish] OpenFish 1.1.0 enabled with 0 spot(s), custom rods, and autorod support</code></pre>
 
       <div class="note">
         <p><strong>Use a Paper build, not Spigot.</strong> OpenFish registers its command tree through Paper's Brigadier lifecycle and uses Paper's command manager for live re-enables. A Spigot server will not load it as intended.</p>
@@ -91,7 +91,7 @@ mvn package</code></pre>
 
       <h2 id="first-spot">Create your first spot</h2>
       <p>
-        A fishing spot is a recorded volume of water with a quality score. With
+        A fishing spot is a recorded volume of water with a level and a quality score. With
         <code>fishing.require-spot: true</code>, players can only catch fish inside one, so
         make at least one before handing out rods.
       </p>
@@ -111,8 +111,9 @@ mvn package</code></pre>
 /openfish tp deep_pond</code></pre>
 
       <p>
-        Each spot stores its volume, dimensions, quality, enabled state and world. You can
-        rename, disable or delete it later. Spots that overlap are rejected by default
+        Each spot stores its volume, dimensions, level, quality, enabled state and world. You
+        can rename, disable, delete or edit its level and quality later from the OpenFish GUI.
+        Spots that overlap are rejected by default
         (<code>spots.prevent-overlap</code>).
       </p>
 
@@ -126,7 +127,7 @@ mvn package</code></pre>
 /openfish gui</code></pre>
 
       <p>
-        <code>/openfish rod</code> claims a rod if the player does not own one.
+        <code>/openfish rod</code> claims a rod if the player does not own one. Set <code>rods.claim-command: false</code> to turn the self-claim off.
         <code>/openfish gui</code> opens the player menu, where they can see progression,
         spend enchant points, rename or re-lore their rod, buy bait, sell junk and browse catch
         history.
@@ -152,12 +153,22 @@ mvn package</code></pre>
           </thead>
           <tbody>
             <tr><td><code>config.yml</code></td><td>All settings and messages. Written with defaults on first start.</td></tr>
-            <tr><td><code>openfish.db</code></td><td>SQLite database with player stats, spots and placed leaderboards.</td></tr>
-            <tr><td><code>autorod.yml</code></td><td>The selected autorod cuboid, if one is set.</td></tr>
+            <tr><td><code>openfish.db</code></td><td>SQLite database with player stats, spots and placed leaderboards. Set <code>database.type: mysql</code> to keep them in MySQL or MariaDB instead.</td></tr>
+            <tr><td><code>autorod.yml</code></td><td>The saved autorod zones, if any are set.</td></tr>
             <tr><td><code>stats-before-xp-curve-&lt;timestamp&gt;.yml</code></td><td>A one-time readable backup written before the XP curve migration.</td></tr>
           </tbody>
         </table>
       </div>
+
+      <p>
+        To keep the same tables in MySQL or MariaDB, set <code>database.type</code> to
+        <code>mysql</code> (or <code>mariadb</code>) and fill in the <code>database.mysql</code>
+        block: host, port, database, user, password, ssl-mode and
+        allow-public-key-retrieval. OpenFish ships one
+        driver for both servers and creates its tables on the first start, so the user needs
+        CREATE, ALTER, SELECT, INSERT, UPDATE and DELETE on that one database. A restart applies
+        the change, and existing rows are not copied between the file and the server.
+      </p>
 
       <p><code>/openfish reload</code> re-reads configuration, applies migrations in memory and reschedules the timer-driven tasks. Player data and spots are preserved. OpenFish also releases its listeners and tasks cleanly, so a plugin manager such as PlugManX can disable and re-enable it.</p>
 

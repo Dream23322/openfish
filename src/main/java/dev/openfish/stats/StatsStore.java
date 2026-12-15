@@ -52,77 +52,89 @@ public final class StatsStore {
             Database.metaTable(),
             """
             CREATE TABLE IF NOT EXISTS players (
-                uuid TEXT PRIMARY KEY,
-                name TEXT NOT NULL DEFAULT '?',
+                uuid {{id}} PRIMARY KEY,
+                name {{text:32}} NOT NULL DEFAULT '?',
                 total_fish INTEGER NOT NULL DEFAULT 0,
                 total_weight REAL NOT NULL DEFAULT 0,
-                xp INTEGER NOT NULL DEFAULT 0,
-                rod_name TEXT NOT NULL DEFAULT '',
-                rod_lore TEXT NOT NULL DEFAULT '',
+                xp {{big}} NOT NULL DEFAULT 0,
+                rod_name {{text:64}} NOT NULL DEFAULT '',
+                rod_lore {{text:255}} NOT NULL DEFAULT '',
                 lure_level INTEGER NOT NULL DEFAULT 0,
                 luck_level INTEGER NOT NULL DEFAULT 0,
                 weight_level INTEGER NOT NULL DEFAULT 0,
                 bait_level INTEGER NOT NULL DEFAULT 1,
                 alerts_enabled INTEGER NOT NULL DEFAULT 0,
-                coins INTEGER NOT NULL DEFAULT 0,
+                coins {{big}} NOT NULL DEFAULT 0,
                 current_streak INTEGER NOT NULL DEFAULT 0,
-                best_streak INTEGER NOT NULL DEFAULT 0
-            )
+                best_streak INTEGER NOT NULL DEFAULT 0,
+                prestige INTEGER NOT NULL DEFAULT 0,
+                quests_completed INTEGER NOT NULL DEFAULT 0
+            ){{suffix}}
             """,
             """
             CREATE TABLE IF NOT EXISTS player_records (
-                uuid TEXT NOT NULL,
-                kind TEXT NOT NULL,
-                species TEXT,
-                species_name TEXT NOT NULL DEFAULT '',
+                uuid {{id}} NOT NULL,
+                kind {{text:16}} NOT NULL,
+                species {{text:64}},
+                species_name {{text:64}} NOT NULL DEFAULT '',
                 weight REAL NOT NULL DEFAULT 0,
                 length REAL NOT NULL DEFAULT 0,
-                spot_id TEXT NOT NULL DEFAULT '',
-                spot_name TEXT NOT NULL DEFAULT '',
-                caught_at INTEGER NOT NULL DEFAULT 0,
-                special TEXT,
+                spot_id {{text:64}} NOT NULL DEFAULT '',
+                spot_name {{text:64}} NOT NULL DEFAULT '',
+                caught_at {{big}} NOT NULL DEFAULT 0,
+                special {{text:32}},
                 PRIMARY KEY (uuid, kind)
-            )
+            ){{suffix}}
             """,
             """
             CREATE TABLE IF NOT EXISTS catch_history (
-                uuid TEXT NOT NULL,
+                uuid {{id}} NOT NULL,
                 seq INTEGER NOT NULL,
-                species TEXT,
-                species_name TEXT NOT NULL DEFAULT '',
+                species {{text:64}},
+                species_name {{text:64}} NOT NULL DEFAULT '',
                 weight REAL NOT NULL DEFAULT 0,
                 length REAL NOT NULL DEFAULT 0,
-                spot_id TEXT NOT NULL DEFAULT '',
-                spot_name TEXT NOT NULL DEFAULT '',
-                caught_at INTEGER NOT NULL DEFAULT 0,
-                special TEXT,
+                spot_id {{text:64}} NOT NULL DEFAULT '',
+                spot_name {{text:64}} NOT NULL DEFAULT '',
+                caught_at {{big}} NOT NULL DEFAULT 0,
+                special {{text:32}},
                 PRIMARY KEY (uuid, seq)
-            )
+            ){{suffix}}
             """,
             """
             CREATE TABLE IF NOT EXISTS species_records (
-                uuid TEXT NOT NULL,
-                species TEXT NOT NULL,
+                uuid {{id}} NOT NULL,
+                species {{text:64}} NOT NULL,
                 count INTEGER NOT NULL DEFAULT 0,
                 best_kg REAL NOT NULL DEFAULT 0,
                 best_cm REAL NOT NULL DEFAULT 0,
-                first_at INTEGER NOT NULL DEFAULT 0,
+                first_at {{big}} NOT NULL DEFAULT 0,
                 PRIMARY KEY (uuid, species)
-            )
+            ){{suffix}}
             """,
             """
             CREATE TABLE IF NOT EXISTS achievements (
-                uuid TEXT NOT NULL,
-                id TEXT NOT NULL,
+                uuid {{id}} NOT NULL,
+                id {{text:64}} NOT NULL,
                 PRIMARY KEY (uuid, id)
-            )
+            ){{suffix}}
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS quest_progress (
+                uuid {{id}} NOT NULL,
+                quest_id {{text:64}} NOT NULL,
+                progress INTEGER NOT NULL DEFAULT 0,
+                completed INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (uuid, quest_id)
+            ){{suffix}}
             """
     };
 
     private static final String INSERT_PLAYER =
             "INSERT INTO players (uuid, name, total_fish, total_weight, xp, rod_name, rod_lore, "
                     + "lure_level, luck_level, weight_level, bait_level, alerts_enabled, coins, "
-                    + "current_streak, best_streak) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                    + "current_streak, best_streak, prestige, quests_completed) "
+                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
     private static final String INSERT_RECORD =
             "INSERT INTO player_records (uuid, kind, species, species_name, weight, length, "
                     + "spot_id, spot_name, caught_at, special) VALUES (?,?,?,?,?,?,?,?,?,?)";
@@ -134,6 +146,8 @@ public final class StatsStore {
                     + "VALUES (?,?,?,?,?,?)";
     private static final String INSERT_ACHIEVEMENT =
             "INSERT INTO achievements (uuid, id) VALUES (?,?)";
+    private static final String INSERT_QUEST =
+            "INSERT INTO quest_progress (uuid, quest_id, progress, completed) VALUES (?,?,?,?)";
 
     private final OpenFishPlugin plugin;
     private final Database database;
@@ -155,6 +169,10 @@ public final class StatsStore {
         Map<UUID, PlayerStats> result = new LinkedHashMap<>();
         try {
             database.createSchema(SCHEMA);
+            // Releases before prestige wrote a players table without the
+            // column; CREATE TABLE IF NOT EXISTS cannot add it afterwards.
+            database.addColumn("players", "prestige", "INTEGER NOT NULL DEFAULT 0");
+            database.addColumn("players", "quests_completed", "INTEGER NOT NULL DEFAULT 0");
             result.putAll(readAll());
             loadedVersion = readVersion();
             if (result.isEmpty() && Files.exists(legacyFile) && !legacyImported()) {
@@ -163,7 +181,7 @@ public final class StatsStore {
         } catch (Database.StorageException exception) {
             readFailed = true;
             plugin.getLogger().log(Level.SEVERE,
-                    "Could not read openfish.db; keeping it untouched", exception);
+                    "Could not read " + database.describe() + "; keeping it untouched", exception);
             return Map.of();
         }
         return result;
@@ -254,7 +272,8 @@ public final class StatsStore {
                 persistedRevision.set(revisionNumber);
                 return true;
             } catch (RuntimeException exception) {
-                plugin.getLogger().log(Level.SEVERE, "Could not write openfish.db", exception);
+                plugin.getLogger().log(Level.SEVERE,
+                        "Could not write " + database.describe(), exception);
                 return false;
             }
         }
@@ -264,7 +283,7 @@ public final class StatsStore {
         database.write(connection -> {
             try (Statement statement = connection.createStatement()) {
                 for (String table : List.of("players", "player_records", "catch_history",
-                        "species_records", "achievements")) {
+                        "species_records", "achievements", "quest_progress")) {
                     statement.executeUpdate("DELETE FROM " + table);
                 }
             }
@@ -272,7 +291,8 @@ public final class StatsStore {
                  PreparedStatement insertRecord = connection.prepareStatement(INSERT_RECORD);
                  PreparedStatement insertHistory = connection.prepareStatement(INSERT_HISTORY);
                  PreparedStatement insertSpecies = connection.prepareStatement(INSERT_SPECIES);
-                 PreparedStatement insertAchievement = connection.prepareStatement(INSERT_ACHIEVEMENT)) {
+                 PreparedStatement insertAchievement = connection.prepareStatement(INSERT_ACHIEVEMENT);
+                 PreparedStatement insertQuest = connection.prepareStatement(INSERT_QUEST)) {
                 for (PlayerStats stats : players) {
                     String id = stats.uuid().toString();
                     insertPlayer.setString(1, id);
@@ -290,6 +310,8 @@ public final class StatsStore {
                     insertPlayer.setLong(13, stats.coins());
                     insertPlayer.setInt(14, stats.currentStreak());
                     insertPlayer.setInt(15, stats.bestStreak());
+                    insertPlayer.setInt(16, stats.prestige());
+                    insertPlayer.setInt(17, stats.questsCompleted());
                     insertPlayer.addBatch();
 
                     bindRecord(insertRecord, id, "biggest", stats.biggest());
@@ -314,15 +336,24 @@ public final class StatsStore {
                         insertAchievement.setString(2, achievement);
                         insertAchievement.addBatch();
                     }
+                    for (Map.Entry<String, PlayerStats.QuestState> entry
+                            : stats.questStates().entrySet()) {
+                        insertQuest.setString(1, id);
+                        insertQuest.setString(2, entry.getKey());
+                        insertQuest.setInt(3, entry.getValue().progress());
+                        insertQuest.setInt(4, entry.getValue().completed() ? 1 : 0);
+                        insertQuest.addBatch();
+                    }
                 }
                 insertPlayer.executeBatch();
                 insertRecord.executeBatch();
                 insertHistory.executeBatch();
                 insertSpecies.executeBatch();
                 insertAchievement.executeBatch();
+                insertQuest.executeBatch();
             }
-            Database.setMeta(connection, META_VERSION, Integer.toString(loadedVersion));
-            Database.setMeta(connection, META_IMPORTED, "1");
+            database.setMeta(connection, META_VERSION, Integer.toString(loadedVersion));
+            database.setMeta(connection, META_IMPORTED, "1");
             return null;
         });
     }
@@ -408,6 +439,18 @@ public final class StatsStore {
                 }
             }
 
+            Map<UUID, Map<String, PlayerStats.QuestState>> quests = new LinkedHashMap<>();
+            try (Statement statement = connection.createStatement();
+                 ResultSet result = statement.executeQuery("SELECT * FROM quest_progress")) {
+                while (result.next()) {
+                    UUID uuid = UUID.fromString(result.getString("uuid"));
+                    quests.computeIfAbsent(uuid, ignored -> new LinkedHashMap<>()).put(
+                            result.getString("quest_id"),
+                            new PlayerStats.QuestState(result.getInt("progress"),
+                                    result.getInt("completed") != 0));
+                }
+            }
+
             Map<UUID, PlayerStats> players = new LinkedHashMap<>();
             try (Statement statement = connection.createStatement();
                  ResultSet result = statement.executeQuery("SELECT * FROM players ORDER BY name")) {
@@ -435,7 +478,10 @@ public final class StatsStore {
                             result.getInt("best_streak"),
                             history.getOrDefault(uuid, List.of()),
                             achievements.getOrDefault(uuid, Set.of()),
-                            species.getOrDefault(uuid, Map.of())
+                            species.getOrDefault(uuid, Map.of()),
+                            result.getInt("prestige"),
+                            quests.getOrDefault(uuid, Map.of()),
+                            result.getInt("quests_completed")
                     ));
                 }
             }
@@ -461,7 +507,7 @@ public final class StatsStore {
     }
 
     private int readVersion() {
-        String raw = database.read(connection -> Database.meta(connection, META_VERSION));
+        String raw = database.read(connection -> database.meta(connection, META_VERSION));
         if (raw == null) {
             return VERSION;
         }
@@ -473,7 +519,7 @@ public final class StatsStore {
     }
 
     private boolean legacyImported() {
-        return "1".equals(database.read(connection -> Database.meta(connection, META_IMPORTED)));
+        return "1".equals(database.read(connection -> database.meta(connection, META_IMPORTED)));
     }
 
     private void importLegacy(Map<UUID, PlayerStats> result) {
@@ -487,11 +533,12 @@ public final class StatsStore {
             writeAll(result.values());
         } catch (RuntimeException exception) {
             plugin.getLogger().log(Level.SEVERE,
-                    "Could not import stats.yml into openfish.db; the YAML file is untouched", exception);
+                    "Could not import stats.yml into " + database.describe()
+                            + "; the YAML file is untouched", exception);
             return;
         }
         plugin.getLogger().info("Imported " + legacy.players().size()
-                + " player(s) from stats.yml into openfish.db");
+                + " player(s) from stats.yml into " + database.describe());
     }
 
     private Legacy readLegacyFile() {
@@ -546,7 +593,10 @@ public final class StatsStore {
                         section.getInt("best-streak", 0),
                         readHistory(section),
                         readAchievements(section),
-                        readSpecies(section)
+                        readSpecies(section),
+                        section.getInt("prestige", 0),
+                        readQuests(section),
+                        section.getInt("quests-completed", 0)
                 );
                 result.put(uuid, stats);
             } catch (RuntimeException exception) {
@@ -597,6 +647,25 @@ public final class StatsStore {
                     entry.getDouble("best-kg", 0),
                     entry.getDouble("best-cm", 0),
                     entry.getLong("first-at", 0)
+            ));
+        }
+        return result;
+    }
+
+    private static Map<String, PlayerStats.QuestState> readQuests(ConfigurationSection section) {
+        ConfigurationSection entries = section.getConfigurationSection("quests");
+        if (entries == null) {
+            return Map.of();
+        }
+        Map<String, PlayerStats.QuestState> result = new LinkedHashMap<>();
+        for (String key : entries.getKeys(false)) {
+            ConfigurationSection entry = entries.getConfigurationSection(key);
+            if (entry == null) {
+                continue;
+            }
+            result.put(key, new PlayerStats.QuestState(
+                    entry.getInt("progress", 0),
+                    entry.getBoolean("completed", false)
             ));
         }
         return result;
@@ -681,6 +750,13 @@ public final class StatsStore {
             yaml.set(base + "coins", stats.coins());
             yaml.set(base + "current-streak", stats.currentStreak());
             yaml.set(base + "best-streak", stats.bestStreak());
+            yaml.set(base + "prestige", stats.prestige());
+            yaml.set(base + "quests-completed", stats.questsCompleted());
+            for (Map.Entry<String, PlayerStats.QuestState> entry : stats.questStates().entrySet()) {
+                String questBase = base + "quests." + entry.getKey() + ".";
+                yaml.set(questBase + "progress", entry.getValue().progress());
+                yaml.set(questBase + "completed", entry.getValue().completed());
+            }
             yaml.set(base + "rod-name", stats.rodName());
             yaml.set(base + "rod-lore", stats.rodLore());
             yaml.set(base + "lure-level", stats.lureLevel());

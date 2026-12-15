@@ -42,9 +42,15 @@ public final class CatchRoller {
     public Catch roll(ItemStack rod, boolean openWater, boolean raining, Spot spot,
                       int baitLevel, boolean weedy) {
         ThreadLocalRandom random = ThreadLocalRandom.current();
+        // Legendary Nemo and Dory are special finds with their own chance; the
+        // spot level caps ordinary fish only.
         SpecialFish special = SpecialFish.roll(random, config.legendaryChance());
+        int maxTier = Bait.maxFishTier(baitLevel);
+        if (spot != null) {
+            maxTier = Math.min(maxTier, spot.level());
+        }
         FishSpecies species = special == null
-                ? FishSpecies.random(random, Bait.maxFishTier(baitLevel))
+                ? FishSpecies.random(random, maxTier)
                 : special.species();
 
         double bias = sizeBias(rod, openWater, raining, spot, weedy);

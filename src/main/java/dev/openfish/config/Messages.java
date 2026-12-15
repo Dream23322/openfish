@@ -54,4 +54,21 @@ public final class Messages {
     public String raw(String key) {
         return plugin.getConfig().getString("messages." + key, "");
     }
+
+    /**
+     * A message with its placeholders filled in and no MiniMessage parse, for
+     * plain-text surfaces such as a quest name inside another message.
+     */
+    public String plain(String key, Map<String, String> placeholders) {
+        String raw = raw(key);
+        for (Map.Entry<String, String> entry : placeholders.entrySet()) {
+            raw = raw.replace("<" + entry.getKey() + ">",
+                    entry.getValue() == null ? "" : entry.getValue());
+        }
+        return raw;
+    }
+
+    public String plain(String key) {
+        return plain(key, Map.of());
+    }
 }

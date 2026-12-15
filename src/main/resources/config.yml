@@ -1,5 +1,26 @@
 # OpenFish configuration
 # Messages use MiniMessage: https://docs.advntr.dev/minimessage/format.html
+
+# Where stats, spots and leaderboards are stored. "sqlite" keeps openfish.db in
+# the plugin folder and needs no setup. "mysql" or "mariadb" uses the server
+# below instead; a restart is needed after a change. The user needs CREATE,
+# ALTER, SELECT, INSERT, UPDATE and DELETE on that one database.
+database:
+  type: sqlite
+  mysql:
+    host: localhost
+    port: 3306
+    database: openfish
+    user: openfish
+    password: ""
+    # TLS for the connection: disable, trust (encrypt only), verify-ca or
+    # verify-full (also check the hostname).
+    ssl-mode: disable
+    # Let the driver ask the server for its RSA key. Needed for a MySQL 8
+    # account that uses caching_sha2_password without TLS; keep it false on a
+    # network you do not control.
+    allow-public-key-retrieval: false
+
 combat:
   # Seconds a player must be out of combat before the autorod area hands out a
   # rod. Only real combat counts: damage from mobs, players, projectiles and
@@ -22,6 +43,10 @@ fishing:
   # Seconds a caught fish or piece of junk stays in a player's inventory before
   # OpenFish clears it. Junk is sold automatically when it is cleared.
   fish-lifetime-seconds: 180
+  # Only grant the Regeneration burst from eating a fish inside the saved
+  # autorod area. Outside the area the fish still restores hunger. With no area
+  # saved, every fish still grants Regeneration.
+  regen-only-in-autorod: true
   # Chance that a catch is junk instead of a fish. Junk is worth coins, and
   # coins buy rod levels and bait.
   junk-chance: 0.15
@@ -121,10 +146,22 @@ autorod:
   max-volume: 100000
 
 rods:
+  # Allow players to claim a custom rod for themselves with /openfish rod.
+  # Set false to hand out rods only through autorod areas, /openfish rod give
+  # and the API.
+  claim-command: true
   auto-upgrade: true
   # Disable this when another plugin owns XP through the API.
   internal-xp: true
+  # Up to 200. Levels 101-200 are the abyssal band: four new ranks (Admiral,
+  # Corsair, Leviathan, Titan) spread across them, and the higher tiers stay
+  # rewarding. A server that wants content past level 100 sets this above 100.
   max-level: 30
+  # Rod level at which abyssal bait becomes available. Abyssal bait (bait
+  # levels 6-8) unlocks fish tiers 11-15 for coins with /openfish gui; the
+  # default unlocks it at level 100. Set it above max-level to keep abyssal
+  # bait locked on this server.
+  abyssal-unlock-level: 100
   # Extra XP fraction per fish tier above tier 1: with 0.2, a tier-10 catch is
   # worth 2.8 times the same catch at tier 1. This makes bait a leveling
   # upgrade instead of a side grade.
@@ -144,10 +181,24 @@ rods:
   # big catch rather than the whole level track.
   xp-per-kg: 4
   quality-bonus: 0.5
+  # Multiplier on the XP one catch pays. The default 0.35 makes the level
+  # track about three times longer than before, so a cap reached in one day
+  # now takes several days of real fishing. Prestige scaling sits on top.
+  catch-xp-multiplier: 0.35
   # Coins needed to buy the next rod level with junk money. The price is
   # level-cost-base + level-cost-per-level * (level - 1).
   level-cost-base: 100
   level-cost-per-level: 50
+  # Prestige: at the level cap a player can start the same track again with a
+  # star. Run /openfish prestige (or /of prestige) at the cap. Every prestige
+  # makes each level need more XP (prestige-xp-step) and pays more XP per
+  # catch (prestige-xp-bonus), so the second climb is longer than the first.
+  # 0 turns prestige off.
+  max-prestige: 10
+  prestige-xp-step: 0.25
+  prestige-xp-bonus: 0.10
+  prestige-reward-coins: 5000
+  broadcast-prestige: false
   lore-level: 5
   name-level: 10
   # Highest level Lure, Luck of the Sea or Weight can reach on a custom rod.
@@ -175,6 +226,21 @@ collection:
   first-catch-coins-per-tier: 5
   tier-reward-coins: 200
 
+quests:
+  # Rotating contracts that count your catches: catch N fish, catch fish of a
+  # tier, catch fish over a weight, or reach a catch streak. The board follows
+  # the UTC day and week, pays coins and XP, and every player's progress is
+  # stored, so a restart keeps it. 0 daily or weekly quests disables that
+  # rotation; enabled: false turns the whole track off.
+  enabled: true
+  daily-count: 3
+  weekly-count: 1
+  daily-reward-coins: 400
+  daily-reward-xp: 400
+  weekly-reward-coins: 2500
+  weekly-reward-xp: 2500
+  broadcast-completions: false
+
 messages:
   prefix: "<gradient:#7dd3fc:#38bdf8><bold>OPENFISH</bold></gradient> <dark_gray>»"
   no-permission: "<red>You do not have permission to do that."
@@ -187,16 +253,23 @@ messages:
   spot-limit: "<red>This server already has the maximum of <white><max></white> fishing spots."
   spot-not-found: "<red>No fishing spot named <white><spot></white> exists."
   no-world: "<red>The world for that spot is not loaded."
-  storage-readonly: "<red>OpenFish could not read its data file; changes are disabled until it is fixed and the server restarts."
+  storage-readonly: "<red>OpenFish could not read its database; changes are disabled until it is fixed and the server restarts."
   stats-readonly: "<red>Stats are read-only: stats.yml could not be read."
   name-taken: "<red>Another spot already uses the name <white><spot></white>."
   name-invalid: "<red>Names may only use letters, numbers, underscores, and dashes (1-24 characters)."
-  created: "<green>Created <aqua><id></aqua> <dark_gray>(<name>)</dark_gray> <gray>with <white><volume></white> water blocks, <white><dims></white>, quality <color:<quality-color>><bold><quality-label></bold></color> <gray>(<quality>/100) in <white><ms>ms</white>."
+  created: "<green>Created <aqua><id></aqua> <dark_gray>(<name>)</dark_gray> <gray>with <white><volume></white> water blocks, <white><dims></white>, level <white><level></white>/<white><max-level></white>, quality <color:<quality-color>><bold><quality-label></bold></color> <gray>(<quality>/100) in <white><ms>ms</white>."
   created-tp: "<click:run_command:'/openfish tp <id>'><hover:show_text:'Click to teleport'><aqua>[Teleport]</aqua></hover></click>"
   delete-confirm: "<yellow>Run <click:run_command:'/openfish delete <id> confirm'><white>/openfish delete <id> confirm</white></click> to delete <white><id></white>. This cannot be undone."
   deleted: "<green>Deleted fishing spot <white><id></white>."
   renamed: "<green>Renamed <white><id></white> to <white><name></white>."
   toggled: "<green>Fishing spot <white><id></white> is now <white><state></white>."
+  spot-level-set: "<green>Fishing spot <white><id></white> level set to <white><level></white>/<white><max></white>."
+  spot-quality-set: "<green>Fishing spot <white><id></white> quality set to <color:<quality-color>><bold><quality-label></bold></color> <white>(<quality>/100)</white>."
+  spot-level-prompt: "<yellow>Type the new level for spot <white><id></white> (1-<max>), or <white>cancel</white> to keep <white><level></white>."
+  spot-quality-prompt: "<yellow>Type the new quality for spot <white><id></white> (0-100), or <white>cancel</white> to keep <white><quality></white>."
+  spot-level-invalid: "<red>A spot level must be a whole number from <white>1</white> to <white><max></white>."
+  spot-quality-invalid: "<red>Spot quality must be a whole number from <white>0</white> to <white>100</white>."
+  spot-edit-cancelled: "<gray>Spot change cancelled."
   teleported: "<green>Teleported to <white><id></white>."
   no-spot: "<red>You must fish inside an OpenFish spot."
   afk-title: "<red><bold>AFK TEST</bold></red>"
@@ -206,11 +279,11 @@ messages:
   inventory-full: "<red>Your inventory is full."
   reloaded: "<green>Configuration reloaded."
   list-header: "<aqua><bold>Fishing Spots</bold> <dark_gray>» <gray><count> total"
-  list-entry: "<click:run_command:'/openfish tp <id>'><hover:show_text:'Click to teleport'><aqua><id></aqua></hover></click> <dark_gray>(<name>)</dark_gray> <gray>- <white><world></white> <dark_gray>| <white><volume></white> blocks <dark_gray>| <color:<quality-color>><quality-label></color> <dark_gray>| <state>"
+  list-entry: "<click:run_command:'/openfish tp <id>'><hover:show_text:'Click to teleport'><aqua><id></aqua></hover></click> <dark_gray>(<name>)</dark_gray> <gray>- <white><world></white> <dark_gray>| <white><volume></white> blocks <dark_gray>| Lv <white><level></white>/<white><max-level></white> <dark_gray>| <color:<quality-color>><quality-label></color> <dark_gray>| <state>"
   list-footer: "<dark_gray>Page <white><page></white>/<white><pages></white> <dark_gray>| <yellow>/openfish list <page>"
   stats-header: "<aqua><bold>Fishing Stats</bold> <dark_gray>» <white><player></white>"
   stats-total: "<gray>Total Fish: <white><total>"
-  stats-rod: "<gray>Custom Rod: <white>Level <level></white>/<white><max></white> <dark_gray>| <aqua><xp></aqua> XP"
+  stats-rod: "<gray>Custom Rod: <white>Level <level></white>/<white><max></white><gold><stars></gold> <dark_gray>| <aqua><xp></aqua> XP"
   stats-species: "<gray>Collection: <white><unique></white>/<white><total></white> species"
   stats-biggest: "<gray>Biggest Fish: <white><fish> <aqua><weight> <dark_gray>| <gray><spot>"
   stats-smallest: "<gray>Smallest Fish: <white><fish> <aqua><weight> <dark_gray>| <gray><spot>"
@@ -251,12 +324,37 @@ messages:
   rod-respec-done: "<green>Reset <white><points></white> enchant point(s) for <gold><cost></gold> <dark_gray>| <gray>Balance: <gold><balance>"
   rod-respec-none: "<gray>No enchant points are spent on this rod."
   rod-respec-no-coins: "<red>A respec costs <gold><cost></gold><red>; you have <gold><balance></gold>."
-  boss-bar-level: "<aqua><bold>FISHING <level></bold></aqua> <dark_gray>|</dark_gray> <white><xp></white><dark_gray>/</dark_gray><white><next></white> <gray>XP</gray>"
-  boss-bar-max: "<aqua><bold>FISHING MAX</bold></aqua> <dark_gray>|</dark_gray> <white><xp> XP</white>"
+  prestige-done: "<gradient:#fbbf24:#f97316><bold>PRESTIGE <prestige></bold></gradient> <gold><stars></gold> <gray>Back to level 1 with <gold><coins></gold> coins and <green>+<bonus>% catch XP</green>. The next run needs more XP per level."
+  prestige-ready: "<gold><bold>PRESTIGE READY</bold></gold> <gray>Run <white>/openfish prestige</white> to climb again with stars and a permanent XP bonus. <dark_gray>(<prestige>/<max>)</dark_gray>"
+  prestige-not-max: "<red>Prestige is available at level <max>; you are level <level>."
+  prestige-max: "<red>You already have the highest prestige (<prestige>)."
+  prestige-disabled: "<gray>Prestige is turned off on this server."
+  prestige-broadcast: "<gold><player></gold> prestiged to <gold><stars></gold> <gray>fishing prestige <white><prestige></white>!"
+  title-prestige: "<gradient:#fbbf24:#f97316><bold>PRESTIGE!</bold></gradient>"
+  subtitle-prestige: "<gold><stars></gold> <dark_gray>| <gray>Back to level 1"
+  rod-info-prestige: "<gray>Prestige <gold><prestige> <stars></gold> <dark_gray>| <gray>+<bonus>% catch XP <dark_gray>| <gray>+<step>% XP needed per level"
+  quests-header: "<aqua><bold>Fishing Quests</bold></aqua><gold><stars></gold> <dark_gray>| <white><completed></white>/<white><total></white> done <dark_gray>| <gray>next dailies in <white><reset></white> <dark_gray>| <gray>lifetime <white><lifetime></white>"
+  quests-empty: "<gray>No quests are on the board right now."
+  quests-footer: "<gray>These rotate on the UTC clock. Every catch counts."
+  quest-line: "<gray><quest> <dark_gray>| <white><progress></white>/<white><target></white> <dark_gray>| <gold><coins></gold> <aqua>+<xp> XP</aqua><done>"
+  quest-done-badge: " <green>DONE"
+  quest-complete: "<gold><bold>QUEST COMPLETE</bold></gold> <white><quest></white> <dark_gray>| <gold>+<coins></gold> <aqua>+<xp> XP</aqua> <dark_gray>(<completed>/<total> this rotation)"
+  quest-broadcast: "<gold><player></gold> completed the <white><kind></white> quest <white><quest></white>!"
+  title-quest-complete: "<gradient:#fbbf24:#34d399><bold>QUEST COMPLETE</bold></gradient>"
+  subtitle-quest-complete: "<white><quest></white> <dark_gray>| <gold>+<coins></gold>"
+  quests-rotated: "<yellow>New fishing quests are ready. Run <white>/openfish quests</white>."
+  quests-disabled: "<gray>Fishing quests are turned off on this server."
+  quest-desc-catch: "Catch <target> fish"
+  quest-desc-tier: "Catch <target> fish of tier <tier> or higher"
+  quest-desc-weight: "Catch <target> fish over <kg> kg"
+  quest-desc-streak: "Reach a <target> catch streak"
+  boss-bar-level: "<aqua><bold>FISHING <level></bold></aqua><gold><stars></gold> <dark_gray>|</dark_gray> <white><xp></white><dark_gray>/</dark_gray><white><next></white> <gray>XP</gray>"
+  boss-bar-max: "<aqua><bold>FISHING MAX</bold></aqua><gold><stars></gold> <dark_gray>|</dark_gray> <white><xp> XP</white>"
   boss-bar-streak: " <dark_gray>|</dark_gray> <gold>x<streak> +<bonus>%</gold>"
   boss-bar-level-up: "<gold><bold>LEVEL <level>!</bold></gold> <white><reward></white>"
   boss-bar-rank-up: "<gradient:#fbbf24:#f97316><bold><rank></bold></gradient> <dark_gray>|</dark_gray> <white>LEVEL <level>"
   fish-eaten: "<green>Ate <white><fish></white> <dark_gray>| <gray>Regeneration for <white><seconds>s</white>"
+  fish-eaten-no-regen: "<green>Ate <white><fish></white> <dark_gray>| <gray>The fish's Regeneration only works inside the <white>autorod area</white>."
   junk-catch: "<gray>Fished up <white><item></white> <dark_gray>| <gold><value>"
   junk-sold: "<gold>+<value></gold> <gray>from junk <dark_gray>(<stacks> sold)<dark_gray> <dark_gray>| <gray>Balance: <gold><balance>"
   junk-none: "<gray>You are not carrying any junk to sell."
@@ -267,6 +365,8 @@ messages:
   bait-upgraded: "<green>Bait upgraded to level <white><level></white> <dark_gray>| <gray>Now catches fish tiers <white>1-<tier></white>."
   bait-no-coins: "<red>That bait upgrade costs <gold><cost></gold><red>; you have <gold><balance></gold>."
   bait-maxed: "<red>Your bait is already at its maximum level."
+  bait-abyssal-locked: "<red>Abyssal bait unlocks at fishing level <white><level></white>; you are level <white><current></white>."
+  abyssal-unlocked: "<dark_aqua><bold>ABYSSAL DEPTHS UNLOCKED</bold></dark_aqua> <gray>Upgrade your bait at <white>/openfish gui</white> to hook fish tiers <white>11-15</white>."
   leaderboard-toggle: "<green>Showing <aqua><type></aqua> <dark_gray>| <gray>Swing again to cycle"
   leaderboard-created: "<green>Placed the <aqua><type></aqua> <gray>(<white><id></white>) at <white><x>, <y>, <z></white>."
   leaderboard-failed: "<red>The leaderboard display could not be placed here."
@@ -324,10 +424,13 @@ messages:
   autorod-no-selection: "<red>Select two corners with the Autorod Wand first, or run <white>/openfish autorod wand</white>."
   autorod-no-area: "<yellow>No autorod area is set. Use <white>/openfish autorod wand</white>."
   autorod-saved: "<green>Autorod area saved in <white><world></white>: <white><volume></white> blocks, <white><dims></white>."
-  autorod-cleared: "<green>Autorod area cleared."
+  autorod-cleared: "<green>All autorod areas cleared."
   autorod-save-failed: "<red>The autorod area could not be saved. Check the server console for the file error."
   autorod-clear-failed: "<red>The autorod area file could not be deleted. Check the server console for the file error."
-  autorod-info: "<gray>Autorod area: <white><world></white> <dark_gray>| <white><dims></white> <dark_gray>| <white><volume></white> blocks <dark_gray>| damage: <damage>"
+  autorod-info-header: "<aqua><bold>Autorod Areas</bold> <dark_gray>» <gray><count> total"
+  autorod-info: "<gray>Area <white>#<index></white> <dark_gray>| <white><world></white> <dark_gray>| <white><dims></white> <dark_gray>| <white><volume></white> blocks <dark_gray>| damage: <damage>"
+  autorod-removed: "<green>Removed autorod area <white>#<index></white> (<white><world></white>)."
+  autorod-remove-invalid: "<red>No autorod area has the number <white><index></white>. Use <white>/openfish autorod info</white> to list them."
   autorod-too-large: "<red>That autorod area has <white><volume></white> blocks; the maximum is <white><max></white>."
   autorod-world-mismatch: "<red>Both autorod corners must be in the same world."
   autorod-damaged: "<red>You are still in combat; the autorod is available in <white><seconds>s</white>."
@@ -351,6 +454,7 @@ messages:
   rod-info-lore-locked: "<gray>Lore: <dark_gray>unlocks at level <white><level>"
   rod-info-enchants: "<gray>Lure <white><lure></white> <dark_gray>| <gray>Luck of the Sea <white><luck></white> <dark_gray>| <gray>Weight <white><weight></white> <dark_gray>| <gray>Enchant points <white><used>/<points>"
   rod-given: "<green>You received a <aqua>Custom Fishing Rod</aqua>."
+  rod-claim-disabled: "<red>Claiming a rod with <white>/openfish rod</white> is disabled on this server. Enter an autorod area to get one."
   rod-level-up: "<gray>[<reset><white><obfuscated>e</obfuscated><reset><gray>] <reset>You are now <aqua>Fishing Level <reset><gold><level><reset>! <gray>[<reset><white><obfuscated>e</obfuscated><reset><gray>]"
   rod-upgraded: "<green>Your custom rod upgraded to <white>level <level></white> <dark_gray>(<old> -> <level>)</dark_gray>."
   rod-name-set: "<green>Custom rod name set to <white><name></white>."

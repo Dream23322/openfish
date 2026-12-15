@@ -64,14 +64,14 @@ public final class LeaderboardManager {
             Database.metaTable(),
             """
             CREATE TABLE IF NOT EXISTS leaderboards (
-                id TEXT PRIMARY KEY,
-                type TEXT NOT NULL,
-                world TEXT NOT NULL,
+                id {{text:64}} PRIMARY KEY,
+                type {{text:32}} NOT NULL,
+                world {{text:128}} NOT NULL,
                 x REAL NOT NULL DEFAULT 0,
                 y REAL NOT NULL DEFAULT 0,
                 z REAL NOT NULL DEFAULT 0,
-                entity TEXT
-            )
+                entity {{text:36}}
+            ){{suffix}}
             """
     };
 
@@ -101,7 +101,8 @@ public final class LeaderboardManager {
             }
         } catch (Database.StorageException exception) {
             plugin.getLogger().log(Level.WARNING,
-                    "Could not read leaderboards from openfish.db; no boards are active", exception);
+                    "Could not read leaderboards from " + database.describe()
+                            + "; no boards are active", exception);
         }
         plugin.getLogger().info("Loaded " + boards.size() + " leaderboard(s)");
     }
@@ -140,7 +141,7 @@ public final class LeaderboardManager {
     }
 
     private boolean legacyImported() {
-        return "1".equals(database.read(connection -> Database.meta(connection, META_IMPORTED)));
+        return "1".equals(database.read(connection -> database.meta(connection, META_IMPORTED)));
     }
 
     /** Reads a leaderboards.yml from an older release once and keeps the file. */
@@ -174,7 +175,7 @@ public final class LeaderboardManager {
         }
         if (save()) {
             plugin.getLogger().info("Imported " + boards.size()
-                    + " leaderboard(s) from leaderboards.yml into openfish.db");
+                    + " leaderboard(s) from leaderboards.yml into " + database.describe());
         }
     }
 
@@ -543,6 +544,7 @@ public final class LeaderboardManager {
         if (board.entityId() != null) {
             Entity entity = Bukkit.getEntity(board.entityId());
             if (entity instanceof TextDisplay display && display.isValid()) {
+                style(display);
                 return display;
             }
         }
@@ -559,7 +561,9 @@ public final class LeaderboardManager {
     }
 
     private void style(TextDisplay display) {
-        display.setBillboard(Display.Billboard.CENTER);
+        // Pivot around the vertical axis only: the board turns left and right
+        // to face the viewer but stays upright at every eye height.
+        display.setBillboard(Display.Billboard.VERTICAL);
         display.setAlignment(TextDisplay.TextAlignment.CENTER);
         display.setSeeThrough(false);
         display.setShadowed(true);
@@ -629,13 +633,13 @@ public final class LeaderboardManager {
                     }
                     insert.executeBatch();
                 }
-                Database.setMeta(connection, META_IMPORTED, "1");
+                database.setMeta(connection, META_IMPORTED, "1");
                 return null;
             });
             return true;
         } catch (RuntimeException exception) {
             plugin.getLogger().log(Level.SEVERE,
-                    "Could not write leaderboards to openfish.db", exception);
+                    "Could not write leaderboards to " + database.describe(), exception);
             return false;
         }
     }

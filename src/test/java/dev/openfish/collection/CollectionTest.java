@@ -139,7 +139,7 @@ class CollectionTest extends PluginTestBase {
         String messages = drainMessages(player);
 
         assertTrue(messages.contains("Collection:"), messages);
-        assertTrue(messages.contains("92"), messages);
+        assertTrue(messages.contains(Integer.toString(FishSpecies.values().length)), messages);
         assertTrue(messages.contains("species"), messages);
     }
 

@@ -4,6 +4,7 @@ import dev.openfish.PluginTestBase;
 import dev.openfish.gui.GuiHolder;
 import dev.openfish.gui.GuiType;
 import dev.openfish.fishing.Catch;
+import dev.openfish.fishing.Bait;
 import dev.openfish.fishing.CatchRoller;
 import dev.openfish.fishing.CatchTier;
 import dev.openfish.fishing.FishSpecies;
@@ -156,7 +157,7 @@ class AchievementTest extends PluginTestBase {
         plugin.achievements().check(player);
         assertTrue(stats.hasAchievement(Achievement.ROD_LEVEL_10.id()));
 
-        stats.setBaitLevel(5);
+        stats.setBaitLevel(Bait.MAX_LEVEL);
         plugin.achievements().check(player);
         assertTrue(stats.hasAchievement(Achievement.BAIT_MASTER.id()));
     }

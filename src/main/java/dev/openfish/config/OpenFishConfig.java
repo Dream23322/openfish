@@ -42,6 +42,7 @@ public final class OpenFishConfig {
         bool("fishing.compact-catches", true, "Show one compact catch action bar instead of catch and record chat; a level-up action bar follows the catch.");
         integer("fishing.catch-pickup-seconds", 3, 1, 60, "Seconds before an uncollected custom catch is moved into the catcher's inventory.");
         integer("fishing.fish-lifetime-seconds", 180, 10, 3600, "Seconds a caught fish or piece of junk stays in a player's inventory before OpenFish clears it.");
+        bool("fishing.regen-only-in-autorod", true, "Only grant a fish's Regeneration burst inside the saved autorod area. Outside the area the fish still restores hunger; with no area saved, every fish still grants it.");
         decimal("fishing.junk-chance", 0.15, 0, 1, "Chance that a catch is a piece of junk worth coins instead of a fish.");
         decimal("fishing.streak-xp-bonus", 0.05, 0, 1, "Extra XP fraction per catch streak step; any fish keeps the streak and junk breaks it.");
         decimal("fishing.streak-coin-bonus", 0.05, 0, 1, "Extra junk-coin fraction per catch streak step.");
@@ -89,9 +90,11 @@ public final class OpenFishConfig {
         integer("autorod.check-interval-ticks", 40, 10, 200, "How often the autorod area checks for players without a rod.");
         integer("autorod.max-volume", 100000, 1, 1000000, "Maximum blocks in the autorod cuboid.");
 
+        bool("rods.claim-command", true, "Allow players to claim a custom rod with /openfish rod. Off gives rods only through autorod areas and admins.");
         bool("rods.auto-upgrade", true, "Refresh a custom rod automatically when the player levels up.");
         bool("rods.internal-xp", true, "Award fishing XP from catches. Disable when another plugin controls XP through the API.");
-        integer("rods.max-level", 30, 1, 100, "Maximum custom fishing rod level.");
+        integer("rods.max-level", 30, 1, 200, "Maximum custom fishing rod level; above 100 the abyssal ranks continue.");
+        integer("rods.abyssal-unlock-level", 100, 1, 200, "Rod level needed to buy abyssal bait (levels 6-8) for fish tiers 11-15; set it above rods.max-level to keep abyssal bait locked.");
         decimal("rods.tier-xp-bonus", 0.2, 0, 2, "Extra XP fraction per fish tier above tier 1, so rare species are worth leveling for.");
         integer("rods.rank-reward-coins", 150, 0, 100000, "Coins awarded each time the rod reaches a new named rank (every fifth level by default).");
         bool("rods.broadcast-ranks", false, "Broadcast rank-ups to the whole server.");
@@ -99,6 +102,7 @@ public final class OpenFishConfig {
         integer("rods.xp-per-level", 250, 1, 100000, "XP needed to reach level 2; each later level adds this much plus the step below.");
         integer("rods.xp-step-per-level", 75, 0, 10000, "Extra XP added to the gap to the next custom rod level at each level.");
         decimal("rods.xp-per-kg", 4, 0, 100, "Bonus fishing XP per kilogram.");
+        decimal("rods.catch-xp-multiplier", 0.35, 0, 10, "Multiplier on the XP a catch pays; below 1 makes every level take longer.");
         decimal("rods.quality-bonus", 0.5, 0, 2, "Extra XP fraction at a quality 100 spot.");
         integer("rods.lore-level", 5, 1, 100, "Level required to edit the custom rod lore.");
         integer("rods.name-level", 10, 1, 100, "Level required to edit the custom rod name.");
@@ -106,10 +110,24 @@ public final class OpenFishConfig {
         integer("rods.enchant-point-every", 2, 1, 100, "Every N rod levels grants one fishing-enchant point (up to three per max-enchant-level).");
         integer("rods.level-cost-base", 100, 0, 100000, "Coins needed to buy the first rod level with junk money.");
         integer("rods.level-cost-per-level", 50, 0, 100000, "Extra coins added to the price of each rod level above the first.");
+        integer("rods.max-prestige", 10, 0, 100, "Prestiges allowed after the level cap; 0 turns prestige off.");
+        decimal("rods.prestige-xp-step", 0.25, 0, 10, "Extra XP fraction every level needs per prestige, so each prestige is longer than the last.");
+        decimal("rods.prestige-xp-bonus", 0.10, 0, 1, "Extra catch XP fraction per prestige, so a prestige pays back while it takes longer.");
+        integer("rods.prestige-reward-coins", 5000, 0, 10000000, "Coins awarded when a rod prestiges.");
+        bool("rods.broadcast-prestige", false, "Broadcast every prestige to the whole server.");
 
         bool("feedback.boss-bar", true, "Show the Hypixel-style fishing level and streak bar at the top of the screen.");
         integer("feedback.boss-bar-seconds", 8, 0, 300, "Seconds the boss bar stays after XP changes; 0 keeps it visible until logout.");
         bool("feedback.boss-bar-streak", true, "Add the current streak and its XP bonus to the boss bar.");
+
+        bool("quests.enabled", true, "Enable the rotating daily and weekly fishing quests.");
+        integer("quests.daily-count", 3, 0, 6, "Daily quests on the board; 0 disables dailies.");
+        integer("quests.weekly-count", 1, 0, 3, "Weekly quests on the board; 0 disables weeklies.");
+        integer("quests.daily-reward-coins", 400, 0, 1000000, "Coins for one completed daily quest.");
+        integer("quests.daily-reward-xp", 400, 0, 1000000, "Fishing XP for one completed daily quest.");
+        integer("quests.weekly-reward-coins", 2500, 0, 10000000, "Coins for one completed weekly quest.");
+        integer("quests.weekly-reward-xp", 2500, 0, 10000000, "Fishing XP for one completed weekly quest.");
+        bool("quests.broadcast-completions", false, "Broadcast every quest completion to the whole server.");
 
         bool("collection.enabled", true, "Record every discovered species and pay first-catch and tier-completion coins.");
         integer("collection.first-catch-coins-per-tier", 5, 0, 1000, "Coins for the first catch of a species, multiplied by its fish tier.");
@@ -331,6 +349,10 @@ public final class OpenFishConfig {
         return clamp(raw().getInt("fishing.fish-lifetime-seconds", 180), 10, 3600);
     }
 
+    public boolean regenOnlyInAutorod() {
+        return raw().getBoolean("fishing.regen-only-in-autorod", true);
+    }
+
     public double junkChance() {
         return clamp(raw().getDouble("fishing.junk-chance", 0.15), 0, 1);
     }
@@ -497,6 +519,10 @@ public final class OpenFishConfig {
         return clamp(raw().getLong("autorod.max-volume", 100000L), 1L, 1000000L);
     }
 
+    public boolean rodClaimCommand() {
+        return raw().getBoolean("rods.claim-command", true);
+    }
+
     public boolean rodsAutoUpgrade() {
         return raw().getBoolean("rods.auto-upgrade", true);
     }
@@ -506,7 +532,12 @@ public final class OpenFishConfig {
     }
 
     public int rodMaxLevel() {
-        return clamp(raw().getInt("rods.max-level", 30), 1, 100);
+        return clamp(raw().getInt("rods.max-level", 30), 1, 200);
+    }
+
+    /** Rod level needed to buy abyssal bait (bait level 6 and higher). */
+    public int rodAbyssalUnlockLevel() {
+        return clamp(raw().getInt("rods.abyssal-unlock-level", 100), 1, 200);
     }
 
     public int rodXpPerLevel() {
@@ -537,6 +568,43 @@ public final class OpenFishConfig {
         return clamp(raw().getDouble("rods.xp-per-kg", 4), 0, 100);
     }
 
+    /** Multiplier on the XP one catch pays; below 1 slows the whole track. */
+    public double rodCatchXpMultiplier() {
+        return clamp(raw().getDouble("rods.catch-xp-multiplier", 0.35), 0, 10);
+    }
+
+    public boolean questsEnabled() {
+        return raw().getBoolean("quests.enabled", true);
+    }
+
+    public int questDailyCount() {
+        return clamp(raw().getInt("quests.daily-count", 3), 0, 6);
+    }
+
+    public int questWeeklyCount() {
+        return clamp(raw().getInt("quests.weekly-count", 1), 0, 3);
+    }
+
+    public long questDailyRewardCoins() {
+        return clamp(raw().getLong("quests.daily-reward-coins", 400L), 0L, 1000000L);
+    }
+
+    public long questDailyRewardXp() {
+        return clamp(raw().getLong("quests.daily-reward-xp", 400L), 0L, 1000000L);
+    }
+
+    public long questWeeklyRewardCoins() {
+        return clamp(raw().getLong("quests.weekly-reward-coins", 2500L), 0L, 10000000L);
+    }
+
+    public long questWeeklyRewardXp() {
+        return clamp(raw().getLong("quests.weekly-reward-xp", 2500L), 0L, 10000000L);
+    }
+
+    public boolean questBroadcastCompletions() {
+        return raw().getBoolean("quests.broadcast-completions", false);
+    }
+
     public double rodXpQualityBonus() {
         return clamp(raw().getDouble("rods.quality-bonus", 0.5), 0, 2);
     }
@@ -563,6 +631,26 @@ public final class OpenFishConfig {
 
     public long rodLevelCostPerLevel() {
         return clamp(raw().getLong("rods.level-cost-per-level", 50L), 0L, 100000L);
+    }
+
+    public int rodMaxPrestige() {
+        return clamp(raw().getInt("rods.max-prestige", 10), 0, 100);
+    }
+
+    public double rodPrestigeXpStep() {
+        return clamp(raw().getDouble("rods.prestige-xp-step", 0.25), 0, 10);
+    }
+
+    public double rodPrestigeXpBonus() {
+        return clamp(raw().getDouble("rods.prestige-xp-bonus", 0.10), 0, 1);
+    }
+
+    public long rodPrestigeRewardCoins() {
+        return clamp(raw().getLong("rods.prestige-reward-coins", 5000L), 0L, 10000000L);
+    }
+
+    public boolean rodBroadcastPrestige() {
+        return raw().getBoolean("rods.broadcast-prestige", false);
     }
 
     public boolean bossBarEnabled() {

@@ -344,10 +344,13 @@ public interface OpenFishApi {
     /**
      * Returns the player's bait level.
      *
-     * <p>Bait level 1 is the starting level and level 5 catches every fish tier.</p>
+     * <p>Bait level 1 is the starting level. Levels 1-5 unlock fish tiers 1-10,
+     * so level 5 catches every regular tier. Levels 6-8 are abyssal bait: they
+     * unlock fish tiers 11-15 and can only be bought once the rod has reached
+     * {@code rods.abyssal-unlock-level} (100 by default).</p>
      *
      * @param player the online player; must not be {@code null}
-     * @return the bait level, between {@code 1} and {@code 5}
+     * @return the bait level, between {@code 1} and {@code 8}
      */
     int getBaitLevel(Player player);
 

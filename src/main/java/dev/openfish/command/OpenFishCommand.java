@@ -12,6 +12,9 @@ import dev.openfish.anticheat.AutoFishDetector;
 import dev.openfish.api.CustomRodView;
 import dev.openfish.config.OpenFishConfig;
 import dev.openfish.leaderboard.LeaderboardType;
+import dev.openfish.quest.Quest;
+import dev.openfish.quest.QuestManager;
+import dev.openfish.rod.RodManager;
 import dev.openfish.spot.CreateRequest;
 import dev.openfish.spot.Spot;
 import dev.openfish.spot.SpotException;
@@ -132,6 +135,7 @@ public final class OpenFishCommand {
                                         .executes(this::configSet))))
                 .then(Commands.literal("gui").executes(this::gui))
                 .then(Commands.literal("achievements").executes(this::achievements))
+                .then(Commands.literal("quests").executes(this::quests))
                 .then(Commands.literal("list").requires(this::isAdmin)
                         .executes(context -> list(context, 1))
                         .then(Commands.argument("page", IntegerArgumentType.integer(1))
@@ -170,8 +174,12 @@ public final class OpenFishCommand {
                                 .executes(this::debugPlayer)))
                 .then(Commands.literal("autorod").requires(this::isAdmin)
                         .executes(this::autorodSave)
+                        .then(Commands.literal("add").executes(this::autorodSave))
                         .then(Commands.literal("wand").executes(this::autorodWand))
                         .then(Commands.literal("info").executes(this::autorodInfo))
+                        .then(Commands.literal("remove")
+                                .then(Commands.argument("index", IntegerArgumentType.integer(1))
+                                        .executes(this::autorodRemove)))
                         .then(Commands.literal("clear").executes(this::autorodClear)))
                 .then(Commands.literal("leaderboard").requires(this::isAdmin)
                         .executes(this::leaderboardList)
@@ -230,6 +238,8 @@ public final class OpenFishCommand {
                                         .suggests(playerSuggestions())
                                         .then(Commands.argument("amount", IntegerArgumentType.integer(0, 100000000))
                                                 .executes(this::rodXpSet)))))
+                .then(Commands.literal("prestige")
+                        .executes(this::prestige))
                 .then(Commands.literal("reload").requires(this::isAdmin).executes(this::reload))
                 .then(Commands.literal("help").executes(context -> {
                     help(context.getSource().getSender());
@@ -264,6 +274,8 @@ public final class OpenFishCommand {
                     "name", spot.name(),
                     "volume", Fmt.number(spot.volume()),
                     "dims", spot.dimensions(),
+                    "level", Integer.toString(spot.level()),
+                    "max-level", Integer.toString(Spot.MAX_LEVEL),
                     "quality", Integer.toString(spot.quality()),
                     "quality-label", Spot.qualityLabel(spot.quality()),
                     "quality-color", Spot.qualityColor(spot.quality()),
@@ -403,6 +415,8 @@ public final class OpenFishCommand {
                     "name", spot.name(),
                     "world", spot.worldName(),
                     "volume", Fmt.number(spot.volume()),
+                    "level", Integer.toString(spot.level()),
+                    "max-level", Integer.toString(Spot.MAX_LEVEL),
                     "quality-color", Spot.qualityColor(spot.quality()),
                     "quality-label", Spot.qualityLabel(spot.quality()),
                     "state", spot.enabled() ? "<green>Enabled" : "<red>Disabled"
@@ -842,7 +856,9 @@ public final class OpenFishCommand {
         plugin.messages().send(sender, "stats-rod", Map.of(
                 "level", Integer.toString(plugin.rods().getRodLevel(stats.uuid())),
                 "max", Integer.toString(plugin.config().rodMaxLevel()),
-                "xp", Long.toString(stats.xp())
+                "xp", Long.toString(stats.xp()),
+                "stars", plugin.rods().prestigeStars(stats.prestige()),
+                "prestige", Integer.toString(stats.prestige())
         ));
         plugin.messages().send(sender, "stats-species", Map.of(
                 "unique", Integer.toString(plugin.collection().uniqueCount(stats)),
@@ -917,6 +933,19 @@ public final class OpenFishCommand {
         }
         plugin.autorod().status(player);
         return Command.SINGLE_SUCCESS;
+    }
+
+    private int autorodRemove(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        if (!requireAdmin(sender)) {
+            return 0;
+        }
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        int index = IntegerArgumentType.getInteger(context, "index");
+        return plugin.autorod().remove(player, index) ? Command.SINGLE_SUCCESS : 0;
     }
 
     private int autorodClear(CommandContext<CommandSourceStack> context) {
@@ -1049,6 +1078,14 @@ public final class OpenFishCommand {
         if (player == null) {
             return 0;
         }
+        if (plugin.rods().hasCustomRod(player)) {
+            return rodInfo(context);
+        }
+        if (!plugin.config().rodClaimCommand()) {
+            plugin.messages().send(sender, "rod-claim-disabled", Map.of());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
         if (!plugin.rods().hasRodAccess(player)) {
             plugin.messages().send(sender, "rod-nofish-denied", Map.of());
             play(sender, UiSound.ERROR);
@@ -1122,6 +1159,23 @@ public final class OpenFishCommand {
                 "used", Integer.toString(view.enchantPointsUsed()),
                 "points", Integer.toString(view.enchantPoints())
         ));
+        if (view.prestige() > 0) {
+            plugin.messages().send(sender, "rod-info-prestige", Map.of(
+                    "prestige", Integer.toString(view.prestige()),
+                    "stars", view.prestigeStars(),
+                    "bonus", Integer.toString((int) Math.round(
+                            plugin.config().rodPrestigeXpBonus() * 100 * view.prestige())),
+                    "step", Integer.toString((int) Math.round(
+                            plugin.config().rodPrestigeXpStep() * 100 * view.prestige()))
+            ));
+        }
+        if (view.level() >= view.maxLevel() && plugin.rods().maxPrestige() > 0
+                && view.prestige() < plugin.rods().maxPrestige()) {
+            plugin.messages().send(sender, "prestige-ready", Map.of(
+                    "prestige", Integer.toString(view.prestige()),
+                    "max", Integer.toString(plugin.rods().maxPrestige())
+            ));
+        }
         return Command.SINGLE_SUCCESS;
     }
 
@@ -1168,6 +1222,57 @@ public final class OpenFishCommand {
             return 0;
         }
         return plugin.rods().respecEnchants(player) ? Command.SINGLE_SUCCESS : 0;
+    }
+
+    private int prestige(CommandContext<CommandSourceStack> context) {
+        Player player = playerOf(context.getSource().getSender());
+        if (player == null) {
+            return 0;
+        }
+        return plugin.rods().prestige(player) == RodManager.PrestigeResult.DONE
+                ? Command.SINGLE_SUCCESS : 0;
+    }
+
+    /** `/openfish quests`: the current daily and weekly contracts. */
+    private int quests(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        if (!plugin.quests().enabled()) {
+            plugin.messages().send(sender, "quests-disabled", Map.of());
+            return 0;
+        }
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        plugin.quests().prune(stats);
+        List<Quest> active = plugin.quests().active();
+        CustomRodView rod = plugin.rods().getCustomRod(player);
+        plugin.messages().send(sender, "quests-header", Map.of(
+                "completed", Integer.toString(plugin.quests().completedCount(stats)),
+                "total", Integer.toString(active.size()),
+                "reset", QuestManager.formatDuration(plugin.quests().secondsToRotation()),
+                "lifetime", Integer.toString(stats.questsCompleted()),
+                "stars", rod.prestigeStars()
+        ));
+        if (active.isEmpty()) {
+            plugin.messages().send(sender, "quests-empty", Map.of());
+            return Command.SINGLE_SUCCESS;
+        }
+        for (Quest quest : active) {
+            PlayerStats.QuestState state = plugin.quests().progress(stats, quest);
+            plugin.messages().send(sender, "quest-line", Map.of(
+                    "quest", plugin.quests().description(quest),
+                    "progress", Integer.toString(state.progress()),
+                    "target", Integer.toString(quest.target()),
+                    "coins", Fmt.coins(plugin.quests().rewardCoins(quest)),
+                    "xp", Fmt.number(plugin.quests().rewardXp(quest)),
+                    "kind", quest.weekly() ? "weekly" : "daily",
+                    "done", state.completed() ? plugin.messages().plain("quest-done-badge") : ""
+            ));
+        }
+        plugin.messages().send(sender, "quests-footer", Map.of());
+        return Command.SINGLE_SUCCESS;
     }
 
     private int rodList(CommandContext<CommandSourceStack> context) {

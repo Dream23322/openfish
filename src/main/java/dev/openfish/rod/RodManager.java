@@ -112,7 +112,8 @@ public final class RodManager implements OpenFishApi {
     public void load() {
         plugin.getLogger().info("Custom rods ready: level 1-" + maxLevel()
                 + ", " + plugin.config().rodXpPerLevel() + " XP for level 2, +"
-                + plugin.config().rodXpStepPerLevel() + " XP per level after that");
+                + plugin.config().rodXpStepPerLevel() + " XP per level after that, catch XP x"
+                + plugin.config().rodCatchXpMultiplier());
         migrateXpCurve();
         // Vanilla command paths that do not fire EnchantItemEvent (console
         // /enchant, /execute as ..., /item modify) can still write enchantments
@@ -295,19 +296,22 @@ public final class RodManager implements OpenFishApi {
 
     @Override
     public int getRodLevel(UUID playerId) {
-        return levelForXp(plugin.stats().xp(playerId));
+        PlayerStats stats = plugin.stats().get(playerId);
+        return stats == null ? 1 : levelForXp(stats.xp(), stats.prestige());
     }
 
     @Override
     public CustomRodView getCustomRod(Player player) {
         PlayerStats stats = plugin.stats().get(player.getUniqueId());
-        return stats == null ? emptyView(player.getUniqueId()) : view(stats, levelForXp(stats.xp()));
+        return stats == null ? emptyView(player.getUniqueId())
+                : view(stats, levelForXp(stats.xp(), stats.prestige()));
     }
 
     @Override
     public CustomRodView getCustomRod(UUID playerId) {
         PlayerStats stats = plugin.stats().get(playerId);
-        return stats == null ? emptyView(playerId) : view(stats, levelForXp(stats.xp()));
+        return stats == null ? emptyView(playerId)
+                : view(stats, levelForXp(stats.xp(), stats.prestige()));
     }
 
     /** The level-1 snapshot returned for a player who has no record yet. */
@@ -390,7 +394,7 @@ public final class RodManager implements OpenFishApi {
     private ItemStack renderRodPreservingLevel(ItemStack item, PlayerStats stats) {
         int itemLevel = items.level(item);
         if (itemLevel <= 0) {
-            itemLevel = levelForXp(stats.xp());
+            itemLevel = levelForXp(stats.xp(), stats.prestige());
         }
         itemLevel = Math.max(1, Math.min(maxLevel(), itemLevel));
         return items.create(view(stats, itemLevel));
@@ -416,18 +420,19 @@ public final class RodManager implements OpenFishApi {
         long current = stats.xp();
         OpenFishXpGainEvent event = new OpenFishXpGainEvent(player, Math.max(0, amount));
         Bukkit.getPluginManager().callEvent(event);
-        int currentLevel = levelForXp(current);
+        int prestige = stats.prestige();
+        int currentLevel = levelForXp(current, prestige);
         if (event.isCancelled() || event.getAmount() <= 0) {
             return new XpAward(current, current, currentLevel, currentLevel, false);
         }
-        int oldLevel = levelForXp(stats.xp());
-        int prospectiveLevel = levelForXp(saturatedAdd(stats.xp(), event.getAmount()));
+        int oldLevel = levelForXp(stats.xp(), prestige);
+        int prospectiveLevel = levelForXp(saturatedAdd(stats.xp(), event.getAmount()), prestige);
         if (!confirmUpgrade(player, oldLevel, prospectiveLevel)) {
             return new XpAward(current, current, oldLevel, oldLevel, false);
         }
         stats.addXp(event.getAmount());
         plugin.stats().markDirty();
-        int newLevel = levelForXp(stats.xp());
+        int newLevel = levelForXp(stats.xp(), prestige);
         boolean upgraded = newLevel > oldLevel
                 && plugin.config().rodsAutoUpgrade()
                 && applyRodUpgrade(player, oldLevel, false);
@@ -451,6 +456,7 @@ public final class RodManager implements OpenFishApi {
             return;
         }
         announceLevelUp(player, newLevel, xp);
+        announceAbyssalUnlock(player, oldLevel, newLevel);
         if (rodUpgraded && !plugin.config().compactCatches()) {
             announceRodUpgrade(player, oldLevel, xp);
         }
@@ -513,6 +519,10 @@ public final class RodManager implements OpenFishApi {
         if (oldLevel < name && newLevel >= name) {
             rewards.add("custom name unlocked");
         }
+        int abyssal = abyssalUnlockLevel();
+        if (abyssal <= maxLevel() && oldLevel < abyssal && newLevel >= abyssal) {
+            rewards.add("abyssal bait unlocked");
+        }
         return rewards.isEmpty() ? "keep fishing" : String.join(", ", rewards);
     }
 
@@ -565,6 +575,87 @@ public final class RodManager implements OpenFishApi {
         ));
         plugin.sounds().play(player, UiSound.SUCCESS);
         return true;
+    }
+
+    /** Outcome of a prestige attempt; a failure has already sent its message. */
+    public enum PrestigeResult { DONE, NOT_AT_MAX, MAX_PRESTIGE, NO_ROD, DENIED }
+
+    /**
+     * Starts the next prestige run: XP and the three enchants go back to zero,
+     * the prestige count rises, and the player is paid the prestige coins.
+     * A prestige raises the XP every level needs, so each run is longer than
+     * the last one. The level cap never rises; the stars mark the new track.
+     */
+    public PrestigeResult prestige(Player player) {
+        if (!hasRodAccess(player)) {
+            plugin.messages().send(player, "rod-nofish-denied", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return PrestigeResult.DENIED;
+        }
+        if (!hasCustomRod(player)) {
+            plugin.messages().send(player, "rod-info-not-owned", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return PrestigeResult.NO_ROD;
+        }
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        int level = getRodLevel(player);
+        if (level < maxLevel()) {
+            plugin.messages().send(player, "prestige-not-max", Map.of(
+                    "level", Integer.toString(level),
+                    "max", Integer.toString(maxLevel())
+            ));
+            plugin.sounds().play(player, UiSound.ERROR);
+            return PrestigeResult.NOT_AT_MAX;
+        }
+        int next = stats.prestige() + 1;
+        int maxPrestige = maxPrestige();
+        if (maxPrestige <= 0) {
+            plugin.messages().send(player, "prestige-disabled", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return PrestigeResult.MAX_PRESTIGE;
+        }
+        if (next > maxPrestige) {
+            plugin.messages().send(player, "prestige-max", Map.of(
+                    "prestige", Integer.toString(maxPrestige)
+            ));
+            plugin.sounds().play(player, UiSound.ERROR);
+            return PrestigeResult.MAX_PRESTIGE;
+        }
+
+        stats.setPrestige(next);
+        stats.setXp(0);
+        stats.setLureLevel(0);
+        stats.setLuckLevel(0);
+        stats.setWeightLevel(0);
+        long reward = Math.max(0L, plugin.config().rodPrestigeRewardCoins());
+        if (reward > 0) {
+            stats.addCoins(reward);
+        }
+        plugin.stats().markDirty();
+        // The rod is level 1 again on the longer track, with the new stars.
+        refreshCustomRod(player);
+
+        int bonusPercent = (int) Math.round(plugin.config().rodPrestigeXpBonus() * 100);
+        Map<String, String> placeholders = Map.of(
+                "player", player.getName(),
+                "prestige", Integer.toString(next),
+                "stars", prestigeStars(next),
+                "coins", Fmt.coins(reward),
+                "bonus", Integer.toString(bonusPercent)
+        );
+        plugin.messages().send(player, "prestige-done", placeholders);
+        player.showTitle(Title.title(
+                plugin.messages().component("title-prestige", placeholders),
+                plugin.messages().component("subtitle-prestige", placeholders),
+                Title.Times.times(Duration.ofMillis(200), Duration.ofSeconds(3), Duration.ofMillis(500))
+        ));
+        plugin.sounds().play(player, UiSound.OUTSTANDING);
+        if (plugin.config().rodBroadcastPrestige()) {
+            Bukkit.broadcast(plugin.messages().prefixed(
+                    plugin.messages().component("prestige-broadcast", placeholders)));
+        }
+        plugin.achievements().check(player);
+        return PrestigeResult.DONE;
     }
 
     private void announceLevelUp(Player player, int level, long xp) {
@@ -626,8 +717,8 @@ public final class RodManager implements OpenFishApi {
     @Override
     public long setFishingXp(Player player, long xp) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
-        int oldLevel = levelForXp(stats.xp());
-        int newLevel = levelForXp(Math.max(0, xp));
+        int oldLevel = levelForXp(stats.xp(), stats.prestige());
+        int newLevel = levelForXp(Math.max(0, xp), stats.prestige());
         if (!confirmUpgrade(player, oldLevel, newLevel)) {
             return stats.xp();
         }
@@ -964,8 +1055,9 @@ public final class RodManager implements OpenFishApi {
                 stats.lureLevel(),
                 stats.luckLevel(),
                 stats.weightLevel(),
-                enchantPointsFor(levelForXp(stats.xp())),
-                stats.lureLevel() + stats.luckLevel() + stats.weightLevel()
+                enchantPointsFor(levelForXp(stats.xp(), stats.prestige())),
+                stats.lureLevel() + stats.luckLevel() + stats.weightLevel(),
+                stats.prestige()
         );
     }
 
@@ -975,6 +1067,33 @@ public final class RodManager implements OpenFishApi {
      * L is the sum of 250, 325, 400, ... up to L - 1.
      */
     public int levelForXp(long xp) {
+        return levelForXp(xp, 0);
+    }
+
+    /** Level for stored XP when the player has completed the given prestiges. */
+    public int levelForXp(long xp, int prestige) {
+        if (prestige <= 0) {
+            return levelForXpBase(xp);
+        }
+        long value = Math.max(0, xp);
+        int max = maxLevel();
+        if (value >= xpForLevel(max, prestige)) {
+            return max;
+        }
+        // The prestige track is the base curve scaled by one factor, so
+        // dividing by it gives the base level; the exact thresholds settle
+        // the rounding at a level boundary.
+        int level = levelForXpBase(Math.round(value / prestigeLevelMultiplier(prestige)));
+        while (level < max && xpForLevel(level + 1, prestige) <= value) {
+            level++;
+        }
+        while (level > 1 && xpForLevel(level, prestige) > value) {
+            level--;
+        }
+        return level;
+    }
+
+    private int levelForXpBase(long xp) {
         long perLevel = Math.max(1, plugin.config().rodXpPerLevel());
         long step = Math.max(0, plugin.config().rodXpStepPerLevel());
         long value = Math.max(0, xp);
@@ -1003,6 +1122,23 @@ public final class RodManager implements OpenFishApi {
     }
 
     public long xpForLevel(int level) {
+        return baseXpForLevel(level);
+    }
+
+    /**
+     * XP threshold for a level when the player has completed the given
+     * prestiges. A prestige raises every gap by {@code rods.prestige-xp-step},
+     * so the same level takes longer on every run.
+     */
+    public long xpForLevel(int level, int prestige) {
+        long base = baseXpForLevel(level);
+        if (prestige <= 0 || base <= 0) {
+            return base;
+        }
+        return Math.round(base * prestigeLevelMultiplier(prestige));
+    }
+
+    private long baseXpForLevel(int level) {
         if (level <= 1) {
             return 0;
         }
@@ -1014,12 +1150,74 @@ public final class RodManager implements OpenFishApi {
 
     /** XP still needed for the next level from the start of the given level. */
     public long xpForNextLevel(int level) {
+        return xpForNextLevel(level, 0);
+    }
+
+    public long xpForNextLevel(int level, int prestige) {
         int start = Math.max(1, level);
-        return xpForLevel(Math.min(maxLevel(), start + 1)) - xpForLevel(start);
+        return xpForLevel(Math.min(maxLevel(), start + 1), prestige)
+                - xpForLevel(start, prestige);
+    }
+
+    /** Extra XP fraction every level needs at this prestige. */
+    public double prestigeLevelMultiplier(int prestige) {
+        return 1.0 + Math.max(0, prestige) * plugin.config().rodPrestigeXpStep();
+    }
+
+    /** Extra catch XP fraction this prestige grants. */
+    public double prestigeXpMultiplier(int prestige) {
+        return 1.0 + Math.max(0, prestige) * plugin.config().rodPrestigeXpBonus();
+    }
+
+    /** Applies the prestige catch bonus to an XP amount. */
+    public long withPrestigeBonus(long xp, int prestige) {
+        if (xp <= 0) {
+            return 0;
+        }
+        if (prestige <= 0) {
+            return xp;
+        }
+        return Math.max(1, Math.round(xp * prestigeXpMultiplier(prestige)));
+    }
+
+    public int maxPrestige() {
+        return Math.max(0, plugin.config().rodMaxPrestige());
+    }
+
+    /** Star display for a prestige count, capped so the tooltip stays short. */
+    public String prestigeStars(int prestige) {
+        return "★".repeat(Math.max(0, Math.min(10, prestige)));
     }
 
     public int maxLevel() {
         return Math.max(1, plugin.config().rodMaxLevel());
+    }
+
+    /** Rod level that unlocks abyssal bait (tiers 11-15). */
+    public int abyssalUnlockLevel() {
+        return Math.max(1, plugin.config().rodAbyssalUnlockLevel());
+    }
+
+    /** True when the configured level track reaches the abyssal unlock level. */
+    public boolean abyssalAvailable() {
+        return abyssalUnlockLevel() <= maxLevel();
+    }
+
+    /**
+     * Tells a player who just reached the abyssal unlock level that deep-sea
+     * bait is now available. Crossing the level in one jump still counts.
+     */
+    private void announceAbyssalUnlock(Player player, int oldLevel, int newLevel) {
+        int unlock = abyssalUnlockLevel();
+        if (!abyssalAvailable() || newLevel <= oldLevel) {
+            return;
+        }
+        if (oldLevel < unlock && newLevel >= unlock) {
+            plugin.messages().send(player, "abyssal-unlocked", Map.of(
+                    "level", Integer.toString(unlock)
+            ));
+            plugin.sounds().play(player, UiSound.RECORD);
+        }
     }
 
     /** The next level that unlocks something, or null at the level cap. */
@@ -1052,6 +1250,11 @@ public final class RodManager implements OpenFishApi {
                 }
                 break;
             }
+        }
+        int abyssal = abyssalUnlockLevel();
+        if (level < abyssal && abyssal <= max && abyssal < target) {
+            target = abyssal;
+            label = "abyssal bait";
         }
         int rankLevel = RodRank.nextLevel(level, max);
         if (rankLevel > 0 && rankLevel <= target) {
@@ -1092,7 +1295,7 @@ public final class RodManager implements OpenFishApi {
         if (stats == null) {
             return new EnchantRefund(0, 0, 0);
         }
-        int level = levelForXp(stats.xp());
+        int level = levelForXp(stats.xp(), stats.prestige());
         int allowed = enchantPointsFor(level);
         int spent = stats.lureLevel() + stats.luckLevel() + stats.weightLevel();
         if (spent <= allowed) {
@@ -1143,6 +1346,16 @@ public final class RodManager implements OpenFishApi {
     }
 
     /**
+     * XP one catch really pays, after {@code rods.catch-xp-multiplier}. The
+     * multiplier is the slow lever: the curve below stays readable, while a
+     * value below 1 makes every level take proportionally more catches.
+     */
+    public long catchXp(Catch caught, int streakSteps) {
+        long base = xpFor(caught, streakSteps);
+        return Math.max(1, Math.round(base * plugin.config().rodCatchXpMultiplier()));
+    }
+
+    /**
      * XP for one catch. The species tier multiplier makes bait a leveling
      * upgrade instead of a side grade: a tier-10 catch is 2.8x a tier-1 catch
      * at the default 0.2 bonus. The streak multiplier is the other lever, so a
@@ -1176,8 +1389,9 @@ public final class RodManager implements OpenFishApi {
         }
         // StatsManager.record ran first, so the current streak already counts
         // this catch; the multiplier is earned by the catch that continues it.
-        int streak = plugin.stats().getOrCreate(player.getUniqueId(), player.getName()).currentStreak();
-        XpAward award = applyXp(player, xpFor(caught, streak));
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        int streak = stats.currentStreak();
+        XpAward award = applyXp(player, withPrestigeBonus(catchXp(caught, streak), stats.prestige()));
         return new CatchReward(award.gained(), award.oldLevel(), award.newLevel(), award.rodUpgraded());
     }
 
@@ -1210,6 +1424,7 @@ public final class RodManager implements OpenFishApi {
                 scheduleCompactLevelUp(player, pendingLevel);
             }
             if (reward.levelUp()) {
+                announceAbyssalUnlock(player, reward.oldLevel(), reward.newLevel());
                 handleRankUp(player, reward.oldLevel(), reward.newLevel(),
                         rankUpTitleAllowed(titleShown));
                 plugin.progressionBars().levelUp(player, reward.oldLevel(), reward.newLevel());
@@ -1309,7 +1524,7 @@ public final class RodManager implements OpenFishApi {
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        XpAward award = applyXp(player, Math.max(1, xpForNextLevel(level)));
+        XpAward award = applyXp(player, Math.max(1, xpForNextLevel(level, stats.prestige())));
         if (!award.levelUp()) {
             // A listener cancelled the XP event or reduced it below a level.
             // Roll back both sides so a blocked purchase costs nothing.
@@ -1373,6 +1588,14 @@ public final class RodManager implements OpenFishApi {
         int level = stats.baitLevel();
         if (level >= Bait.MAX_LEVEL) {
             plugin.messages().send(player, "bait-maxed", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        if (Bait.needsAbyssalUnlock(level) && getRodLevel(player) < abyssalUnlockLevel()) {
+            plugin.messages().send(player, "bait-abyssal-locked", Map.of(
+                    "level", Integer.toString(abyssalUnlockLevel()),
+                    "current", Integer.toString(getRodLevel(player))
+            ));
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }

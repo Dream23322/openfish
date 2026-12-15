@@ -8,6 +8,7 @@ public enum GuiType {
     STATS,
     COLLECTION,
     ACHIEVEMENTS,
+    QUESTS,
     HISTORY,
     TOP,
     CONFIG,

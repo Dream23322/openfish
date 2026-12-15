@@ -11,6 +11,7 @@ import dev.openfish.command.OpenFishCommand;
 import dev.openfish.config.ConfigMigrations;
 import dev.openfish.config.Messages;
 import dev.openfish.config.OpenFishConfig;
+import dev.openfish.db.Database;
 import dev.openfish.fishing.FishExpiry;
 import dev.openfish.fishing.FishingListener;
 import dev.openfish.fishing.FishItemFactory;
@@ -20,6 +21,7 @@ import dev.openfish.gui.GuiListener;
 import dev.openfish.leaderboard.LeaderboardListener;
 import dev.openfish.leaderboard.LeaderboardManager;
 import dev.openfish.gui.GuiManager;
+import dev.openfish.quest.QuestManager;
 import dev.openfish.rod.RodListener;
 import dev.openfish.rod.RodManager;
 import dev.openfish.spot.SpotManager;
@@ -55,6 +57,7 @@ public class OpenFishPlugin extends JavaPlugin {
     private AutoFishDetector autoFish;
     private AfkDetector afk;
     private GuiManager gui;
+    private QuestManager quests;
 
     @Override
     public void onEnable() {
@@ -70,6 +73,9 @@ public class OpenFishPlugin extends JavaPlugin {
         config = new OpenFishConfig(this);
         messages = new Messages(this);
         sounds = new Sounds(this);
+        // One line per start that says where the data lives; the stores below
+        // each open their own connection, so this is the only place it is told.
+        getLogger().info("Storage backend: " + new Database(this).describe());
 
         spots = new SpotManager(this);
         spots.load();
@@ -79,8 +85,14 @@ public class OpenFishPlugin extends JavaPlugin {
         achievements = new AchievementManager(this);
         collection = new CollectionManager(this);
 
+        // Quests come before the rods: a rod render reads the quest board for
+        // its tooltip, and the rod migration can render an online player while
+        // it loads.
+        quests = new QuestManager(this);
+        quests.load();
         rods = new RodManager(this);
         rods.load();
+        quests.startTask();
         progressionBars = new ProgressionBarManager(this);
         fishItems = new FishItemFactory(this);
         junkItems = new JunkItemFactory(this);
@@ -151,6 +163,9 @@ public class OpenFishPlugin extends JavaPlugin {
         }
         if (progressionBars != null) {
             progressionBars.applyConfig();
+        }
+        if (quests != null) {
+            quests.reload();
         }
     }
 
@@ -254,6 +269,10 @@ public class OpenFishPlugin extends JavaPlugin {
 
     public GuiManager gui() {
         return gui;
+    }
+
+    public QuestManager quests() {
+        return quests;
     }
 
 }

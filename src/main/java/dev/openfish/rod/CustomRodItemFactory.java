@@ -2,6 +2,8 @@ package dev.openfish.rod;
 
 import dev.openfish.OpenFishPlugin;
 import dev.openfish.api.CustomRodView;
+import dev.openfish.quest.Quest;
+import dev.openfish.stats.PlayerStats;
 import dev.openfish.util.Text;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -44,11 +46,34 @@ public final class CustomRodItemFactory {
 
         List<Component> lore = new ArrayList<>();
         lore.add(Text.parse("<dark_gray><strikethrough>                    </strikethrough>"));
-        lore.add(Text.parse("<gray>Level <aqua>" + view.level() + "</aqua> <dark_gray>| <gray>Rank <"
+        String stars = view.prestigeStars();
+        lore.add(Text.parse("<gray>Level <aqua>" + view.level() + "</aqua>"
+                + (stars.isEmpty() ? "" : " <gold>" + stars) + " <dark_gray>| <gray>Rank <"
                 + rank.color() + ">" + rank.displayName()));
+        if (view.prestige() > 0) {
+            int bonus = (int) Math.round(plugin.config().rodPrestigeXpBonus() * 100 * view.prestige());
+            lore.add(Text.parse("<gold>Prestige " + view.prestige() + "</gold> <dark_gray>| <gray>+"
+                    + bonus + "% catch XP"));
+        }
+        PlayerStats ownerStats = plugin.stats().get(view.owner());
+        if (ownerStats != null && plugin.quests().enabled()) {
+            int questsDone = plugin.quests().completedCount(ownerStats);
+            int questsTotal = plugin.quests().active().size();
+            lore.add(Text.parse("<gray>Quests <white>" + questsDone + "</white>/<white>"
+                    + questsTotal + "</white> <gray>done"));
+            Quest nextQuest = plugin.quests().nextUnfinished(ownerStats);
+            if (nextQuest != null) {
+                PlayerStats.QuestState state = plugin.quests().progress(ownerStats, nextQuest);
+                lore.add(Text.parse("<dark_gray>" + plugin.quests().description(nextQuest)
+                        + " <white>" + state.progress() + "/" + nextQuest.target()));
+            }
+        }
         RodManager.Unlock nextUnlock = plugin.rods().nextUnlock(view.level());
         if (nextUnlock == null) {
             lore.add(Text.parse("<gold>Maximum level reached"));
+            if (plugin.rods().maxPrestige() > 0 && view.prestige() < plugin.rods().maxPrestige()) {
+                lore.add(Text.parse("<yellow>Prestige ready: <white>/openfish prestige"));
+            }
         } else {
             lore.add(Text.parse("<dark_gray>Next: Level " + nextUnlock.level()
                     + " <dark_gray>— <gray>" + nextUnlock.label()));

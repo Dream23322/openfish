@@ -22,7 +22,9 @@ import org.bukkit.persistence.PersistentDataType;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,7 +44,7 @@ public final class AutorodManager {
     private final Map<UUID, Long> inventoryNoticeAt = new ConcurrentHashMap<>();
     private final Map<UUID, Long> accessNoticeAt = new ConcurrentHashMap<>();
     private final Set<UUID> insideArea = ConcurrentHashMap.newKeySet();
-    private AutorodArea area;
+    private final List<AutorodArea> areas = new ArrayList<>();
     private int taskId = -1;
 
     public AutorodManager(OpenFishPlugin plugin) {
@@ -56,32 +58,77 @@ public final class AutorodManager {
         firstCorner.clear();
         secondCorner.clear();
         insideArea.clear();
-        area = null;
+        areas.clear();
         if (!Files.exists(file)) {
             return;
         }
         YamlConfiguration yaml = new YamlConfiguration();
         try {
             yaml.load(file.toFile());
-            String world = yaml.getString("world");
-            List<Integer> min = yaml.getIntegerList("min");
-            List<Integer> max = yaml.getIntegerList("max");
-            if (world == null || world.isBlank() || min.size() != 3 || max.size() != 3) {
-                throw new IllegalArgumentException("world/min/max are incomplete");
-            }
-            AutorodArea loaded = new AutorodArea(world, min.get(0), min.get(1), min.get(2),
-                    max.get(0), max.get(1), max.get(2));
-            if (loaded.volume() > plugin.config().autorodMaxVolume()) {
-                throw new IllegalArgumentException("volume exceeds autorod.max-volume");
-            }
-            area = loaded;
-            if (Bukkit.getWorld(world) == null) {
-                plugin.getLogger().warning("Autorod area world '" + world
-                        + "' is not loaded; the area stays inactive");
-            }
-            plugin.getLogger().info("Loaded autorod area in " + world + " (" + area.dimensions() + ")");
-        } catch (IOException | InvalidConfigurationException | RuntimeException exception) {
+        } catch (IOException | InvalidConfigurationException exception) {
             plugin.getLogger().log(Level.WARNING, "Could not read autorod.yml; no autorod area is active", exception);
+            return;
+        }
+        if (yaml.isList("areas")) {
+            for (Map<?, ?> entry : yaml.getMapList("areas")) {
+                addLoaded(parseArea(entry));
+            }
+        } else {
+            // Releases before multiple zones stored one area at the top level.
+            addLoaded(parseArea(yaml.getValues(false)));
+        }
+        plugin.getLogger().info("Loaded " + areas.size() + " autorod area(s)");
+    }
+
+    private AutorodArea parseArea(Map<?, ?> raw) {
+        if (raw == null) {
+            return null;
+        }
+        Object worldValue = raw.get("world");
+        String world = worldValue == null ? null : worldValue.toString();
+        List<Integer> min = intList(raw.get("min"));
+        List<Integer> max = intList(raw.get("max"));
+        if (world == null || world.isBlank() || min == null || max == null) {
+            plugin.getLogger().warning("Skipped an autorod area with incomplete world/min/max in autorod.yml");
+            return null;
+        }
+        try {
+            return new AutorodArea(world, min.get(0), min.get(1), min.get(2),
+                    max.get(0), max.get(1), max.get(2));
+        } catch (RuntimeException exception) {
+            plugin.getLogger().warning("Skipped an invalid autorod area in autorod.yml: "
+                    + exception.getMessage());
+            return null;
+        }
+    }
+
+    private static List<Integer> intList(Object value) {
+        if (!(value instanceof List<?> list) || list.size() != 3) {
+            return null;
+        }
+        List<Integer> result = new ArrayList<>(3);
+        for (Object element : list) {
+            if (!(element instanceof Number number)) {
+                return null;
+            }
+            result.add(number.intValue());
+        }
+        return result;
+    }
+
+    private void addLoaded(AutorodArea loaded) {
+        if (loaded == null) {
+            return;
+        }
+        if (loaded.volume() > plugin.config().autorodMaxVolume()) {
+            plugin.getLogger().warning("Skipped autorod area in " + loaded.world()
+                    + ": volume " + loaded.volume() + " exceeds autorod.max-volume");
+            return;
+        }
+        areas.add(loaded);
+        if (Bukkit.getWorld(loaded.world()) == null) {
+            plugin.getLogger().warning("Autorod area world '" + loaded.world()
+                    + "' is not loaded; the area stays inactive");
         }
     }
 
@@ -268,7 +315,23 @@ public final class AutorodManager {
     }
 
     public boolean contains(Location location) {
-        return area != null && area.contains(location);
+        if (location == null) {
+            return false;
+        }
+        for (AutorodArea area : areas) {
+            if (area.contains(location)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean hasAreas() {
+        return !areas.isEmpty();
+    }
+
+    public List<AutorodArea> areas() {
+        return List.copyOf(areas);
     }
 
     public void giveWand(Player player) {
@@ -335,7 +398,7 @@ public final class AutorodManager {
         Location first = firstCorner.get(player.getUniqueId());
         Location second = secondCorner.get(player.getUniqueId());
         if (first == null || second == null) {
-            if (area != null) {
+            if (!areas.isEmpty()) {
                 status(player);
             } else {
                 plugin.messages().send(player, "autorod-no-selection", Map.of());
@@ -364,20 +427,47 @@ public final class AutorodManager {
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        AutorodArea previous = area;
-        area = candidate;
+        areas.add(candidate);
         if (!save()) {
-            area = previous;
+            areas.remove(areas.size() - 1);
             plugin.messages().send(player, "autorod-save-failed", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
+        firstCorner.remove(player.getUniqueId());
+        secondCorner.remove(player.getUniqueId());
         plugin.messages().send(player, "autorod-saved", Map.of(
-                "world", area.world(),
-                "volume", Long.toString(area.volume()),
-                "dims", area.dimensions()
+                "world", candidate.world(),
+                "volume", Long.toString(candidate.volume()),
+                "dims", candidate.dimensions()
         ));
         plugin.sounds().play(player, UiSound.SUCCESS);
+        return true;
+    }
+
+    /** Removes one saved area by its 1-based number, as shown in /openfish autorod info. */
+    public boolean remove(Player player, int index) {
+        if (index < 1 || index > areas.size()) {
+            plugin.messages().send(player, "autorod-remove-invalid", Map.of(
+                    "index", Integer.toString(index),
+                    "count", Integer.toString(areas.size())
+            ));
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        AutorodArea removed = areas.remove(index - 1);
+        if (!save()) {
+            areas.add(index - 1, removed);
+            plugin.messages().send(player, "autorod-save-failed", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return false;
+        }
+        clearLeftoverItems();
+        plugin.messages().send(player, "autorod-removed", Map.of(
+                "index", Integer.toString(index),
+                "world", removed.world()
+        ));
+        plugin.sounds().play(player, UiSound.DELETE);
         return true;
     }
 
@@ -390,14 +480,8 @@ public final class AutorodManager {
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        area = null;
-        for (UUID uuid : List.copyOf(insideArea)) {
-            Player online = Bukkit.getPlayer(uuid);
-            if (online != null) {
-                clearAreaItems(online);
-            }
-        }
-        insideArea.clear();
+        areas.clear();
+        clearLeftoverItems();
         firstCorner.remove(player.getUniqueId());
         secondCorner.remove(player.getUniqueId());
         plugin.messages().send(player, "autorod-cleared", Map.of());
@@ -405,17 +489,42 @@ public final class AutorodManager {
         return true;
     }
 
+    /**
+     * Clears carried OpenFish items from players who are no longer inside any
+     * saved zone, so removing one of several zones does not touch players who
+     * still stand in another.
+     */
+    private void clearLeftoverItems() {
+        for (UUID uuid : List.copyOf(insideArea)) {
+            Player online = Bukkit.getPlayer(uuid);
+            if (online != null && contains(online.getLocation())) {
+                continue;
+            }
+            insideArea.remove(uuid);
+            if (online != null) {
+                clearAreaItems(online);
+            }
+        }
+    }
+
     public void status(Player player) {
-        if (area == null) {
+        if (areas.isEmpty()) {
             plugin.messages().send(player, "autorod-no-area", Map.of());
             return;
         }
-        plugin.messages().send(player, "autorod-info", Map.of(
-                "world", area.world(),
-                "volume", Long.toString(area.volume()),
-                "dims", area.dimensions(),
-                "damage", damageStatus(player)
+        plugin.messages().send(player, "autorod-info-header", Map.of(
+                "count", Integer.toString(areas.size())
         ));
+        for (int index = 0; index < areas.size(); index++) {
+            AutorodArea entry = areas.get(index);
+            plugin.messages().send(player, "autorod-info", Map.of(
+                    "index", Integer.toString(index + 1),
+                    "world", entry.world(),
+                    "volume", Long.toString(entry.volume()),
+                    "dims", entry.dimensions(),
+                    "damage", damageStatus(player)
+            ));
+        }
     }
 
     /**
@@ -431,13 +540,25 @@ public final class AutorodManager {
     }
 
     private boolean save() {
-        if (area == null) {
-            return false;
+        if (areas.isEmpty()) {
+            try {
+                Files.deleteIfExists(file);
+                return true;
+            } catch (IOException exception) {
+                plugin.getLogger().log(Level.WARNING, "Could not delete autorod.yml", exception);
+                return false;
+            }
         }
         YamlConfiguration yaml = new YamlConfiguration();
-        yaml.set("world", area.world());
-        yaml.set("min", List.of(area.minX(), area.minY(), area.minZ()));
-        yaml.set("max", List.of(area.maxX(), area.maxY(), area.maxZ()));
+        List<Map<String, Object>> entries = new ArrayList<>();
+        for (AutorodArea area : areas) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("world", area.world());
+            entry.put("min", List.of(area.minX(), area.minY(), area.minZ()));
+            entry.put("max", List.of(area.maxX(), area.maxY(), area.maxZ()));
+            entries.add(entry);
+        }
+        yaml.set("areas", entries);
         try {
             FileUtil.writeAtomic(file, yaml.saveToString());
             return true;
@@ -457,8 +578,6 @@ public final class AutorodManager {
         insideArea.remove(uuid);
     }
 
-    public AutorodArea area() {
-        return area;
-    }
+
 
 }

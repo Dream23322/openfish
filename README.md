@@ -1,7 +1,7 @@
 # OpenFish
 
 Fishing, but worth doing. OpenFish is a Paper 1.21 fishing plugin built around fishing
-spots, sized catches, ten fish tiers, owner-bound leveling rods, junk coins, bait,
+spots, sized catches, fifteen fish tiers, owner-bound leveling rods, junk coins, bait,
 autorod areas and floating leaderboards.
 
 **[Read the documentation](https://dream23322.github.io/openfish/)** ·
@@ -11,19 +11,28 @@ autorod areas and floating leaderboards.
 ## What is in the box
 
 - **Fishing spots** — flood-fill a water body or carve a circle, square, sphere or cube.
-  Each spot stores its own quality, volume and enabled state.
+  Each spot stores its own level, quality, volume and enabled state. Admins can edit the
+  level (which caps ordinary fish tiers alongside bait) and quality from the spot screen
+  in the OpenFish GUI.
 - **Catches with size** — every fish rolls a weight and length inside its species range,
   biased by spot quality, Luck of the Sea, rain and kelp.
-- **Ten fish tiers** — rarity derived from spawn weight, unlocked two tiers at a time by
-  buying bait with junk coins.
+- **Fifteen fish tiers** — ten regular tiers whose rarity comes from spawn weight,
+  unlocked two tiers at a time with junk coins, plus five abyssal tiers (11-15).
+- **Abyssal Depths** — past level 100, abyssal bait (levels 6-8) opens ten new abyssal
+  species, the level track can go to 200 with four new ranks (Admiral, Corsair,
+  Leviathan, Titan), and three new achievements track the deep.
 - **Custom rods** — owner-bound rods that gain XP, follow a widening level curve, award
   enchant points and carry their own name, lore, Lure, Luck and Weight.
+- **Prestige** — at the level cap, start the track again with a star. Every prestige pays
+  coins, raises catch XP and makes each level need more XP, so the climb stays long.
+- **Daily and weekly quests** — rotating contracts (catch N fish, a tier, a weight or a
+  streak) that count every catch, pay coins and XP, and keep per-player progress.
 - **A junk economy** — junk sells itself when it leaves an inventory; coins buy rod levels
   and bait.
 - **Catch history and records** — biggest, smallest, averages and a per-player history in
   the OpenFish menu.
-- **Autorod areas** — a saved fishing zone that hands out a rod after combat and cleans up
-  OpenFish items when the player leaves.
+- **Autorod areas** — saved fishing zones that hand out a rod after combat, keep fish
+  Regeneration inside the zones, and clean up OpenFish items when the player leaves.
 - **Leaderboards** — placeable top-ten boards for level, biggest catch, total fish or best
   streak, refreshed on a timer.
 - **Anticheat** — cast/reel timing checks with opt-in alerts, strike bars and optional
@@ -37,14 +46,50 @@ autorod areas and floating leaderboards.
 - Java 21+
 - Maven 3.9+ to build from source
 
+## Database
+
+OpenFish keeps stats, spots and leaderboards in SQLite by default: the file
+`openfish.db` in the plugin folder, created on first start. To use MySQL or MariaDB
+instead, set the `database` section in `config.yml` and restart:
+
+```yaml
+database:
+  type: mysql
+  mysql:
+    host: 127.0.0.1
+    port: 3306
+    database: openfish
+    user: openfish
+    password: "change-me"
+    ssl-mode: disable
+```
+
+Use `mariadb` or `mysql` for `type`; one bundled driver (MariaDB Connector/J) covers
+both servers. The user needs CREATE, ALTER, SELECT, INSERT, UPDATE and DELETE on that
+one database. Existing data is not copied: a new server starts empty, so switch before
+the first start, or copy the rows across yourself. Leave `type: sqlite` for a single
+server with no database host.
+
+The MySQL path is verified against a real MariaDB server, both through the plugin and
+through the packaged jar alone (`mvn verify`).
+
 ## Build and install
 
 ```bash
 git clone https://github.com/Dream23322/openfish.git
 cd openfish
 mvn package
-cp target/OpenFish-1.0.0.jar /path/to/server/plugins/
+cp target/OpenFish-1.1.0.jar /path/to/server/plugins/
 ```
+
+`mvn verify` also runs the database checks. A test-scoped MariaDB binary is started, the
+plugin is booted with `database.type: mysql`, and the packaged
+`target/OpenFish-1.1.0.jar` is loaded in a separate JVM whose classpath holds no loose
+driver jar: `org.mariadb.jdbc.Driver` has to register from the jar through
+`META-INF/services/java.sql.Driver`, `DriverManager` has to open a session, and the
+storage path has to create its table and take the meta update branch. The MySQL checks
+need Windows because the bundled server binary is `mariaDB4j-db-winx64`; on another
+system add `mariaDB4j-db-<platform>` as a test dependency to run them.
 
 Restart the server. Then create a spot and claim a rod:
 

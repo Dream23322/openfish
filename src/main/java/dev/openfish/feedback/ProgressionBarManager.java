@@ -124,8 +124,9 @@ public final class ProgressionBarManager implements Listener {
     }
 
     private ProgressionBarModel.View view(PlayerStats stats, CustomRodView rod) {
-        long start = plugin.rods().xpForLevel(rod.level());
-        long next = plugin.rods().xpForLevel(Math.min(rod.maxLevel(), rod.level() + 1));
+        long start = plugin.rods().xpForLevel(rod.level(), rod.prestige());
+        long next = plugin.rods().xpForLevel(Math.min(rod.maxLevel(), rod.level() + 1),
+                rod.prestige());
         return ProgressionBarModel.view(
                 rod.xp(),
                 rod.level(),
@@ -134,7 +135,8 @@ public final class ProgressionBarManager implements Listener {
                 next,
                 stats.currentStreak(),
                 plugin.config().streakMaxSteps(),
-                plugin.config().streakXpBonus()
+                plugin.config().streakXpBonus(),
+                rod.prestige()
         );
     }
 

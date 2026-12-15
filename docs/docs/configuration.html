@@ -102,6 +102,7 @@
             <tr><td><code>fishing.compact-catches</code></td><td><code>true</code></td><td>Collapse catch feedback into one action bar line, with a level-up line after it. Set false for fuller chat feedback.</td></tr>
             <tr><td><code>fishing.catch-pickup-seconds</code></td><td><code>3</code></td><td>Seconds before an uncollected OpenFish catch is moved into the catcher's inventory. Stays on the ground if the inventory is full.</td></tr>
             <tr><td><code>fishing.fish-lifetime-seconds</code></td><td><code>180</code></td><td>Seconds a caught fish or piece of junk stays in an inventory before OpenFish clears it. Junk is sold when cleared.</td></tr>
+            <tr><td><code>fishing.regen-only-in-autorod</code></td><td><code>true</code></td><td>Only grant a fish's Regeneration burst when it is eaten inside the saved autorod area. Outside the area the fish still restores hunger; with no area saved, every fish still grants the burst.</td></tr>
             <tr><td><code>fishing.junk-chance</code></td><td><code>0.15</code></td><td>Chance that a catch is junk instead of a fish.</td></tr>
             <tr><td><code>fishing.afk-minutes</code></td><td><code>5</code></td><td>Minutes without moving while fishing in a spot before the AFK warning.</td></tr>
             <tr><td><code>fishing.afk-grace-seconds</code></td><td><code>15</code></td><td>Seconds a warned AFK fisher has to move before being kicked.</td></tr>
@@ -185,7 +186,7 @@
           <tbody>
             <tr><td><code>autorod.prevent-damage</code></td><td><code>false</code></td><td>Cancel ordinary damage inside the autorod area for out-of-combat players who may receive a custom rod. A player who is still in combat, or who is blocked by <code>openfish.nofish</code>, still takes damage.</td></tr>
             <tr><td><code>autorod.check-interval-ticks</code></td><td><code>40</code></td><td>How often the area checks for players without a rod (40 ticks = 2 seconds).</td></tr>
-            <tr><td><code>autorod.max-volume</code></td><td><code>100000</code></td><td>Maximum blocks in the autorod cuboid.</td></tr>
+            <tr><td><code>autorod.max-volume</code></td><td><code>100000</code></td><td>Maximum blocks in one autorod zone.</td></tr>
           </tbody>
         </table>
       </div>
@@ -195,9 +196,11 @@
         <table>
           <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
           <tbody>
+            <tr><td><code>rods.claim-command</code></td><td><code>true</code></td><td>Allow players to claim a custom rod with <code>/openfish rod</code>. Set false to hand out rods only through autorod zones, <code>/openfish rod give</code> and the API.</td></tr>
             <tr><td><code>rods.auto-upgrade</code></td><td><code>true</code></td><td>Refresh a custom rod automatically when stored XP reaches a new level.</td></tr>
             <tr><td><code>rods.internal-xp</code></td><td><code>true</code></td><td>Award XP for catches. Set false when another plugin owns progression through the API.</td></tr>
-            <tr><td><code>rods.max-level</code></td><td><code>30</code></td><td>Maximum custom rod level.</td></tr>
+            <tr><td><code>rods.max-level</code></td><td><code>30</code></td><td>Maximum custom rod level, 1-200. Levels 101-200 use the four abyssal ranks (Admiral, Corsair, Leviathan, Titan).</td></tr>
+            <tr><td><code>rods.abyssal-unlock-level</code></td><td><code>100</code></td><td>Rod level needed to buy abyssal bait (levels 6-8) for fish tiers 11-15. Set it above <code>rods.max-level</code> to keep abyssal bait locked.</td></tr>
             <tr><td><code>rods.tier-xp-bonus</code></td><td><code>0.2</code></td><td>Extra XP per fish tier above 1: a tier-10 catch is 2.8× a tier-1 catch.</td></tr>
             <tr><td><code>rods.rank-reward-coins</code></td><td><code>150</code></td><td>Coins awarded at each of the six named ranks.</td></tr>
             <tr><td><code>rods.broadcast-ranks</code></td><td><code>false</code></td><td>Broadcast rank-ups to the whole server.</td></tr>
@@ -206,12 +209,35 @@
             <tr><td><code>rods.xp-step-per-level</code></td><td><code>75</code></td><td>Extra XP added to each level gap: 250, 325, 400, ...</td></tr>
             <tr><td><code>rods.xp-per-kg</code></td><td><code>4</code></td><td>Bonus XP per kilogram, applied on a logarithmic curve so a whale is a big catch rather than a whole level track.</td></tr>
             <tr><td><code>rods.quality-bonus</code></td><td><code>0.5</code></td><td>Extra XP fraction at a quality 100 spot.</td></tr>
+            <tr><td><code>rods.catch-xp-multiplier</code></td><td><code>0.35</code></td><td>Multiplier on the XP a catch pays. Below 1 makes the level track take proportionally more catches.</td></tr>
             <tr><td><code>rods.level-cost-base</code></td><td><code>100</code></td><td>Coins needed for the first bought rod level.</td></tr>
             <tr><td><code>rods.level-cost-per-level</code></td><td><code>50</code></td><td>Extra coins added to the price of each level above the first.</td></tr>
+            <tr><td><code>rods.max-prestige</code></td><td><code>10</code></td><td>Prestiges allowed after the level cap. 0 turns prestige off.</td></tr>
+            <tr><td><code>rods.prestige-xp-step</code></td><td><code>0.25</code></td><td>Extra XP fraction every level needs per prestige, so each run is longer than the last.</td></tr>
+            <tr><td><code>rods.prestige-xp-bonus</code></td><td><code>0.10</code></td><td>Extra catch XP fraction per prestige.</td></tr>
+            <tr><td><code>rods.prestige-reward-coins</code></td><td><code>5000</code></td><td>Coins awarded for a prestige.</td></tr>
+            <tr><td><code>rods.broadcast-prestige</code></td><td><code>false</code></td><td>Broadcast every prestige to the whole server.</td></tr>
             <tr><td><code>rods.lore-level</code></td><td><code>5</code></td><td>Level required to edit custom rod lore.</td></tr>
             <tr><td><code>rods.name-level</code></td><td><code>10</code></td><td>Level required to edit the custom rod name.</td></tr>
             <tr><td><code>rods.max-enchant-level</code></td><td><code>10</code></td><td>Highest level Lure, Luck of the Sea or Weight can reach.</td></tr>
             <tr><td><code>rods.enchant-point-every</code></td><td><code>2</code></td><td>Every N rod levels grants one enchant point. At 30 levels that is 15 points, while all three enchants need 30; use respec to change the build.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="quests">Quests</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>quests.enabled</code></td><td><code>true</code></td><td>Enable the rotating daily and weekly quests.</td></tr>
+            <tr><td><code>quests.daily-count</code></td><td><code>3</code></td><td>Daily quests on the board; 0 removes dailies.</td></tr>
+            <tr><td><code>quests.weekly-count</code></td><td><code>1</code></td><td>Weekly quests on the board; 0 removes weeklies.</td></tr>
+            <tr><td><code>quests.daily-reward-coins</code></td><td><code>400</code></td><td>Coins for one completed daily quest.</td></tr>
+            <tr><td><code>quests.daily-reward-xp</code></td><td><code>400</code></td><td>Fishing XP for one completed daily quest.</td></tr>
+            <tr><td><code>quests.weekly-reward-coins</code></td><td><code>2500</code></td><td>Coins for one completed weekly quest.</td></tr>
+            <tr><td><code>quests.weekly-reward-xp</code></td><td><code>2500</code></td><td>Fishing XP for one completed weekly quest.</td></tr>
+            <tr><td><code>quests.broadcast-completions</code></td><td><code>false</code></td><td>Broadcast every quest completion to the whole server.</td></tr>
           </tbody>
         </table>
       </div>

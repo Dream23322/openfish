@@ -6,7 +6,7 @@
 
     <groupId>dev.openfish</groupId>
     <artifactId>openfish</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <packaging>jar</packaging>
     <name>OpenFish</name>
 
@@ -39,12 +39,41 @@
             <version>3.47.1.0</version>
         </dependency>
 
+        <!--
+             MariaDB Connector/J speaks the MySQL protocol too, so one driver
+             covers database.type: mysql and mariadb. It is LGPL, unlike MySQL
+             Connector/J, which is GPL with a FOSS exception.
+        -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <version>3.5.10</version>
+        </dependency>
+
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <version>${junit.version}</version>
             <scope>test</scope>
         </dependency>
+        <!--
+             MariaDB4j starts a real MariaDB server from a bundled binary, so
+             the MySQL backend is tested against a server and not a mock. The
+             binary artifacts are test-scoped and never reach the plugin jar.
+        -->
+        <dependency>
+            <groupId>ch.vorburger.mariaDB4j</groupId>
+            <artifactId>mariaDB4j-core</artifactId>
+            <version>3.2.0</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>ch.vorburger.mariaDB4j</groupId>
+            <artifactId>mariaDB4j-db-winx64</artifactId>
+            <version>11.4.5</version>
+            <scope>test</scope>
+        </dependency>
+
         <!--
              MockBukkit boots a real plugin against in-memory Bukkit
              implementations, so the default config.yml migration, the junk
@@ -95,8 +124,56 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.2</version>
             </plugin>
-            <!-- The SQLite driver has to travel inside the plugin jar: a
-                 server install has no other way to load it. -->
+            <!--
+                 The packaged-jar check has to run after the shade plugin, so
+                 it is an integration test: mvn verify starts a real MariaDB,
+                 loads target/OpenFish-1.1.0.jar in a separate JVM and proves
+                 the bundled driver registers from it.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.5.2</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
+                <configuration>
+                    <systemPropertyVariables>
+                        <openfish.shadedJar>${project.build.directory}/${project.build.finalName}.jar</openfish.shadedJar>
+                        <openfish.testClasspath>${project.build.directory}/test-classpath.txt</openfish.testClasspath>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+            <!--
+                 Writes the resolved dependency classpath so the packaged-jar
+                 check can hand a JVM everything the Paper API needs while it
+                 leaves out every jar that ships a JDBC driver.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.8.1</version>
+                <executions>
+                    <execution>
+                        <id>test-classpath</id>
+                        <phase>process-test-classes</phase>
+                        <goals>
+                            <goal>build-classpath</goal>
+                        </goals>
+                        <configuration>
+                            <includeScope>test</includeScope>
+                            <outputFile>${project.build.directory}/test-classpath.txt</outputFile>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- The database drivers have to travel inside the plugin jar: a
+                 server install has no other way to load them. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>

@@ -36,6 +36,9 @@ public final class PlayerStats {
     private long coins;
     private int currentStreak;
     private int bestStreak;
+    private int prestige;
+    private int questsCompleted;
+    private final Map<String, QuestState> quests = new LinkedHashMap<>();
     private final List<CatchRecord> history = new ArrayList<>();
     private final Set<String> achievements = new LinkedHashSet<>();
     private final Map<String, SpeciesRecord> species = new LinkedHashMap<>();
@@ -72,6 +75,31 @@ public final class PlayerStats {
                        int weightLevel, int baitLevel, boolean alertsEnabled, long coins,
                        int currentStreak, int bestStreak, List<CatchRecord> history,
                        Set<String> achievements, Map<String, SpeciesRecord> speciesRecords) {
+        this(uuid, name, totalFish, totalWeight, biggest, smallest, last, xp, rodName, rodLore,
+                lureLevel, luckLevel, weightLevel, baitLevel, alertsEnabled, coins,
+                currentStreak, bestStreak, history, achievements, speciesRecords, 0);
+    }
+
+    public PlayerStats(UUID uuid, String name, int totalFish, double totalWeight,
+                       CatchRecord biggest, CatchRecord smallest, CatchRecord last,
+                       long xp, String rodName, String rodLore, int lureLevel, int luckLevel,
+                       int weightLevel, int baitLevel, boolean alertsEnabled, long coins,
+                       int currentStreak, int bestStreak, List<CatchRecord> history,
+                       Set<String> achievements, Map<String, SpeciesRecord> speciesRecords,
+                       int prestige) {
+        this(uuid, name, totalFish, totalWeight, biggest, smallest, last, xp, rodName, rodLore,
+                lureLevel, luckLevel, weightLevel, baitLevel, alertsEnabled, coins,
+                currentStreak, bestStreak, history, achievements, speciesRecords, prestige,
+                Map.of(), 0);
+    }
+
+    public PlayerStats(UUID uuid, String name, int totalFish, double totalWeight,
+                       CatchRecord biggest, CatchRecord smallest, CatchRecord last,
+                       long xp, String rodName, String rodLore, int lureLevel, int luckLevel,
+                       int weightLevel, int baitLevel, boolean alertsEnabled, long coins,
+                       int currentStreak, int bestStreak, List<CatchRecord> history,
+                       Set<String> achievements, Map<String, SpeciesRecord> speciesRecords,
+                       int prestige, Map<String, QuestState> questStates, int questsCompleted) {
         this.uuid = uuid;
         this.name = name == null ? "?" : name;
         this.totalFish = Math.max(0, totalFish);
@@ -90,6 +118,15 @@ public final class PlayerStats {
         this.coins = Math.max(0, coins);
         this.bestStreak = Math.max(0, bestStreak);
         this.currentStreak = Math.max(0, Math.min(currentStreak, this.bestStreak));
+        this.prestige = Math.max(0, prestige);
+        this.questsCompleted = Math.max(0, questsCompleted);
+        if (questStates != null) {
+            for (Map.Entry<String, QuestState> entry : questStates.entrySet()) {
+                if (entry.getKey() != null && !entry.getKey().isBlank() && entry.getValue() != null) {
+                    this.quests.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
         if (history != null) {
             this.history.addAll(history);
         }
@@ -245,6 +282,61 @@ public final class PlayerStats {
 
     public int bestStreak() {
         return bestStreak;
+    }
+
+    /**
+     * Prestiges completed at the level cap. A prestige raises the XP each
+     * level needs and the catch XP this player earns, so the track is longer
+     * than one climb from level 1 to the cap.
+     */
+    public int prestige() {
+        return prestige;
+    }
+
+    public void setPrestige(int prestige) {
+        this.prestige = Math.max(0, prestige);
+    }
+
+    /** Total quests this player has ever completed, across every rotation. */
+    public int questsCompleted() {
+        return questsCompleted;
+    }
+
+    public void incrementQuestsCompleted() {
+        if (questsCompleted < Integer.MAX_VALUE) {
+            questsCompleted++;
+        }
+    }
+
+    /** One stored row per rotation quest; a missing id means zero progress. */
+    public record QuestState(int progress, boolean completed) {
+        public QuestState {
+            progress = Math.max(0, progress);
+        }
+    }
+
+    public QuestState questState(String questId) {
+        return questId == null ? null : quests.get(questId);
+    }
+
+    /** Stable copy of the stored quest rows. */
+    public Map<String, QuestState> questStates() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(quests));
+    }
+
+    public void setQuestState(String questId, int progress, boolean completed) {
+        if (questId == null || questId.isBlank()) {
+            return;
+        }
+        quests.put(questId, new QuestState(progress, completed));
+    }
+
+    /** Drops rows whose rotation is over; returns true when anything went. */
+    public boolean retainQuests(Set<String> keep) {
+        if (keep == null) {
+            return false;
+        }
+        return quests.keySet().removeIf(id -> !keep.contains(id));
     }
 
     /** Newest first, capped by {@code stats.history-size}. */

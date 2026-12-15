@@ -66,7 +66,7 @@
       <h3>Which Java version?</h3>
       <p>Java 21 or newer. If the server refuses to load the jar, check the Java version the server process is actually using, not just what is installed.</p>
 
-      <h3>Why is the jar named <code>OpenFish-1.0.0.jar</code>?</h3>
+      <h3>Why is the jar named <code>OpenFish-1.1.0.jar</code>?</h3>
       <p>Maven builds it from the project version. Renaming the file is safe; the plugin name and data folder come from <code>plugin.yml</code>.</p>
 
       <h2 id="fishing">Fishing and catches</h2>
@@ -91,7 +91,7 @@
       <p>Fish expire after <code>fishing.fish-lifetime-seconds</code> (180 by default). Junk is sold when it expires. A catch left on the ground is picked up after <code>fishing.catch-pickup-seconds</code>, or stays there if the inventory is full.</p>
 
       <h3>How do I eat a fish?</h3>
-      <p>Right-click it. Bigger fish restore more hunger and give a longer Regeneration effect. This is separate from vanilla food and works even at a full hunger bar.</p>
+      <p>Right-click it. Bigger fish restore more hunger and give a longer Regeneration effect. This is separate from vanilla food and works even at a full hunger bar. Once an autorod area is saved, the Regeneration is only granted inside that area; outside it the fish still restores hunger. Set <code>fishing.regen-only-in-autorod</code> to <code>false</code> to allow the burst everywhere.</p>
 
       <h2 id="rods">Custom rods</h2>
 
@@ -127,11 +127,14 @@
 
       <h3>The autorod area does not hand out a rod</h3>
       <ul>
-        <li>The player must be inside the saved cuboid; check <code>/openfish autorod info</code>.</li>
+        <li>The player must be inside one of the saved cuboids; check <code>/openfish autorod info</code>.</li>
         <li>They must have been out of real combat for <code>combat.out-of-combat-seconds</code> (60 by default). Environmental damage does not count.</li>
         <li>They must not already own their rod, and their inventory must have space.</li>
         <li>The check runs every <code>autorod.check-interval-ticks</code> (40 ticks), so allow a couple of seconds.</li>
       </ul>
+
+      <h3>Can a player get a rod without an autorod zone?</h3>
+      <p>By default <code>/openfish rod</code> hands out the custom rod. Set <code>rods.claim-command: false</code> to turn that off; rods then come only from autorod zones, <code>/openfish rod give</code> and the API.</p>
 
       <h3>Why did my rod and fish vanish when I left?</h3>
       <p>Leaving the autorod area removes the player's OpenFish custom rod and OpenFish fish. This is the intended cleanup; it does not touch vanilla items or another plugin's items.</p>
@@ -188,7 +191,7 @@
       <p>Run <code>/openfish reload</code> or restart. OpenFish does not watch the file. Changes made through <code>/openfish config</code> apply immediately.</p>
 
       <h3>OpenFish says stats are read-only</h3>
-      <p><code>openfish.db</code> could not be opened or read. OpenFish keeps the database untouched and refuses to overwrite it. Fix or restore the database file, then restart. A legacy <code>stats.yml</code> that fails to parse triggers the same read-only state during its one-time import.</p>
+      <p><code>openfish.db</code> (or the configured MySQL database) could not be opened or read. OpenFish keeps the database untouched and refuses to overwrite it. Fix or restore the database file, then restart. A legacy <code>stats.yml</code> that fails to parse triggers the same read-only state during its one-time import.</p>
 
       <h3>How do I reset one player's rod?</h3>
       <p>Use <code>/openfish rod setxp &lt;player&gt; 0</code>. The stored-XP level returns to 1 and any over-budget enchantments are repaired. There is no admin command for setting a coin balance; use the API if you need one.</p>

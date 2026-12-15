@@ -164,7 +164,7 @@ public final class SpotManager {
                 result.maxX(), result.maxY(), result.maxZ(),
                 Spot.bitsetFromCells(result.cells(), result.minX(), result.minY(), result.minZ(),
                         result.maxX(), result.maxY(), result.maxZ()), result.volume(),
-                result.quality(), request.shape(),
+                result.quality(), Spot.DEFAULT_LEVEL, request.shape(),
                 player.getUniqueId(), player.getName(), now,
                 player.getLocation().clone(), true
         );
@@ -220,6 +220,46 @@ public final class SpotManager {
     public void toggle(Spot spot) {
         spot.setEnabled(!spot.enabled());
         store.saveAsync(all());
+    }
+
+    public void setLevel(Spot spot, int level) throws SpotException {
+        if (store.isReadOnly()) {
+            throw new SpotException("storage-readonly", Map.of());
+        }
+        if (level < Spot.MIN_LEVEL || level > Spot.MAX_LEVEL) {
+            throw new SpotException("spot-level-invalid",
+                    Map.of("max", Integer.toString(Spot.MAX_LEVEL)));
+        }
+        if (spot.level() == level) {
+            return;
+        }
+        spot.setLevel(level);
+        store.saveAsync(all());
+    }
+
+    public void setQuality(Spot spot, int quality) throws SpotException {
+        if (store.isReadOnly()) {
+            throw new SpotException("storage-readonly", Map.of());
+        }
+        if (quality < Spot.MIN_QUALITY || quality > Spot.MAX_QUALITY) {
+            throw new SpotException("spot-quality-invalid", Map.of());
+        }
+        if (spot.quality() == quality) {
+            return;
+        }
+        spot.setQuality(quality);
+        store.saveAsync(all());
+    }
+
+    /** Steps the level for the GUI buttons and stops at the range limits. */
+    public void adjustLevel(Spot spot, int delta) throws SpotException {
+        setLevel(spot, Math.max(Spot.MIN_LEVEL, Math.min(Spot.MAX_LEVEL, spot.level() + delta)));
+    }
+
+    /** Steps the quality for the GUI buttons and stops at the range limits. */
+    public void adjustQuality(Spot spot, int delta) throws SpotException {
+        setQuality(spot, Math.max(Spot.MIN_QUALITY,
+                Math.min(Spot.MAX_QUALITY, spot.quality() + delta)));
     }
 
     public void teleport(Player player, Spot spot) throws SpotException {

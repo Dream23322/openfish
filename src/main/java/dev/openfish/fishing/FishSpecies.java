@@ -124,7 +124,22 @@ public enum FishSpecies {
     MINKE_WHALE("Minke Whale", Material.SALMON, 4000, 10000, 700, 1000, 4, 45),
     SPERM_WHALE("Sperm Whale", Material.SALMON, 20000, 57000, 1100, 2000, 2, 60),
     HUMPBACK_WHALE("Humpback Whale", Material.SALMON, 25000, 40000, 1200, 1700, 2, 60),
-    BLUE_WHALE("Blue Whale", Material.SALMON, 50000, 190000, 2000, 3000, 1, 80);
+    BLUE_WHALE("Blue Whale", Material.SALMON, 50000, 190000, 2000, 3000, 1, 80),
+
+    // --- abyssal depths, past level 100 with abyssal bait -------------------
+    // These carry an explicit tier instead of deriving it from spawn weight:
+    // tiers 11-15 sit past the ten regular tiers, and their weights keep them
+    // a rare, rewarding catch rather than replacing the everyday fish.
+    VAMPIRE_SQUID("Vampire Squid", Material.TROPICAL_FISH, 0.1, 0.5, 10, 30, 340, 135, 11),
+    BARRELEYE("Barreleye", Material.TROPICAL_FISH, 0.05, 0.4, 8, 25, 340, 128, 11),
+    GIANT_ISOPOD("Giant Isopod", Material.PUFFERFISH, 0.5, 2.5, 20, 50, 260, 165, 12),
+    FRILLED_SHARK("Frilled Shark", Material.SALMON, 2, 8, 100, 200, 260, 180, 12),
+    GIANT_SQUID("Giant Squid", Material.SALMON, 100, 450, 500, 1300, 165, 240, 13),
+    DUMBO_OCTOPUS("Dumbo Octopus", Material.TROPICAL_FISH, 0.2, 6, 20, 30, 210, 225, 13),
+    COLOSSAL_SQUID("Colossal Squid", Material.SALMON, 300, 700, 800, 1400, 105, 330, 14),
+    SIXGILL_SHARK("Sixgill Shark", Material.SALMON, 300, 1000, 300, 550, 120, 315, 14),
+    MEGALODON("Megalodon", Material.SALMON, 15000, 65000, 1500, 2500, 60, 540, 15),
+    KRAKEN("Kraken", Material.PUFFERFISH, 2000, 9000, 1000, 2000, 52, 600, 15);
 
     private final String displayName;
     private final Material material;
@@ -134,9 +149,16 @@ public enum FishSpecies {
     private final double maxCm;
     private final int weight;
     private final int baseXp;
+    /** Explicit tier for the abyssal species, or 0 to derive it from weight. */
+    private final int declaredTier;
 
     FishSpecies(String displayName, Material material, double minKg, double maxKg,
                 double minCm, double maxCm, int weight, int baseXp) {
+        this(displayName, material, minKg, maxKg, minCm, maxCm, weight, baseXp, 0);
+    }
+
+    FishSpecies(String displayName, Material material, double minKg, double maxKg,
+                double minCm, double maxCm, int weight, int baseXp, int declaredTier) {
         this.displayName = displayName;
         this.material = material;
         this.minKg = minKg;
@@ -145,6 +167,7 @@ public enum FishSpecies {
         this.maxCm = maxCm;
         this.weight = weight;
         this.baseXp = baseXp;
+        this.declaredTier = declaredTier;
     }
 
     public String displayName() {
@@ -183,20 +206,47 @@ public enum FishSpecies {
     private static final int[] TIER_MIN_WEIGHT = {500, 350, 250, 180, 120, 80, 50, 25, 10};
 
     /** Highest fish tier, shared with {@link Bait}. */
-    public static final int MAX_TIER = 10;
+    public static final int MAX_TIER = 15;
+
+    /** First tier of the abyssal depths; these fish need abyssal bait. */
+    public static final int ABYSSAL_MIN_TIER = 11;
 
     /**
-     * Rarity tier from 1 (everyday catches) to 10 (monsters of the deep).
-     * Deriving it from the spawn weight keeps the tier in step when a weight
-     * is retuned, instead of needing a second table to maintain.
+     * Rarity tier from 1 (everyday catches) to 15 (the abyssal monsters).
+     * Regular fish derive it from the spawn weight, so it stays in step when a
+     * weight is retuned; the abyssal species declare theirs explicitly.
      */
     public int tier() {
+        if (declaredTier > 0) {
+            return declaredTier;
+        }
         for (int index = 0; index < TIER_MIN_WEIGHT.length; index++) {
             if (weight >= TIER_MIN_WEIGHT[index]) {
                 return index + 1;
             }
         }
-        return MAX_TIER;
+        return 10;
+    }
+
+    /** True when this species lives in the abyssal tiers (11-15). */
+    public boolean abyssal() {
+        return tier() >= ABYSSAL_MIN_TIER;
+    }
+
+    /** True for the ten regular tiers that ordinary bait reaches. */
+    public boolean regular() {
+        return !abyssal();
+    }
+
+    /** How many abyssal species exist, used by the collection achievements. */
+    public static int abyssalCount() {
+        int count = 0;
+        for (FishSpecies species : values()) {
+            if (species.abyssal()) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /** Mid point of the weight range, used for the item tooltip. */

@@ -40,6 +40,18 @@ public final class ProgressionBarModel {
     public static View view(long xp, int level, int maxLevel,
                             long levelStartXp, long nextLevelXp,
                             int streak, int maxStreakSteps, double bonusPerStep) {
+        return view(xp, level, maxLevel, levelStartXp, nextLevelXp, streak, maxStreakSteps,
+                bonusPerStep, 0);
+    }
+
+    /**
+     * Builds the bar view for one player, including prestige stars. A prestige
+     * keeps the same level cap, so only the extra placeholders change.
+     */
+    public static View view(long xp, int level, int maxLevel,
+                            long levelStartXp, long nextLevelXp,
+                            int streak, int maxStreakSteps, double bonusPerStep,
+                            int prestige) {
         int safeLevel = Math.max(1, level);
         int safeMax = Math.max(1, maxLevel);
         boolean maxed = safeLevel >= safeMax;
@@ -65,6 +77,9 @@ public final class ProgressionBarModel {
         placeholders.put("next", Fmt.number(next));
         placeholders.put("streak", Integer.toString(steps));
         placeholders.put("bonus", Integer.toString(bonus));
+        int safePrestige = Math.max(0, prestige);
+        placeholders.put("prestige", Integer.toString(safePrestige));
+        placeholders.put("stars", "★".repeat(Math.min(10, safePrestige)));
         return new View(maxed ? "boss-bar-max" : "boss-bar-level",
                 Map.copyOf(placeholders), progress, maxed);
     }

@@ -1,5 +1,6 @@
 package dev.openfish.spot;
 
+import dev.openfish.fishing.FishSpecies;
 import org.bukkit.Location;
 
 import java.nio.ByteBuffer;
@@ -7,6 +8,12 @@ import java.util.Base64;
 import java.util.UUID;
 
 public final class Spot {
+    public static final int MIN_LEVEL = 1;
+    public static final int MAX_LEVEL = FishSpecies.MAX_TIER;
+    public static final int DEFAULT_LEVEL = MAX_LEVEL;
+    public static final int MIN_QUALITY = 0;
+    public static final int MAX_QUALITY = 100;
+
     private final String id;
     private final String worldName;
     private final int minX;
@@ -17,7 +24,8 @@ public final class Spot {
     private final int maxZ;
     private final long[] cells;
     private final int volume;
-    private final int quality;
+    private int quality;
+    private int level;
     private final SpotShape shape;
     private final UUID createdBy;
     private final String createdByName;
@@ -30,6 +38,16 @@ public final class Spot {
     public Spot(String id, String name, String worldName,
                 int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
                 long[] cells, int volume, int quality, SpotShape shape,
+                UUID createdBy, String createdByName, long createdAt,
+                Location home, boolean enabled) {
+        this(id, name, worldName, minX, minY, minZ, maxX, maxY, maxZ,
+                cells, volume, quality, DEFAULT_LEVEL, shape, createdBy, createdByName,
+                createdAt, home, enabled);
+    }
+
+    public Spot(String id, String name, String worldName,
+                int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+                long[] cells, int volume, int quality, int level, SpotShape shape,
                 UUID createdBy, String createdByName, long createdAt,
                 Location home, boolean enabled) {
         this.id = id;
@@ -47,7 +65,8 @@ public final class Spot {
             throw new IllegalArgumentException("cell data does not cover the recorded bounds");
         }
         this.volume = volume;
-        this.quality = Math.max(0, Math.min(100, quality));
+        this.quality = Math.max(MIN_QUALITY, Math.min(MAX_QUALITY, quality));
+        this.level = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, level));
         this.shape = shape;
         this.createdBy = createdBy;
         this.createdByName = createdByName;
@@ -102,6 +121,19 @@ public final class Spot {
 
     public int quality() {
         return quality;
+    }
+
+    public void setQuality(int quality) {
+        this.quality = Math.max(MIN_QUALITY, Math.min(MAX_QUALITY, quality));
+    }
+
+    /** Highest fish tier this spot can yield; bait caps it too. */
+    public int level() {
+        return level;
+    }
+
+    public void setLevel(int level) {
+        this.level = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, level));
     }
 
     public SpotShape shape() {

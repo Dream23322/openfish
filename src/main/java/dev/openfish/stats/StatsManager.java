@@ -162,12 +162,17 @@ public final class StatsManager {
     public List<LeaderboardEntry> topByLevel(int limit) {
         return players.values().stream()
                 .filter(stats -> stats.totalFish() > 0 || stats.xp() > 0)
-                .sorted(Comparator.comparingLong(PlayerStats::xp).reversed())
+                // A prestige outranks any XP on the shorter track, so the
+                // board shows the full climb instead of only this run.
+                .sorted(Comparator.comparingInt(PlayerStats::prestige)
+                        .thenComparingLong(PlayerStats::xp).reversed())
                 .limit(Math.max(1, limit))
                 .map(stats -> new LeaderboardEntry(
                         stats.name(),
-                        Integer.toString(plugin.rods().levelForXp(stats.xp())),
-                        "fishing level"))
+                        plugin.rods().levelForXp(stats.xp(), stats.prestige())
+                                + (stats.prestige() > 0
+                                ? " " + plugin.rods().prestigeStars(stats.prestige()) : ""),
+                        stats.prestige() > 0 ? "prestige " + stats.prestige() : "fishing level"))
                 .toList();
     }
 

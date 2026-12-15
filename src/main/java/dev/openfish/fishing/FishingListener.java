@@ -243,6 +243,9 @@ public final class FishingListener implements Listener {
                 reward.xpGained(), collection, rankUp);
         plugin.achievements().checkCatch(player, caught);
         plugin.rods().notifyCatchReward(player, reward, titleShown);
+        // Quests count the recorded streak, not the pre-catch value, because
+        // this catch is already included in it.
+        plugin.quests().trackCatch(player, caught, update.currentStreak());
         if (plugin.stats().isReadOnly()) {
             if (plugin.config().compactCatches()) {
                 plugin.messages().send(player, "stats-readonly", Map.of());
@@ -280,7 +283,8 @@ public final class FishingListener implements Listener {
     /**
      * Eating is handled here instead of through vanilla so a fish can always be
      * eaten, even at a full hunger bar and full saturation. Bigger fish restore
-     * more saturation and grant a short Regeneration burst.
+     * more saturation and, inside the autorod area, grant a short Regeneration
+     * burst.
      */
     @EventHandler(priority = EventPriority.HIGH)
     public void onRightClick(PlayerInteractEvent event) {
@@ -363,10 +367,13 @@ public final class FishingListener implements Listener {
 
         int food = 2 + (int) Math.round(percentile * 4);
         int seconds = 2 + (int) Math.round(percentile * 6);
+        boolean regeneration = regenerationAllowed(player);
         player.setFoodLevel(Math.min(20, player.getFoodLevel() + food));
         player.setSaturation((float) Math.min(20.0, player.getSaturation() + food * 0.6));
-        player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION,
-                seconds * 20, 0, true, true, true));
+        if (regeneration) {
+            player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION,
+                    seconds * 20, 0, true, true, true));
+        }
 
         consumeOne(player, held);
 
@@ -374,10 +381,25 @@ public final class FishingListener implements Listener {
         Map<String, String> placeholders = new HashMap<>();
         placeholders.put("fish", special == null ? species.displayName() : special.displayName());
         placeholders.put("seconds", Integer.toString(seconds));
-        plugin.messages().actionBar(player, "fish-eaten", placeholders);
+        plugin.messages().actionBar(player, regeneration ? "fish-eaten" : "fish-eaten-no-regen",
+                placeholders);
         plugin.sounds().play(player, UiSound.EAT);
         World world = player.getWorld();
         world.spawnParticle(Particle.HEART, player.getLocation().add(0, 1.4, 0), 4, 0.3, 0.2, 0.3, 0.0);
+    }
+
+    /**
+     * Regeneration is an autorod area perk. Once an area is saved, a fish eaten
+     * outside it only restores food, so a catch cannot carry healing out of the
+     * area as a second way past the inventory cleanup. With no area saved there
+     * is no zone to enforce, so every fish keeps its Regeneration.
+     */
+    private boolean regenerationAllowed(Player player) {
+        if (!plugin.config().regenOnlyInAutorod()) {
+            return true;
+        }
+        return !plugin.autorod().hasAreas()
+                || plugin.autorod().contains(player.getLocation());
     }
 
     private void consumeOne(Player player, ItemStack held) {

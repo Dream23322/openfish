@@ -57,9 +57,9 @@
 
       <h2 id="spots">Fishing spots</h2>
       <p>
-        A spot is a saved volume of water with an id, a name, a world, a shape, a block count
-        and a quality score from 0 to 100. Spots are created by admins and stored in
-        <code>openfish.db</code>; they survive restarts and plugin reloads.
+        A spot is a saved volume of water with an id, a name, a world, a shape, a block count,
+        a level from 1 to 15 and a quality score from 0 to 100. Spots are created by admins
+        and stored in the OpenFish database; they survive restarts and plugin reloads.
       </p>
 
       <p>Two creation modes:</p>
@@ -71,8 +71,18 @@
       <p>
         Quality is derived from the spot's size, so a larger, deeper body of water produces
         better catches than a two-block puddle. Quality feeds the size roll and the XP
-        quality bonus. A spot can be disabled with <code>/openfish toggle</code> without being
-        deleted.
+        quality bonus. Spot level sets the highest ordinary fish tier the spot can yield; the
+        player's bait still caps the tier too, and legendary Nemo or Dory finds keep their own
+        chance. New and existing spots start at level 15, and existing spots keep that level
+        after the database upgrade.
+      </p>
+
+      <p>
+        Admins can change both values in the OpenFish GUI. Open <code>/openfish gui</code>,
+        choose <strong>Fishing Spots</strong>, right-click a spot, then use the dye buttons
+        to step the level by 1 or the quality by 5. Click the <strong>Spot Level</strong> or
+        <strong>Spot Quality</strong> button to type an exact value in chat. A spot can be
+        disabled with <code>/openfish toggle</code> without being deleted.
       </p>
 
       <p>With <code>spots.toxic-water: true</code>, standing in a spot's water deals one heart per second as generic kill damage. Armor, Protection and Resistance do not reduce it, so mark hazardous fishing grounds deliberately. The hazard is never counted as combat, so it does not delay the autorod rod.</p>
@@ -85,7 +95,7 @@
 
       <p>A fish item records:</p>
       <ul>
-        <li>the species and its rarity tier (1-10),</li>
+        <li>the species and its rarity tier (1-15),</li>
         <li>a rolled weight between the species' minimum and maximum,</li>
         <li>a rolled length for that weight,</li>
         <li>the spot where it was caught.</li>
@@ -106,7 +116,7 @@
       </p>
 
       <div class="tip">
-        <p><strong>Eating a catch.</strong> Right-click a custom fish to eat it. Bigger fish restore more hunger and grant a longer Regeneration burst, and the fish can be eaten even at a full hunger bar.</p>
+        <p><strong>Eating a catch.</strong> Right-click a custom fish to eat it. Bigger fish restore more hunger and grant a longer Regeneration burst, and the fish can be eaten even at a full hunger bar. Once an autorod area is saved, the Regeneration only comes from fish eaten inside it; outside the area a fish still restores hunger. Set <code>fishing.regen-only-in-autorod</code> to <code>false</code> to grant the burst everywhere.</p>
       </div>
 
       <p>
@@ -120,7 +130,8 @@
       <h2 id="tiers">Fish tiers and bait</h2>
       <p>
         Every species has a tier from 1 (everyday pond fish) to 10 (whales and other monsters
-        of the deep), derived from its spawn weight. Bait gates what you can hook:
+        of the deep), derived from its spawn weight. Ten abyssal species fill tiers 11-15
+        and declare their tier directly. Bait gates what you can hook:
       </p>
 
       <div class="table-wrap">
@@ -132,11 +143,14 @@
             <tr><td>3</td><td>150 coins</td><td>1-6</td></tr>
             <tr><td>4</td><td>200 coins</td><td>1-8</td></tr>
             <tr><td>5</td><td>250 coins</td><td>1-10</td></tr>
+            <tr><td>6 (abyssal)</td><td>400 coins</td><td>1-12</td></tr>
+            <tr><td>7 (abyssal)</td><td>650 coins</td><td>1-14</td></tr>
+            <tr><td>8 (abyssal)</td><td>900 coins</td><td>1-15</td></tr>
           </tbody>
         </table>
       </div>
 
-      <p>The bait button in <code>/openfish gui</code> buys the next level. Bait is a player-wide upgrade, not a consumable.</p>
+      <p>The bait button in <code>/openfish gui</code> buys the next level. Bait is a player-wide upgrade, not a consumable. Bait 6 and higher is abyssal bait and needs rod level <code>rods.abyssal-unlock-level</code> (100 by default).</p>
 
       <h2 id="rods">Custom rods</h2>
       <p>
@@ -164,7 +178,7 @@
         </table>
       </div>
 
-      <p>The default cap is level 30 (<code>rods.max-level</code>). The curve is controlled by <code>rods.xp-per-level</code> and <code>rods.xp-step-per-level</code>.</p>
+      <p>The default cap is level 30 (<code>rods.max-level</code>). The curve is controlled by <code>rods.xp-per-level</code> and <code>rods.xp-step-per-level</code>. The XP a catch pays is then multiplied by <code>rods.catch-xp-multiplier</code> (0.35 by default), so the same curve now takes about three times as many catches as the old 1.0 setting.</p>
 
       <p>
         Catch XP also rewards rarity. A tier-N catch is multiplied by
@@ -186,6 +200,70 @@
         default), shows a title and chat line, and upgrades the rod's cosmetic rank
         line; set <code>rods.broadcast-ranks: true</code> to tell the whole server.
         Custom names and lore are never overwritten.
+      </p>
+      <p>
+        A track past level 100 (<code>rods.max-level</code> takes up to 200) keeps those
+        six ranks on levels 1-100 and spreads four abyssal ranks across the rest:
+        Admiral, Corsair, Leviathan and Titan. The boss bar takes each rank's colour.
+      </p>
+
+      <h3 id="abyssal">Abyssal Depths</h3>
+      <p>
+        Level 100 opens the abyssal depths. With <code>rods.max-level</code> above 100 the
+        rod keeps leveling to 200 through the four abyssal ranks. At level
+        <code>rods.abyssal-unlock-level</code> (100 by default) the bait button unlocks
+        abyssal bait: levels 6, 7 and 8 cost 400, 650 and 900 coins and raise the hook to
+        fish tiers 12, 14 and 15. Ten new species live there, from the Vampire Squid and
+        Giant Isopod up to the Megalodon and Kraken, each with its own collection entry,
+        personal best and tier reward.
+      </p>
+      <p>
+        Abyssal bait is a leveling upgrade as well as a new catch list. The default
+        simulation (one catch every 15 seconds, no streak, quality 50) puts level 1-100 at
+        about 89 hours. Without abyssal bait, level 100-200 would take about 261 hours;
+        with maxed abyssal bait it takes about 100 hours, roughly 25 hours per 25-level
+        band. Each bait upgrade raises the expected XP per action from 18 (bait 5) to 29
+        (bait 6), 42 (bait 7) and 47 (bait 8).
+      </p>
+      <p>
+        Three achievements follow the layer: Century Angler for reaching level 100, Into the
+        Abyss for the first abyssal catch, and Lord of the Abyss for discovering every
+        abyssal species.
+      </p>
+
+      <h3 id="prestige">Prestige</h3>
+      <p>
+        The level cap is not the end. At the cap, <code>/openfish prestige</code> starts the
+        track again: XP goes back to zero, Lure, Luck and Weight are cleared, the prestige
+        count rises by one, and <code>rods.prestige-reward-coins</code> (5,000 by default)
+        is paid. Stars next to the level (for example <code>30 ★★</code>) show the count on
+        the rod, the boss bar, the rod menu and the level leaderboard.
+      </p>
+      <p>
+        Every prestige makes the climb longer and still worth it. The XP every level needs
+        grows by <code>rods.prestige-xp-step</code> (25% by default) per prestige, while
+        each catch pays <code>rods.prestige-xp-bonus</code> (10%) more XP per prestige. The
+        second run therefore takes longer than the first, and the third longer than the
+        second. <code>rods.max-prestige</code> (10) sets how many runs are allowed; set it
+        to 0 to turn prestige off.
+      </p>
+
+      <h3 id="quests">Quests</h3>
+      <p>
+        <code>/openfish quests</code> opens the rotating board of fishing contracts. Every
+        UTC day a fresh set of <code>quests.daily-count</code> (3) quests appears; every UTC
+        week a <code>quests.weekly-count</code> (1) quest joins it. A contract asks for a
+        number of fish, fish of a tier, fish over a weight, or a catch streak. Each catch
+        counts toward every open contract, and the menu, the rod tooltip and the rod menu
+        show the same progress.
+      </p>
+      <p>
+        A completed contract pays <code>quests.daily-reward-coins</code> and
+        <code>quests.daily-reward-xp</code> (400 each) or the weekly values (2,500 each),
+        shows a title and a chat line, and is stored for that player. Progress survives a
+        restart, and a finished contract never pays twice. Lifetime completions are kept
+        on the player. Set <code>quests.enabled: false</code> to turn the whole track off,
+        or set a count to 0 to remove that rotation.
       </p>
 
       <h3 id="boss-bar">Progression HUD</h3>
@@ -276,7 +354,7 @@
       <p>Coins buy two things:</p>
       <ul>
         <li><strong>Rod levels.</strong> A level costs <code>rods.level-cost-base</code> plus <code>rods.level-cost-per-level</code> for every level above the first: 100, 150, 200, ... by default.</li>
-        <li><strong>Bait.</strong> The four upgrades cost 100, 150, 200 and 250 coins.</li>
+        <li><strong>Bait.</strong> Levels 2-5 cost 100, 150, 200 and 250 coins; abyssal bait (levels 6-8, from level 100) costs 400, 650 and 900 coins.</li>
       </ul>
 
       <p>Bought levels go through the normal XP and upgrade event path, so a plugin that vetoes the gain also gets its coins refunded.</p>
@@ -295,19 +373,20 @@
         default), plays a <code>NEW SPECIES</code> title and marks the catch line with
         <code>NEW</code>. Completing a tier pays
         <code>collection.tier-reward-coins</code> (200) and announces it. Two
-        achievements track 25 and all 92 species, and a <code>species</code>
+        achievements track 25 species and the whole 102-species log, and a <code>species</code>
         leaderboard ranks players by unique discoveries. Set
         <code>collection.enabled: false</code> to stop recording and paying.
       </p>
 
       <h2 id="autorod">Autorod areas</h2>
-      <p>An autorod area is a cuboid where OpenFish manages the player's rod for them:</p>
+      <p>An autorod zone is a cuboid where OpenFish manages the player's rod for them. A server can have any number of zones:</p>
       <ol>
         <li>Run <code>/openfish autorod wand</code> and select two corners with left-click and right-click.</li>
-        <li>Run <code>/openfish autorod</code> to save the area.</li>
-        <li>A player who enters without a fishing rod receives their custom rod after being out of combat for <code>combat.out-of-combat-seconds</code> (60 by default).</li>
-        <li>Leaving the area removes the player's OpenFish rod and fish from their inventory.</li>
+        <li>Run <code>/openfish autorod</code> to save the area as a new zone. Repeat to add more zones.</li>
+        <li>A player who enters any zone without a fishing rod receives their custom rod after being out of combat for <code>combat.out-of-combat-seconds</code> (60 by default).</li>
+        <li>Leaving every zone removes the player's OpenFish rod and fish from their inventory.</li>
       </ol>
+      <p><code>/openfish autorod info</code> lists every zone with its number, and <code>/openfish autorod remove &lt;number&gt;</code> deletes one.</p>
 
       <p>
         Only real combat restarts the window: damage from mobs, players, projectiles and
@@ -330,7 +409,7 @@
 /openfish leaderboard create species</code></pre>
 
       <p>
-        Boards are stored in <code>openfish.db</code> and refreshed every
+        Boards are stored in the OpenFish database and refreshed every
         <code>leaderboards.refresh-seconds</code> (10 by default). Each uses
         <code>stats.leaderboard-size</code> entries. <code>list</code>, <code>remove</code>,
         <code>refresh</code> and <code>clear</code> manage them.

@@ -6,6 +6,9 @@ import dev.openfish.api.CustomRodView;
 import dev.openfish.config.OpenFishConfig;
 import dev.openfish.fishing.Bait;
 import dev.openfish.fishing.FishSpecies;
+import dev.openfish.quest.Quest;
+import dev.openfish.quest.QuestManager;
+import dev.openfish.quest.QuestType;
 import dev.openfish.rod.RodManager;
 import dev.openfish.rod.RodRank;
 import dev.openfish.spot.Spot;
@@ -32,6 +35,7 @@ import java.util.Map;
 
 public final class GuiManager {
     private static final int PAGE_SIZE = 28;
+    static final int QUALITY_STEP = 5;
     private static final int[] CONTENT_SLOTS = {
             10, 11, 12, 13, 14, 15, 16,
             19, 20, 21, 22, 23, 24, 25,
@@ -138,7 +142,8 @@ public final class GuiManager {
                     List.of(
                             "<dark_gray><strikethrough>                          </strikethrough>",
                             "<gray>Manage the <white>" + spots + "</white> registered spots.",
-                            "<gray>Teleport, inspect and remove them.",
+                            "<gray>Teleport, inspect, set level and quality,",
+                            "<gray>and remove them.",
                             "<dark_gray><strikethrough>                          </strikethrough>",
                             "<yellow>Click to open!"
                     ), "main-spots", null, false));
@@ -149,7 +154,8 @@ public final class GuiManager {
                 "<aqua><bold>Your Rod</bold></aqua>",
                 List.of(
                         "<dark_gray><strikethrough>                          </strikethrough>",
-                        "<gray>Level: <white>" + rod.level() + "</white>/<white>" + rod.maxLevel(),
+                        "<gray>Level: <white>" + rod.level() + "</white>/<white>" + rod.maxLevel()
+                                + (rod.prestige() > 0 ? " <gold>" + rod.prestigeStars() : ""),
                         "<gray>XP: <aqua>" + Long.toString(rod.xp()),
                         "<gray>Enchant points: <white>" + rod.enchantPointsUsed()
                                 + "</white>/<white>" + rod.enchantPoints(),
@@ -213,6 +219,30 @@ public final class GuiManager {
                         "<yellow>Click to view!"
                 ), "main-achievements", null, false));
 
+        if (plugin.quests().enabled()) {
+            PlayerStats questStats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+            int questsDone = plugin.quests().completedCount(questStats);
+            int questsTotal = plugin.quests().active().size();
+            Quest nextQuest = plugin.quests().nextUnfinished(questStats);
+            List<String> questLore = new ArrayList<>();
+            questLore.add("<dark_gray><strikethrough>                          </strikethrough>");
+            questLore.add("<gray>Completed: <white>" + questsDone + "</white>/<white>" + questsTotal);
+            questLore.add("<gray>Lifetime: <white>" + questStats.questsCompleted());
+            if (nextQuest != null) {
+                PlayerStats.QuestState state = plugin.quests().progress(questStats, nextQuest);
+                questLore.add("<gray>Next: <white>" + plugin.quests().description(nextQuest));
+                questLore.add("<gray>Progress: <white>" + state.progress() + "</white>/<white>"
+                        + nextQuest.target());
+            } else {
+                questLore.add("<green>Every quest is done!");
+            }
+            questLore.add("<dark_gray><strikethrough>                          </strikethrough>");
+            questLore.add("<yellow>Click to view!");
+            inventory.setItem(33, items.build(Material.CLOCK,
+                    "<gold><bold>Fishing Quests</bold></gold>",
+                    questLore, "main-quests", null, false));
+        }
+
         if (player.hasPermission("openfish.admin")) {
             inventory.setItem(40, items.build(Material.COMPARATOR,
                     "<yellow><bold>Configuration</bold></yellow>",
@@ -259,13 +289,14 @@ public final class GuiManager {
 
         List<String> info = new ArrayList<>();
         info.add("<dark_gray><strikethrough>                          </strikethrough>");
+        String stars = rod.prestige() > 0 ? " <gold>" + rod.prestigeStars() : "";
         if (rod.level() >= rod.maxLevel()) {
             info.add("<gray>Level: <white>" + rod.level() + "</white>/<white>" + rod.maxLevel()
-                    + " <dark_gray>(max) <dark_gray>| <gray>Rank <" + rank.color() + ">"
+                    + stars + " <dark_gray>(max) <dark_gray>| <gray>Rank <" + rank.color() + ">"
                     + rank.displayName());
         } else {
             info.add("<gray>Level: <white>" + rod.level() + "</white>/<white>" + rod.maxLevel()
-                    + " <dark_gray>| <gray>Rank <" + rank.color() + ">" + rank.displayName());
+                    + stars + " <dark_gray>| <gray>Rank <" + rank.color() + ">" + rank.displayName());
             info.add("<gray>XP: <aqua>" + Long.toString(rod.xp()) + "</aqua><dark_gray>/</dark_gray><white>"
                     + rod.xpForNextLevel());
             info.add(progressLine(rod));
@@ -281,6 +312,22 @@ public final class GuiManager {
                 ? "<gold>Maximum level reached"
                 : "<dark_gray>Next: <gray>Level <white>" + nextUnlock.level()
                         + "</white> — " + nextUnlock.label());
+        if (nextUnlock == null && plugin.rods().maxPrestige() > 0
+                && rod.prestige() < plugin.rods().maxPrestige()) {
+            info.add("<yellow>Prestige ready: <white>/openfish prestige");
+        }
+        if (plugin.quests().enabled()) {
+            PlayerStats questStats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+            int questsTotal = plugin.quests().active().size();
+            info.add("<gray>Quests: <white>" + plugin.quests().completedCount(questStats)
+                    + "</white>/<white>" + questsTotal + "</white> <gray>done");
+            Quest nextQuest = plugin.quests().nextUnfinished(questStats);
+            if (nextQuest != null) {
+                PlayerStats.QuestState state = plugin.quests().progress(questStats, nextQuest);
+                info.add("<dark_gray>" + plugin.quests().description(nextQuest) + " <white>"
+                        + state.progress() + "/" + nextQuest.target());
+            }
+        }
         info.add("<gray>Name: " + (rod.customName().isBlank()
                 ? "<dark_gray>—" : "<white>" + rod.customName()));
         info.add("<gray>Lure <white>" + rod.lureLevel() + "</white> <dark_gray>| <gray>Luck of the Sea <white>"
@@ -305,14 +352,22 @@ public final class GuiManager {
 
         int baitLevel = plugin.rods().baitLevel(player);
         boolean baitMaxed = baitLevel >= Bait.MAX_LEVEL;
+        int currentRodLevel = plugin.rods().getRodLevel(player);
+        int abyssalLevel = plugin.rods().abyssalUnlockLevel();
+        boolean baitLocked = !baitMaxed && Bait.needsAbyssalUnlock(baitLevel)
+                && currentRodLevel < abyssalLevel;
         long baitCost = plugin.rods().baitUpgradeCost(baitLevel);
         List<String> bait = new ArrayList<>();
         bait.add("<dark_gray><strikethrough>                          </strikethrough>");
-        bait.add("<gray>Every upgrade unlocks two more fish tiers.");
-        bait.add("<gray>Bait: <white>" + baitLevel + "</white>/<white>" + Bait.MAX_LEVEL);
+        bait.add("<gray>Each upgrade unlocks two more fish tiers, up to 15.");
+        bait.add("<gray>Bait: <white>" + baitLevel + "</white>/<white>" + Bait.MAX_LEVEL
+                + (baitLevel >= Bait.ABYSSAL_BAIT_LEVEL ? " <dark_aqua>(abyssal)" : ""));
         bait.add("<gray>Now catches: <white>tiers 1-" + Bait.maxFishTier(baitLevel));
         if (baitMaxed) {
             bait.add("<red>Bait is fully upgraded.");
+        } else if (baitLocked) {
+            bait.add("<dark_aqua>Abyssal bait unlocks at level <white>" + abyssalLevel + "</white>.");
+            bait.add("<gray>Your level: <white>" + currentRodLevel);
         } else {
             bait.add("<gray>Next: <white>tiers 1-" + Bait.maxFishTier(baitLevel + 1));
             bait.add("<gray>Cost: <gold>" + Fmt.coins(baitCost));
@@ -322,7 +377,7 @@ public final class GuiManager {
         }
         inventory.setItem(23, items.build(Material.SLIME_BALL,
                 "<green><bold>Bait</bold></green> <gray>» <white>" + baitLevel + "/" + Bait.MAX_LEVEL,
-                bait, "rod-bait", null, !baitMaxed));
+                bait, "rod-bait", null, !baitMaxed && !baitLocked));
 
         int level = plugin.rods().getRodLevel(player);
         boolean canRename = level >= plugin.config().rodNameLevel()
@@ -471,6 +526,8 @@ public final class GuiManager {
                             "<gray>World: <white>" + spot.worldName(),
                             "<gray>Volume: <white>" + Fmt.number(spot.volume()) + " <gray>blocks",
                             "<gray>Size: <white>" + spot.dimensions(),
+                            "<gray>Level: <white>" + spot.level() + "</white>/<white>" + Spot.MAX_LEVEL
+                                    + " <dark_gray>(fish tiers 1-" + spot.level() + ")",
                             "<gray>Quality: <color:" + Spot.qualityColor(spot.quality()) + "><bold>"
                                     + Spot.qualityLabel(spot.quality()) + "</bold></color> <dark_gray>("
                                     + spot.quality() + "/100)",
@@ -530,8 +587,11 @@ public final class GuiManager {
                         "<gray>World: <white>" + spot.worldName(),
                         "<gray>Volume: <white>" + Fmt.number(spot.volume()) + " <gray>blocks",
                         "<gray>Size: <white>" + spot.dimensions(),
+                        "<gray>Level: <white>" + spot.level() + "</white>/<white>" + Spot.MAX_LEVEL
+                                + " <dark_gray>(fish tiers 1-" + spot.level() + ")",
                         "<gray>Quality: <color:" + Spot.qualityColor(spot.quality()) + "><bold>"
-                                + Spot.qualityLabel(spot.quality()) + "</bold></color>",
+                                + Spot.qualityLabel(spot.quality()) + "</bold></color> <dark_gray>("
+                                + spot.quality() + "/100)",
                         "<gray>Status: " + (spot.enabled() ? "<green>Enabled" : "<red>Disabled"),
                         "<gray>Created by: <white>" + spot.createdByName(),
                         "<dark_gray><strikethrough>                          </strikethrough>"
@@ -554,6 +614,58 @@ public final class GuiManager {
                 List.of("<gray>Permanently remove this spot.", "<red>This cannot be undone!"),
                 "spot-delete", spot.id(), false));
 
+        boolean canLevelDown = spot.level() > Spot.MIN_LEVEL;
+        boolean canLevelUp = spot.level() < Spot.MAX_LEVEL;
+        inventory.setItem(28, stepButton(Material.RED_DYE, "Level -1", "red", canLevelDown,
+                "<gray>Current level: <white>" + spot.level() + "</white>/<white>" + Spot.MAX_LEVEL,
+                "Click to lower by 1.", "Already at the minimum.", "spot-level-down", spot.id()));
+        inventory.setItem(29, items.build(Material.EXPERIENCE_BOTTLE,
+                "<aqua><bold>Spot Level</bold></aqua> <gray>» <white>" + spot.level()
+                        + "/" + Spot.MAX_LEVEL,
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Sets the highest ordinary fish tier",
+                        "<gray>this spot can yield. Bait also caps it;",
+                        "<gray>legendary finds keep their own chance.",
+                        "<gray>Current: <white>" + spot.level() + "</white>/<white>" + Spot.MAX_LEVEL,
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<yellow>Click to type an exact level.",
+                        "<gray>Use the dye buttons to change it by 1."),
+                "spot-set-level", spot.id(), false));
+        inventory.setItem(30, stepButton(Material.LIME_DYE, "Level +1", "green", canLevelUp,
+                "<gray>Current level: <white>" + spot.level() + "</white>/<white>" + Spot.MAX_LEVEL,
+                "Click to raise by 1.", "Already at the maximum.", "spot-level-up", spot.id()));
+
+        boolean canQualityDown = spot.quality() > Spot.MIN_QUALITY;
+        boolean canQualityUp = spot.quality() < Spot.MAX_QUALITY;
+        inventory.setItem(32, stepButton(Material.RED_DYE, "Quality -" + QUALITY_STEP, "red",
+                canQualityDown,
+                "<gray>Current quality: <white>" + spot.quality() + "</white>/<white>"
+                        + Spot.MAX_QUALITY,
+                "Click to lower by " + QUALITY_STEP + ".", "Already at the minimum.",
+                "spot-quality-down", spot.id()));
+        inventory.setItem(33, items.build(Material.HEART_OF_THE_SEA,
+                "<aqua><bold>Spot Quality</bold></aqua> <gray>» <color:"
+                        + Spot.qualityColor(spot.quality()) + "><bold>"
+                        + Spot.qualityLabel(spot.quality()) + "</bold></color>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Better quality gives bigger catches",
+                        "<gray>and more catch XP.",
+                        "<gray>Current: <color:" + Spot.qualityColor(spot.quality()) + "><bold>"
+                                + Spot.qualityLabel(spot.quality()) + "</bold></color> <dark_gray>("
+                                + spot.quality() + "/" + Spot.MAX_QUALITY + ")",
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<yellow>Click to type an exact quality.",
+                        "<gray>Use the dye buttons to change it by " + QUALITY_STEP + "."),
+                "spot-set-quality", spot.id(), false));
+        inventory.setItem(34, stepButton(Material.LIME_DYE, "Quality +" + QUALITY_STEP, "green",
+                canQualityUp,
+                "<gray>Current quality: <white>" + spot.quality() + "</white>/<white>"
+                        + Spot.MAX_QUALITY,
+                "Click to raise by " + QUALITY_STEP + ".", "Already at the maximum.",
+                "spot-quality-up", spot.id()));
+
         inventory.setItem(45, items.build(Material.ARROW,
                 "<white><bold>Back</bold></white>",
                 List.of("<gray>Return to the spot list."),
@@ -561,6 +673,17 @@ public final class GuiManager {
         titleAndClose(inventory, 54);
         player.openInventory(inventory);
         plugin.sounds().play(player, dev.openfish.util.UiSound.CLICK);
+    }
+
+    private ItemStack stepButton(Material material, String label, String color, boolean enabled,
+                                 String currentLine, String enabledHint, String disabledHint,
+                                 String action, String spotId) {
+        String name = enabled
+                ? "<" + color + "><bold>" + label + "</bold></" + color + ">"
+                : "<dark_gray><bold>" + label + "</bold></dark_gray>";
+        return items.build(material, name,
+                List.of(currentLine, enabled ? "<yellow>" + enabledHint : "<dark_gray>" + disabledHint),
+                enabled ? action : null, spotId, false);
     }
 
     public void openConfirmDelete(Player player, String spotId) {
@@ -599,8 +722,9 @@ public final class GuiManager {
     }
 
     private String progressLine(CustomRodView rod) {
-        long start = plugin.rods().xpForLevel(rod.level());
-        long next = plugin.rods().xpForLevel(Math.min(rod.maxLevel(), rod.level() + 1));
+        long start = plugin.rods().xpForLevel(rod.level(), rod.prestige());
+        long next = plugin.rods().xpForLevel(Math.min(rod.maxLevel(), rod.level() + 1),
+                rod.prestige());
         long earned = Math.max(0, rod.xp() - start);
         long needed = Math.max(1, next - start);
         int percent = (int) Math.round(100.0 * Math.min(1.0, earned / (double) needed));
@@ -752,6 +876,86 @@ public final class GuiManager {
         titleAndClose(inventory, 54);
         player.openInventory(inventory);
         plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
+    }
+
+    /** Daily and weekly contracts with their live progress and reward. */
+    public void openQuests(Player player) {
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        plugin.quests().prune(stats);
+        List<Quest> active = plugin.quests().active();
+        int done = plugin.quests().completedCount(stats);
+        CustomRodView rod = plugin.rods().getCustomRod(player);
+
+        GuiHolder holder = new GuiHolder(GuiType.QUESTS, "");
+        Inventory inventory = base(holder, 54,
+                "<gradient:#fbbf24:#34d399><bold>Fishing Quests</bold></gradient> <dark_gray>» <gray>"
+                        + done + "/" + active.size());
+
+        inventory.setItem(4, items.build(Material.CLOCK,
+                "<gold><bold>Fishing Quests</bold></gold>",
+                List.of(
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Daily and weekly contracts.",
+                        "<gray>Completed now: <white>" + done + "</white>/<white>" + active.size(),
+                        "<gray>Lifetime completed: <white>" + stats.questsCompleted(),
+                        "<gray>Prestige: <gold>" + (rod.prestige() > 0
+                                ? rod.prestigeStars() + " (" + rod.prestige() + ")" : "0"),
+                        "<gray>New daily quests in <white>"
+                                + QuestManager.formatDuration(plugin.quests().secondsToRotation()),
+                        "<dark_gray><strikethrough>                          </strikethrough>",
+                        "<gray>Every catch counts toward open quests."
+                ), null, null, false));
+
+        if (active.isEmpty()) {
+            inventory.setItem(22, items.build(Material.BARRIER,
+                    "<red><bold>No Quests</bold></red>",
+                    List.of("<gray>Quests are turned off or empty.",
+                            "<gray>Check <white>quests.enabled</white> in config.yml."),
+                    null, null, false));
+        } else {
+            int index = 0;
+            for (Quest quest : active) {
+                if (index >= CONTENT_SLOTS.length) {
+                    break;
+                }
+                PlayerStats.QuestState state = plugin.quests().progress(stats, quest);
+                List<String> lore = new ArrayList<>();
+                lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+                lore.add("<gray>" + (quest.weekly() ? "Weekly" : "Daily") + " contract");
+                lore.add("<gray>Progress: <white>" + state.progress() + "</white>/<white>"
+                        + quest.target());
+                lore.add("<gray>" + Fmt.bar(state.progress(), quest.target(), 10) + " <white>"
+                        + (int) Math.round(100.0 * Math.min(1.0,
+                        state.progress() / (double) quest.target())) + "%");
+                lore.add("<gray>Reward: <gold>" + Fmt.coins(plugin.quests().rewardCoins(quest))
+                        + "</gold> <aqua>+ " + Fmt.number(plugin.quests().rewardXp(quest)) + " XP");
+                lore.add("<dark_gray><strikethrough>                          </strikethrough>");
+                lore.add(state.completed() ? "<green><bold>Complete</bold>" : "<yellow>Keep fishing!");
+                inventory.setItem(CONTENT_SLOTS[index], items.build(
+                        questMaterial(quest.type()),
+                        (state.completed() ? "<green>" : "<white>") + "<bold>"
+                                + plugin.quests().description(quest) + "</bold>",
+                        lore, null, null, state.completed()));
+                index++;
+            }
+        }
+
+        inventory.setItem(45, items.build(Material.ARROW,
+                "<white><bold>Back</bold></white>",
+                List.of("<gray>Return to the OpenFish menu."),
+                "back", "main", false));
+        titleAndClose(inventory, 54);
+        player.openInventory(inventory);
+        plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
+    }
+
+    private Material questMaterial(QuestType type) {
+        return switch (type) {
+            case CATCH_FISH -> Material.COD;
+            case CATCH_TIER -> Material.TROPICAL_FISH;
+            case CATCH_WEIGHT -> Material.PUFFERFISH;
+            case CATCH_STREAK -> Material.BLAZE_POWDER;
+        };
     }
 
     /** Persistent achievement badges with progress and unlock state. */
@@ -1059,6 +1263,7 @@ public final class GuiManager {
         plugin.messages().sendRaw(sender, admin
                 ? "<yellow>/openfish stats <gray>[player]"
                 : "<yellow>/openfish stats");
+        plugin.messages().sendRaw(sender, "<yellow>/openfish quests <gray>Daily and weekly quests");
         if (sender.hasPermission("openfish.alerts")) {
             plugin.messages().sendRaw(sender, "<yellow>/openfish alerts <gray>Toggle AutoFish/Cast and AutoFish/Reel alerts.");
         }

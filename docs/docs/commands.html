@@ -84,7 +84,7 @@
             <tr>
               <td><code>/openfish rod</code><br><code>/openfish rod claim</code></td>
               <td>—</td>
-              <td>Claim your one custom rod. If you already own it, this shows the rod overview instead.</td>
+              <td>Claim your one custom rod. If you already own it, this shows the rod overview instead. Set <code>rods.claim-command: false</code> to turn the self-claim off.</td>
             </tr>
             <tr>
               <td><code>/openfish rod info</code></td>
@@ -112,6 +112,16 @@
               <td>Clear Lure, Luck and Weight for <code>rods.respec-cost</code> coins and return every point to the pool. The rod menu's reset button does the same after a second click.</td>
             </tr>
             <tr>
+              <td><code>/openfish quests</code></td>
+              <td>—</td>
+              <td>Show the daily and weekly quests with progress, reward and the time to the next rotation.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish prestige</code></td>
+              <td>—</td>
+              <td>At the level cap: start the track again with a star. XP and the three enchants reset, the prestige coin reward is paid, and every level of the next run needs more XP.</td>
+            </tr>
+            <tr>
               <td><code>/openfish alerts</code></td>
               <td><code>openfish.alerts</code></td>
               <td>Toggle opt-in AutoFish cast/reel alerts for yourself.</td>
@@ -124,6 +134,7 @@
       <p>All commands below require <code>openfish.admin</code> unless the table says otherwise.</p>
 
       <h3 id="spots">Fishing spots</h3>
+      <p>In <code>/openfish gui</code>, open <strong>Fishing Spots</strong> and right-click a spot to open its manager. The dye buttons change spot level by 1 and spot quality by 5; click the Spot Level or Spot Quality button to type an exact value in chat. Spot level caps ordinary fish tiers (1-15); bait still caps the tier, and legendary Nemo or Dory finds keep their own chance.</p>
       <div class="table-wrap">
         <table>
           <thead>
@@ -140,7 +151,7 @@
             </tr>
             <tr>
               <td><code>/openfish list [page]</code></td>
-              <td>List spots with their world, volume, quality and enabled state. Ten per page.</td>
+              <td>List spots with their world, volume, level, quality and enabled state. Ten per page.</td>
             </tr>
             <tr>
               <td><code>/openfish tp &lt;spot&gt;</code></td>
@@ -240,8 +251,8 @@
           </thead>
           <tbody>
             <tr>
-              <td><code>/openfish autorod</code></td>
-              <td>Save the cuboid selected with the wand as the autorod area.</td>
+              <td><code>/openfish autorod</code><br><code>/openfish autorod add</code></td>
+              <td>Save the cuboid selected with the wand as a new autorod zone. Repeat to add more zones.</td>
             </tr>
             <tr>
               <td><code>/openfish autorod wand</code></td>
@@ -249,11 +260,15 @@
             </tr>
             <tr>
               <td><code>/openfish autorod info</code></td>
-              <td>Show the saved area's world, size, volume and damage setting.</td>
+              <td>List every saved zone with its number, world, size, volume and damage setting.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish autorod remove &lt;number&gt;</code></td>
+              <td>Remove one zone by the number shown in <code>/openfish autorod info</code>.</td>
             </tr>
             <tr>
               <td><code>/openfish autorod clear</code></td>
-              <td>Remove the saved area and delete <code>autorod.yml</code>.</td>
+              <td>Remove every saved zone and delete <code>autorod.yml</code>.</td>
             </tr>
           </tbody>
         </table>

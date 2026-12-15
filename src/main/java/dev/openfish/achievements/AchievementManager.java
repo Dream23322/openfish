@@ -56,8 +56,10 @@ public final class AchievementManager {
             case TROPHY_CATCH -> stats.hasAchievement(achievement.id())
                     ? 1 : trophyProgress(caught, stats);
             case STREAK_10 -> stats.bestStreak();
-            case ROD_LEVEL_10 -> plugin.rods().getRodLevel(player);
+            case ROD_LEVEL_10, ROD_LEVEL_100 -> plugin.rods().getRodLevel(player);
             case BAIT_MASTER -> stats.baitLevel();
+            case ABYSSAL_CATCH -> abyssalCaught(caught, stats) > 0 ? 1 : 0;
+            case ABYSSAL_MASTER -> abyssalCaught(caught, stats);
             case COLLECTION_25, COLLECTION_ALL -> plugin.collection().uniqueCount(stats);
             case FINDING_NEMO -> stats.hasAchievement(achievement.id())
                     || (caught != null && caught.special() == SpecialFish.NEMO) ? 1 : 0;
@@ -106,6 +108,24 @@ public final class AchievementManager {
     /** One progress calculation drives both the menu and the unlock check. */
     private boolean met(Achievement achievement, Player player, PlayerStats stats, Catch caught) {
         return progress(achievement, player, stats, caught) >= achievement.target();
+    }
+
+    /**
+     * How many abyssal species this player has seen. A catch that is being
+     * checked before it is recorded still counts once.
+     */
+    private int abyssalCaught(Catch caught, PlayerStats stats) {
+        int count = 0;
+        for (FishSpecies species : FishSpecies.values()) {
+            if (!species.abyssal()) {
+                continue;
+            }
+            if (stats.speciesRecord(species.name()) != null
+                    || (caught != null && caught.species() == species)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private int trophyProgress(Catch caught, PlayerStats stats) {

@@ -29,6 +29,10 @@ public final class GuiListener implements Listener {
     private final OpenFishPlugin plugin;
     private final Map<UUID, Long> cooldowns = new ConcurrentHashMap<>();
     private final Set<UUID> pendingRenames = ConcurrentHashMap.newKeySet();
+    /** How long a spot level or quality chat prompt waits for a reply. */
+    private static final long SPOT_INPUT_TIMEOUT_MS = 60_000L;
+    /** Players who clicked a spot level or quality button and owe a chat value. */
+    private final Map<UUID, SpotInput> pendingSpotInputs = new ConcurrentHashMap<>();
     /** Players who clicked the respec button once and may confirm within 5s. */
     private final Map<UUID, Long> respecArmed = new ConcurrentHashMap<>();
 
@@ -47,6 +51,9 @@ public final class GuiListener implements Listener {
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
+        // Clicking in any OpenFish menu moves the player on from an old spot
+        // chat prompt, so the next chat line must go back to normal chat.
+        pendingSpotInputs.remove(player.getUniqueId());
         if (event.getClickedInventory() == null || !event.getClickedInventory().equals(top)) {
             return;
         }
@@ -91,6 +98,7 @@ public final class GuiListener implements Listener {
             case "collection-page" -> plugin.gui().openCollection(player, parse(arg, 1));
             case "rod-respec" -> handleRespec(player);
             case "main-achievements" -> plugin.gui().openAchievements(player);
+            case "main-quests" -> plugin.gui().openQuests(player);
             case "main-history", "stats-history" -> plugin.gui().openHistory(player, parse(arg, 1));
             case "page-history" -> plugin.gui().openHistory(player, parse(arg, 1));
             case "main-config" -> plugin.gui().openConfig(player, 1);
@@ -102,7 +110,13 @@ public final class GuiListener implements Listener {
             case "spot" -> handleSpotClick(player, event, arg);
             case "spot-tp" -> handleTeleport(player, arg);
             case "spot-toggle" -> handleToggle(player, arg);
-            case "spot-delete" -> plugin.gui().openConfirmDelete(player, arg);
+            case "spot-level-down" -> adjustSpot(player, arg, true, -1);
+            case "spot-level-up" -> adjustSpot(player, arg, true, 1);
+            case "spot-quality-down" -> adjustSpot(player, arg, false, -GuiManager.QUALITY_STEP);
+            case "spot-quality-up" -> adjustSpot(player, arg, false, GuiManager.QUALITY_STEP);
+            case "spot-set-level" -> beginSpotInput(player, arg, SpotInputKind.LEVEL);
+            case "spot-set-quality" -> beginSpotInput(player, arg, SpotInputKind.QUALITY);
+            case "spot-delete" -> handleDeleteFromMenu(player, arg);
             case "confirm-delete" -> handleDelete(player, arg);
             case "cancel-delete" -> plugin.gui().openSpot(player, arg);
             case "page-top" -> handleTopPage(player, arg);
@@ -181,6 +195,7 @@ public final class GuiListener implements Listener {
             plugin.sounds().play(player, UiSound.ERROR);
             return;
         }
+        pendingSpotInputs.remove(player.getUniqueId());
         pendingRenames.add(player.getUniqueId());
         player.closeInventory();
         plugin.messages().send(player, "rod-rename-prompt", Map.of());
@@ -189,12 +204,24 @@ public final class GuiListener implements Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onChat(AsyncChatEvent event) {
         Player player = event.getPlayer();
-        if (!pendingRenames.remove(player.getUniqueId())) {
+        SpotInput pendingSpot = pendingSpotInputs.remove(player.getUniqueId());
+        // Let a late reply go through as normal chat instead of silently
+        // changing the spot long after the prompt was forgotten.
+        SpotInput spotInput = pendingSpot != null
+                && System.currentTimeMillis() <= pendingSpot.expiresAt() ? pendingSpot : null;
+        boolean rename = spotInput == null && pendingRenames.remove(player.getUniqueId());
+        if (spotInput == null && !rename) {
             return;
         }
         event.setCancelled(true);
         event.viewers().clear();
         String text = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
+        if (spotInput != null) {
+            // Inventory and chat state are not thread-safe: apply the spot
+            // value on the main thread after this async event is cancelled.
+            Bukkit.getScheduler().runTask(plugin, () -> applySpotInput(player, spotInput, text));
+            return;
+        }
         // Inventory and chat state are not thread-safe: apply the rename on
         // the main thread, after this async chat event has been cancelled.
         Bukkit.getScheduler().runTask(plugin, () -> {
@@ -213,7 +240,131 @@ public final class GuiListener implements Listener {
         });
     }
 
+    private boolean requireAdmin(Player player) {
+        if (player.hasPermission("openfish.admin")) {
+            return true;
+        }
+        plugin.messages().send(player, "no-permission", Map.of());
+        plugin.sounds().play(player, UiSound.ERROR);
+        return false;
+    }
+
+    private void adjustSpot(Player player, String id, boolean level, int delta) {
+        if (!requireAdmin(player)) {
+            return;
+        }
+        Spot spot = plugin.spots().find(id);
+        if (spot == null) {
+            plugin.messages().send(player, "spot-not-found", Map.of("spot", String.valueOf(id)));
+            plugin.sounds().play(player, UiSound.ERROR);
+            return;
+        }
+        try {
+            if (level) {
+                plugin.spots().adjustLevel(spot, delta);
+            } else {
+                plugin.spots().adjustQuality(spot, delta);
+            }
+        } catch (SpotException exception) {
+            plugin.messages().send(player, exception.messageKey(), exception.placeholders());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return;
+        }
+        plugin.gui().openSpot(player, spot.id());
+    }
+
+    private void beginSpotInput(Player player, String id, SpotInputKind kind) {
+        if (!requireAdmin(player)) {
+            return;
+        }
+        Spot spot = plugin.spots().find(id);
+        if (spot == null) {
+            plugin.messages().send(player, "spot-not-found", Map.of("spot", String.valueOf(id)));
+            plugin.sounds().play(player, UiSound.ERROR);
+            return;
+        }
+        if (plugin.spots().isReadOnly()) {
+            plugin.messages().send(player, "storage-readonly", Map.of());
+            plugin.sounds().play(player, UiSound.ERROR);
+            return;
+        }
+        pendingRenames.remove(player.getUniqueId());
+        pendingSpotInputs.put(player.getUniqueId(),
+                new SpotInput(spot.id(), kind, System.currentTimeMillis() + SPOT_INPUT_TIMEOUT_MS));
+        player.closeInventory();
+        Map<String, String> placeholders = Map.of(
+                "id", spot.id(),
+                "max", Integer.toString(Spot.MAX_LEVEL),
+                "level", Integer.toString(spot.level()),
+                "quality", Integer.toString(spot.quality())
+        );
+        plugin.messages().send(player, kind == SpotInputKind.LEVEL
+                ? "spot-level-prompt" : "spot-quality-prompt", placeholders);
+    }
+
+    private void applySpotInput(Player player, SpotInput input, String text) {
+        if (!player.isOnline()) {
+            return;
+        }
+        if (!player.hasPermission("openfish.admin")) {
+            plugin.messages().send(player, "no-permission", Map.of());
+            return;
+        }
+        Spot spot = plugin.spots().find(input.spotId());
+        if (spot == null) {
+            plugin.messages().send(player, "spot-not-found", Map.of("spot", input.spotId()));
+            plugin.gui().openSpots(player, 1);
+            return;
+        }
+        if (text.equalsIgnoreCase("cancel")) {
+            plugin.messages().send(player, "spot-edit-cancelled", Map.of());
+        } else {
+            Integer value = parseWholeNumber(text);
+            if (value == null) {
+                plugin.messages().send(player, input.kind() == SpotInputKind.LEVEL
+                        ? "spot-level-invalid" : "spot-quality-invalid",
+                        Map.of("max", Integer.toString(Spot.MAX_LEVEL)));
+            } else {
+                try {
+                    if (input.kind() == SpotInputKind.LEVEL) {
+                        plugin.spots().setLevel(spot, value);
+                        plugin.messages().send(player, "spot-level-set", Map.of(
+                                "id", spot.id(),
+                                "level", Integer.toString(spot.level()),
+                                "max", Integer.toString(Spot.MAX_LEVEL)
+                        ));
+                    } else {
+                        plugin.spots().setQuality(spot, value);
+                        plugin.messages().send(player, "spot-quality-set", Map.of(
+                                "id", spot.id(),
+                                "quality", Integer.toString(spot.quality()),
+                                "quality-label", Spot.qualityLabel(spot.quality()),
+                                "quality-color", Spot.qualityColor(spot.quality())
+                        ));
+                    }
+                } catch (SpotException exception) {
+                    plugin.messages().send(player, exception.messageKey(), exception.placeholders());
+                    plugin.sounds().play(player, UiSound.ERROR);
+                }
+            }
+        }
+        if (player.isOnline()) {
+            plugin.gui().openSpot(player, spot.id());
+        }
+    }
+
+    private static Integer parseWholeNumber(String text) {
+        try {
+            return Integer.parseInt(text.trim());
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
     private void handleSpotClick(Player player, InventoryClickEvent event, String id) {
+        if (!requireAdmin(player)) {
+            return;
+        }
         Spot spot = plugin.spots().find(id);
         if (spot == null) {
             plugin.messages().send(player, "spot-not-found", Map.of("spot", String.valueOf(id)));
@@ -230,6 +381,9 @@ public final class GuiListener implements Listener {
     }
 
     private void handleTeleport(Player player, String id) {
+        if (!requireAdmin(player)) {
+            return;
+        }
         Spot spot = plugin.spots().find(id);
         if (spot == null) {
             plugin.messages().send(player, "spot-not-found", Map.of("spot", String.valueOf(id)));
@@ -248,6 +402,9 @@ public final class GuiListener implements Listener {
     }
 
     private void handleToggle(Player player, String id) {
+        if (!requireAdmin(player)) {
+            return;
+        }
         if (plugin.spots().isReadOnly()) {
             plugin.messages().send(player, "storage-readonly", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
@@ -268,7 +425,23 @@ public final class GuiListener implements Listener {
         plugin.gui().openSpot(player, spot.id());
     }
 
+    private void handleDeleteFromMenu(Player player, String id) {
+        if (!requireAdmin(player)) {
+            return;
+        }
+        Spot spot = plugin.spots().find(id);
+        if (spot == null) {
+            plugin.messages().send(player, "spot-not-found", Map.of("spot", String.valueOf(id)));
+            plugin.sounds().play(player, UiSound.ERROR);
+            return;
+        }
+        plugin.gui().openConfirmDelete(player, spot.id());
+    }
+
     private void handleDelete(Player player, String id) {
+        if (!requireAdmin(player)) {
+            return;
+        }
         if (plugin.spots().isReadOnly()) {
             plugin.messages().send(player, "storage-readonly", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
@@ -333,6 +506,15 @@ public final class GuiListener implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         cooldowns.remove(event.getPlayer().getUniqueId());
         pendingRenames.remove(event.getPlayer().getUniqueId());
+        pendingSpotInputs.remove(event.getPlayer().getUniqueId());
         respecArmed.remove(event.getPlayer().getUniqueId());
+    }
+
+    private enum SpotInputKind {
+        LEVEL,
+        QUALITY
+    }
+
+    private record SpotInput(String spotId, SpotInputKind kind, long expiresAt) {
     }
 }

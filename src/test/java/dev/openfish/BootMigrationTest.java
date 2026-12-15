@@ -96,6 +96,12 @@ class BootMigrationTest {
         upgraded.load(dataFolder.resolve("config.yml").toFile());
         assertTrue(upgraded.getString("messages.rod-level-up-compact", "").contains("You are now"),
                 "the compact key has to be written to the file");
+        assertTrue(upgraded.getBoolean("quests.enabled", false),
+                "a new quest setting has to reach an old config");
+        assertEquals(0.35, upgraded.getDouble("rods.catch-xp-multiplier", 1.0), 0.0001,
+                "the slower catch XP default has to apply to an old config");
+        assertFalse(upgraded.getString("messages.quests-header", "").isBlank(),
+                "new quest messages have to reach an old config");
         assertFalse(written.contains("anticheat-alert"),
                 "the alert is fixed in code, so the configurable key has to be gone");
         assertFalse(written.contains("OPENFISH >>"),
