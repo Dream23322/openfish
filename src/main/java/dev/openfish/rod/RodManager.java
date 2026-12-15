@@ -1575,7 +1575,8 @@ public final class RodManager implements OpenFishApi {
 
     /**
      * Spends junk coins on the next bait level. Each level unlocks two more
-     * fish tiers, up to tier 10.
+     * fish tiers, up to tier 15. Bait levels 6-8 need the rod to reach
+     * {@code rods.abyssal-unlock-level}.
      */
     @Override
     public boolean upgradeBait(Player player) {

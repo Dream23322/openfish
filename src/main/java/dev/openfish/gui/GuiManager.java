@@ -624,7 +624,7 @@ public final class GuiManager {
                         + "/" + Spot.MAX_LEVEL,
                 List.of(
                         "<dark_gray><strikethrough>                          </strikethrough>",
-                        "<gray>Sets the highest ordinary fish tier",
+                        "<gray>Sets the highest fish tier",
                         "<gray>this spot can yield. Bait also caps it;",
                         "<gray>legendary finds keep their own chance.",
                         "<gray>Current: <white>" + spot.level() + "</white>/<white>" + Spot.MAX_LEVEL,

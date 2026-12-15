@@ -136,8 +136,8 @@ Eating a fish grants its Regeneration burst only inside a saved autorod area (`f
 Every catch rolls a percentile inside its species' weight and length range.
 Spot quality, Luck of the Sea, rain and open water bias that roll; tune them
 with `sizes.quality-min`, `sizes.quality-max`, `sizes.luck-bonus` and
-`sizes.rain-bonus`. Spot level (1-15) caps ordinary fish tiers alongside bait;
-legendary Nemo and Dory finds keep their own chance. Admins can edit spot level
+`sizes.rain-bonus`. Spot level (1-15) caps fish tiers, including the abyssal
+tiers, alongside bait; legendary Nemo and Dory finds keep their own chance. Admins can edit spot level
 and quality from the spot screen in the GUI. If the bobber's water column contains kelp (`KELP`,
 `KELP_PLANT`) or seagrass (`SEAGRASS`, `TALL_SEAGRASS`) at or below the bobber,
 the size-roll bias is multiplied by `1 + sizes.kelp-bonus` (default 0.20). The

@@ -12,7 +12,7 @@ autorod areas and floating leaderboards.
 
 - **Fishing spots** — flood-fill a water body or carve a circle, square, sphere or cube.
   Each spot stores its own level, quality, volume and enabled state. Admins can edit the
-  level (which caps ordinary fish tiers alongside bait) and quality from the spot screen
+  level (which caps fish tiers 1-15 alongside bait) and quality from the spot screen
   in the OpenFish GUI.
 - **Catches with size** — every fish rolls a weight and length inside its species range,
   biased by spot quality, Luck of the Sea, rain and kelp.
