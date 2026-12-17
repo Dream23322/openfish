@@ -191,6 +191,12 @@ rods:
   # track about three times longer than before, so a cap reached in one day
   # now takes several days of real fishing. Prestige scaling sits on top.
   catch-xp-multiplier: 0.35
+  # Lowest XP one fish catch pays. Luck of the Sea raises this floor.
+  min-catch-xp: 2
+  # Extra minimum catch XP per Luck of the Sea level. The floor is not
+  # multiplied by streak or prestige, so normal catch XP still grows faster
+  # and high levels keep taking longer.
+  luck-min-xp-per-level: 0.5
   # Coins needed to buy the next rod level with junk money. The price is
   # level-cost-base + level-cost-per-level * (level - 1).
   level-cost-base: 100
@@ -201,7 +207,8 @@ rods:
   # catch (prestige-xp-bonus), so the second climb is longer than the first.
   # It also adds prestige-enchant-points to the rod's enchant point pool right
   # away and raises each enchant's maximum level by prestige-enchant-level (up
-  # to 50), so the rod can add more enchant points. 0 turns prestige off.
+  # to 50), so the rod can add more enchant points. Prestige clears the old
+  # coin balance before paying prestige-reward-coins. 0 turns prestige off.
   max-prestige: 10
   prestige-xp-step: 0.25
   prestige-xp-bonus: 0.10
@@ -348,7 +355,7 @@ messages:
   rod-respec-none: "<gray>No enchant points are spent on this rod."
   rod-respec-no-coins: "<red>A respec costs <gold><cost></gold><red>; you have <gold><balance></gold>."
   prestige-done: "<gradient:#fbbf24:#f97316><bold>PRESTIGE <prestige></bold></gradient> <gold><stars></gold> <gray>Back to level 1 with <gold><coins></gold> coins and <green>+<bonus>% catch XP</green>. You now get <green>+<enchant-points> bonus enchant points</green> and enchants can reach level <green><max-enchant></green>. The next run needs more XP per level."
-  prestige-ready: "<gold><bold>PRESTIGE READY</bold></gold> <gray>Run <white>/openfish prestige</white> to climb again with stars and a permanent XP bonus. <dark_gray>(<prestige>/<max>)</dark_gray>"
+  prestige-ready: "<gold><bold>PRESTIGE READY</bold></gold> <gray>Run <white>/openfish prestige</white> to climb again with stars and a permanent XP bonus. <red>Resets XP, enchants and coins.</red> <dark_gray>(<prestige>/<max>)</dark_gray>"
   prestige-not-max: "<red>Prestige is available at level <max>; you are level <level>."
   prestige-max: "<red>You already have the highest prestige (<prestige>)."
   prestige-disabled: "<gray>Prestige is turned off on this server."

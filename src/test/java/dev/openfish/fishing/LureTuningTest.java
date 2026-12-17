@@ -85,8 +85,8 @@ class LureTuningTest extends PluginTestBase {
 
         assertEquals(0.15, roller.junkChance(0.0, 0.0), 1e-9);
         assertEquals(0.1125, roller.junkChance(0.0, 1.0), 1e-9);
-        assertEquals(0.15, roller.junkChance(0.05, 1.0), 1e-9,
-                "Weight's extra 5 points are still cut by 25%");
+        assertEquals(0.1875, roller.junkChance(0.10, 1.0), 1e-9,
+                "Weight 10's extra 10 points are still cut by 25%");
         assertEquals(roller.legendaryChance(0.0) * 2.0, roller.legendaryChance(1.0), 1e-12);
     }
 }

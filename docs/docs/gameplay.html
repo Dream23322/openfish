@@ -188,6 +188,15 @@
         deeper water.
       </p>
 
+      <p>
+        Luck of the Sea on the active custom rod raises the lowest XP one fish pays. The
+        floor is <code>rods.min-catch-xp</code> (2 by default) plus
+        <code>rods.luck-min-xp-per-level</code> (0.5 by default) per Luck level. A normal
+        rod does not use the custom-rod Luck floor. The floor is not multiplied by streak
+        or prestige bonuses, so normal catch XP grows faster and higher levels still take
+        longer.
+      </p>
+
       <div class="note">
         <p><strong>External progression.</strong> Set <code>rods.internal-xp: false</code> when another plugin should own XP. Catches then award nothing, but the API still reads and writes the same stored record and rod. See the <a href="api.html">developer API</a>.</p>
       </div>
@@ -236,9 +245,11 @@
       <p>
         The level cap is not the end. At the cap, <code>/openfish prestige</code> starts the
         track again: XP goes back to zero, Lure, Luck, Weight and Multi-Hook are cleared, the
-        prestige count rises by one, and <code>rods.prestige-reward-coins</code> (5,000 by
-        default) is paid. Stars next to the level (for example <code>30 ★★</code>) show the
-        count on the rod, the boss bar, the rod menu and the level leaderboard.
+        coin balance is reset, the prestige count rises by one, and
+        <code>rods.prestige-reward-coins</code> (5,000 by default) is then paid. The new run
+        starts with the reward coins, not coins saved from the old run. Stars next to the
+        level (for example <code>30 ★★</code>) show the count on the rod, the boss bar, the
+        rod menu and the level leaderboard.
       </p>
       <p>
         Every prestige makes the climb longer and still worth it. The XP every level needs
@@ -385,8 +396,8 @@
           <thead><tr><th>Enchantment</th><th>Effect per level</th></tr></thead>
           <tbody>
             <tr><td>Lure</td><td>Shortens the wait for a bite. Each level also slowly tunes the RNG as the catch streak grows: rare species, catch ratings and legendary finds become more likely, and junk less likely.</td></tr>
-            <tr><td>Luck of the Sea</td><td>Improves catch quality and the size roll.</td></tr>
-            <tr><td>Weight</td><td>+10% coin value on junk. While sneaking, +5 percentage points of junk chance per level.</td></tr>
+            <tr><td>Luck of the Sea</td><td>Improves size and catch quality. Each level also raises the minimum XP one fish pays by 0.5 (<code>rods.luck-min-xp-per-level</code>), starting from 2 (<code>rods.min-catch-xp</code>). The floor is not multiplied by streak or prestige, so high levels still take longer.</td></tr>
+            <tr><td>Weight</td><td>+1% coin value on junk. While sneaking, +1 percentage point of junk chance per level.</td></tr>
             <tr><td>Multi-Hook</td><td>Chance for a second fish on the same catch. +5% per level by default, so level 20 is guaranteed. Unlocks at prestige 1; its cap follows the enchant cap: level 11 (55%) at prestige 1 and level 20 (100%) at prestige 10.</td></tr>
           </tbody>
         </table>

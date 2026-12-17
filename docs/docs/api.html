@@ -76,7 +76,7 @@ mvn install</code></pre>
       <pre><code>&lt;dependency&gt;
   &lt;groupId&gt;dev.openfish&lt;/groupId&gt;
   &lt;artifactId&gt;openfish&lt;/artifactId&gt;
-  &lt;version&gt;1.2.0&lt;/version&gt;
+  &lt;version&gt;1.3.0&lt;/version&gt;
   &lt;scope&gt;provided&lt;/scope&gt;
 &lt;/dependency&gt;</code></pre>
 
@@ -84,7 +84,7 @@ mvn install</code></pre>
 
       <pre><code># plugin.yml
 name: MyFishingPlugin
-version: 1.2.0
+version: 1.3.0
 main: com.example.fishing.MyFishingPlugin
 api-version: '1.21'
 depend: [OpenFish]</code></pre>
@@ -197,6 +197,8 @@ if (api.getCustomRod(player).level() != level) {
           </tbody>
         </table>
       </div>
+
+      <p>A prestige clears the old coin balance and then adds <code>rods.prestige-reward-coins</code>, so the balance after a prestige equals the configured reward.</p>
 
       <h2 id="snapshot">CustomRodView</h2>
       <p>The snapshot is a Java record, so every field is available through a method of the same name:</p>

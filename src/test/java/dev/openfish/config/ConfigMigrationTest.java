@@ -166,6 +166,70 @@ class ConfigMigrationTest {
     }
 
     @Test
+    void theStockPrestigeReadyMessageGetsTheResetWarning()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.prestige-ready",
+                "<gold><bold>PRESTIGE READY</bold></gold> <gray>Run <white>/openfish prestige</white>"
+                        + " to climb again with stars and a permanent XP bonus."
+                        + " <dark_gray>(<prestige>/<max>)</dark_gray>");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        List<String> notes = ConfigMigrations.apply(config);
+
+        assertTrue(config.getString("messages.prestige-ready")
+                        .contains("Resets XP, enchants and coins."),
+                "the stock ready message must warn that coins reset");
+        assertEquals(bundledDefaults().getString("messages.prestige-ready"),
+                config.getString("messages.prestige-ready"));
+        assertTrue(notes.stream().anyMatch(note -> note.contains("prestige-ready")),
+                "the upgrade must be visible in the log: " + notes);
+    }
+
+    @Test
+    void aLegacyPrestigeReadyMessageIsUpgradedWhateverTheColours()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.prestige-ready",
+                "&6&lPRESTIGE READY &7Run &f/openfish prestige&7 to climb again with stars"
+                        + " and a permanent XP bonus. &8(<prestige>/<max>)");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        ConfigMigrations.apply(config);
+
+        assertEquals(bundledDefaults().getString("messages.prestige-ready"),
+                config.getString("messages.prestige-ready"));
+    }
+
+    @Test
+    void anEditedPrestigeReadyMessageIsKept() throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.prestige-ready", "<red>Ready to prestige!</red>");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        ConfigMigrations.apply(config);
+
+        assertEquals("<red>Ready to prestige!</red>", config.getString("messages.prestige-ready"),
+                "a message the server wrote itself must not be overwritten");
+    }
+
+    @Test
+    void aCurrentPrestigeReadyMessageIsNotReportedAsMigrated()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        List<String> notes = ConfigMigrations.apply(config);
+
+        assertTrue(notes.stream().noneMatch(note -> note.contains("prestige-ready")),
+                "a current config must not log a prestige-ready upgrade: " + notes);
+    }
+
+    @Test
     void anEditedLevelUpMessageIsKept() throws IOException, InvalidConfigurationException {
         YamlConfiguration config = new YamlConfiguration();
         config.set("messages.rod-level-up", "<red>Level <level>!");

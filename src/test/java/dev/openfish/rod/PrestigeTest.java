@@ -2,8 +2,14 @@ package dev.openfish.rod;
 
 import dev.openfish.PluginTestBase;
 import dev.openfish.stats.PlayerStats;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,18 +26,33 @@ class PrestigeTest extends PluginTestBase {
         return plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
     }
 
+    private static String loreOf(ItemStack item) {
+        List<Component> lore = item == null ? null : item.lore();
+        if (lore == null) {
+            return "";
+        }
+        StringBuilder text = new StringBuilder();
+        for (Component line : lore) {
+            text.append(PlainTextComponentSerializer.plainText().serialize(line)).append('\n');
+        }
+        return text.toString();
+    }
+
     @Test
     void aPrestigeNeedsTheLevelCap() {
         PlayerMock player = angler();
         assertTrue(plugin.rods().giveCustomRod(player));
-        statsOf(player).setXp(plugin.rods().xpForLevel(10));
+        PlayerStats stats = statsOf(player);
+        stats.setXp(plugin.rods().xpForLevel(10));
+        stats.addCoins(777);
 
         assertEquals(RodManager.PrestigeResult.NOT_AT_MAX, plugin.rods().prestige(player));
-        assertEquals(0, statsOf(player).prestige());
+        assertEquals(0, stats.prestige());
+        assertEquals(777, stats.coins(), "a failed prestige must not clear coins");
     }
 
     @Test
-    void aPrestigeResetsTheRunAndPaysCoins() {
+    void aPrestigeResetsTheRunCoinsAndPaysTheReward() {
         PlayerMock player = angler();
         assertTrue(plugin.rods().giveCustomRod(player));
         PlayerStats stats = statsOf(player);
@@ -40,7 +61,7 @@ class PrestigeTest extends PluginTestBase {
         stats.setLuckLevel(2);
         stats.setWeightLevel(1);
         stats.setMultiHookLevel(2);
-        long before = stats.coins();
+        stats.addCoins(7000);
 
         assertEquals(RodManager.PrestigeResult.DONE, plugin.rods().prestige(player));
 
@@ -52,9 +73,25 @@ class PrestigeTest extends PluginTestBase {
         assertEquals(0, stats.multiHookLevel());
         assertTrue(plugin.outfits().items().hasFullSet(player),
                 "prestige 1 has to hand over the fishing outfit");
-        assertEquals(5000L, stats.coins() - before);
+        assertEquals(5000L, stats.coins(),
+                "prestige must clear the old balance before paying the 5000-coin reward");
         assertEquals(1, plugin.rods().getRodLevel(player));
         assertEquals("★", plugin.rods().getCustomRod(player).prestigeStars());
+    }
+
+    @Test
+    void aPrestigeClearsCoinsWhenTheRewardIsZero() {
+        plugin.getConfig().set("rods.prestige-reward-coins", 0);
+        PlayerMock player = angler();
+        assertTrue(plugin.rods().giveCustomRod(player));
+        PlayerStats stats = statsOf(player);
+        stats.setXp(plugin.rods().xpForLevel(plugin.rods().maxLevel()));
+        stats.addCoins(7000);
+
+        assertEquals(RodManager.PrestigeResult.DONE, plugin.rods().prestige(player));
+
+        assertEquals(1, stats.prestige());
+        assertEquals(0L, stats.coins(), "prestige must not keep old coins when the reward is zero");
     }
 
     @Test
@@ -73,6 +110,29 @@ class PrestigeTest extends PluginTestBase {
         assertEquals(100, plugin.rods().withPrestigeBonus(100, 0));
         assertEquals(110, plugin.rods().withPrestigeBonus(100, 1));
         assertEquals(3, plugin.rods().levelForXp(plugin.rods().xpForLevel(3), 0));
+    }
+
+    @Test
+    void everyPrestigeReadySurfaceWarnsAboutTheCoinReset() {
+        PlayerMock player = angler();
+        assertTrue(plugin.rods().giveCustomRod(player));
+        statsOf(player).setXp(plugin.rods().xpForLevel(plugin.rods().maxLevel()));
+
+        plugin.gui().openRod(player);
+        String info = loreOf(player.getOpenInventory().getTopInventory().getItem(4));
+        assertTrue(info.contains("Prestige ready"), info);
+        assertTrue(info.contains("Resets XP, enchants and coins."), info);
+        assertTrue(info.contains("New balance: 5,000 coins."), info);
+
+        plugin.gui().openProgression(player);
+        Inventory tree = player.getOpenInventory().getTopInventory();
+        String journey = loreOf(tree.getItem(13));
+        String prestige = loreOf(tree.getItem(40));
+        assertTrue(journey.contains("Prestige ready"), journey);
+        assertTrue(journey.contains("Resets XP, enchants and coins."), journey);
+        assertTrue(journey.contains("New balance: 5,000 coins."), journey);
+        assertTrue(prestige.contains("Resets XP, enchants and coins."), prestige);
+        assertTrue(prestige.contains("New balance: 5,000 coins."), prestige);
     }
 
     @Test

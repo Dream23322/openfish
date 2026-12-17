@@ -354,6 +354,11 @@ public final class PlayerStats {
         return coins;
     }
 
+    /** Resets the coin balance to zero. */
+    public void clearCoins() {
+        this.coins = 0;
+    }
+
     public void addCoins(long amount) {
         if (amount > 0) {
             this.coins = this.coins > Long.MAX_VALUE - amount ? Long.MAX_VALUE : this.coins + amount;

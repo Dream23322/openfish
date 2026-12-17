@@ -391,6 +391,7 @@ public final class GuiManager {
         if (nextUnlock == null && plugin.rods().maxPrestige() > 0
                 && rod.prestige() < plugin.rods().maxPrestige()) {
             info.add("<yellow>Prestige ready: <white>/openfish prestige");
+            info.add(prestigeResetWarning());
             RodManager.PrestigeEnchantGain gain = plugin.rods().nextPrestigeEnchantGain(rod.prestige());
             if (gain.points() > 0 && gain.raisesCap()) {
                 info.add("<gray>Prestige gives <green>+" + gain.points()
@@ -438,10 +439,13 @@ public final class GuiManager {
                         + "%</aqua> <dark_gray>(streak <white>" + rodStats.currentStreak()
                         + "</white>)")));
         inventory.setItem(21, enchantButton("Weight",
-                "Each level: +10% junk value; sneaking: +5% junk chance per level.",
+                "Each level: +1% junk value; sneaking: +1 percentage point junk chance per level.",
                 rod.weightLevel(), rod, "rod-enchant", "weight", List.of()));
-        inventory.setItem(22, enchantButton("Luck of the Sea", "Improves treasure and catch quality.",
-                rod.luckLevel(), rod, "rod-enchant", "luck", List.of()));
+        inventory.setItem(22, enchantButton("Luck of the Sea",
+                "Improves size and catch quality. Raises minimum catch XP.",
+                rod.luckLevel(), rod, "rod-enchant", "luck",
+                List.of("<gray>Minimum catch XP: <aqua>"
+                        + plugin.rods().minimumCatchXp(rod.luckLevel()))));
 
         int baitLevel = plugin.rods().baitLevel(player);
         boolean baitMaxed = baitLevel >= Bait.MAX_LEVEL;
@@ -928,6 +932,7 @@ public final class GuiManager {
                     + "</yellow> <gray>— <white>" + nextUnlock.label());
         } else if (canPrestige(rod)) {
             journey.add("<yellow>Prestige ready! <gray>Run <white>/openfish prestige</white>.");
+            journey.add(prestigeResetWarning());
         } else {
             journey.add("<gold><bold>Maximum level reached</bold></gold>");
         }
@@ -1081,7 +1086,9 @@ public final class GuiManager {
                         ? " <dark_gray>| <gray>streak tuning <white>"
                                 + plugin.rods().lureTuningPercent(rod.lureLevel(), stats.currentStreak()) + "%"
                         : ""));
-        enchantLore.add("<gray>Luck of the Sea <white>" + rod.luckLevel());
+        enchantLore.add("<gray>Luck of the Sea <white>" + rod.luckLevel()
+                + "</white> <dark_gray>| <gray>min catch XP <white>"
+                + plugin.rods().minimumCatchXp(rod.luckLevel()));
         enchantLore.add("<gray>Weight <white>" + rod.weightLevel());
         if (plugin.rods().multiHookUnlocked(prestige)) {
             enchantLore.add("<gray>Multi-Hook <white>" + stats.multiHookLevel() + "</white>/<white>"
@@ -1112,6 +1119,9 @@ public final class GuiManager {
             prestigeLore.add("<yellow><bold>Ready now! <white>/openfish prestige</bold></yellow>");
         } else {
             prestigeLore.add("<dark_gray>Reach level <white>" + maxLevel + "</white> to prestige.</dark_gray>");
+        }
+        if (maxPrestige > 0 && prestige < maxPrestige) {
+            prestigeLore.add(prestigeResetWarning());
         }
         if (maxPrestige > 0) {
             if (prestige > 0) {
@@ -1238,6 +1248,12 @@ public final class GuiManager {
         return rod.level() >= rod.maxLevel()
                 && plugin.rods().maxPrestige() > 0
                 && rod.prestige() < plugin.rods().maxPrestige();
+    }
+
+    private String prestigeResetWarning() {
+        long reward = Math.max(0L, plugin.config().rodPrestigeRewardCoins());
+        return "<red>Resets XP, enchants and coins.</red> <gray>New balance: <gold>"
+                + Fmt.coins(reward) + "</gold>.";
     }
 
     private ItemStack legendPane(Material material, String name, String text) {

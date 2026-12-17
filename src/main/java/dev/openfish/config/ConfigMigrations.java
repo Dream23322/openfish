@@ -48,6 +48,12 @@ public final class ConfigMigrations {
             ROD_LEVEL_UP_WORDING
     );
 
+    /** Distinctive part of the stock prestige-ready text before the reset warning. */
+    private static final String OLD_PRESTIGE_READY_MARKER =
+            "climb again with stars and a permanent XP bonus";
+    /** New warning that tells an already-current prestige-ready message apart. */
+    private static final String PRESTIGE_READY_WARNING = "Resets XP, enchants and coins";
+
     private ConfigMigrations() {
     }
 
@@ -104,6 +110,7 @@ public final class ConfigMigrations {
         }
         migrateAnticheatMessages(config, notes);
         migrateLevelUpMessages(config, notes);
+        migratePrestigeReadyMessage(config, notes);
         return notes;
     }
 
@@ -146,6 +153,23 @@ public final class ConfigMigrations {
                 "messages.rod-level-up-compact", OLD_ROD_LEVEL_UP_MARKERS);
         if (changed) {
             notes.add("Updated the level-up message to the Fishing Level wording.");
+        }
+    }
+
+    /**
+     * Adds the coin-reset warning to a stock prestige-ready message. A server
+     * message that already has the warning, or that was written by the server,
+     * is kept as is.
+     */
+    private static void migratePrestigeReadyMessage(FileConfiguration config, List<String> notes) {
+        Configuration defaults = config.getDefaults();
+        String current = config.getString("messages.prestige-ready");
+        if (current == null || current.contains(PRESTIGE_READY_WARNING)) {
+            return;
+        }
+        if (replaceOldMessage(config, defaults, "messages.prestige-ready",
+                List.of(OLD_PRESTIGE_READY_MARKER))) {
+            notes.add("Updated messages.prestige-ready with the prestige reset warning.");
         }
     }
 

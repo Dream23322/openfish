@@ -136,7 +136,7 @@ public final class CatchRoller {
             return null;
         }
         JunkType type = JunkType.random(random);
-        int value = (int) Math.round(type.rollValue(random) * Math.max(1.0, valueMultiplier));
+        int value = scaledJunkValue(type.rollValue(random), valueMultiplier);
         return new Junk(
                 type,
                 Math.max(1, value),
@@ -150,6 +150,11 @@ public final class CatchRoller {
         double tuning = Math.max(0.0, Math.min(1.0, lureTuning));
         double base = Math.min(1.0, Math.max(0.0, config.junkChance() + Math.max(0, extraChance)));
         return base * (1.0 - JUNK_TUNING_REDUCTION * tuning);
+    }
+
+    /** Applies Weight's coin multiplier to one junk item's base value. */
+    static int scaledJunkValue(int baseValue, double valueMultiplier) {
+        return Math.max(1, (int) Math.round(baseValue * Math.max(1.0, valueMultiplier)));
     }
 
     private double qualityMultiplier(Spot spot) {

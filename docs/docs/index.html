@@ -58,7 +58,7 @@
       <ul class="pill-row">
         <li class="pill"><strong>Paper</strong> 1.21.x</li>
         <li class="pill"><strong>Java</strong> 21+</li>
-        <li class="pill"><strong>Version</strong> 1.2.0</li>
+        <li class="pill"><strong>Version</strong> 1.3.0</li>
         <li class="pill"><strong>Dependencies</strong> none</li>
       </ul>
 
@@ -76,14 +76,14 @@
 cd openfish
 mvn package</code></pre>
 
-      <p>The jar is written to <code>target/OpenFish-1.2.0.jar</code>. Copy it into the server's plugin folder and restart:</p>
+      <p>The jar is written to <code>target/OpenFish-1.3.0.jar</code>. Copy it into the server's plugin folder and restart:</p>
 
-      <pre><code>cp target/OpenFish-1.2.0.jar /path/to/server/plugins/
+      <pre><code>cp target/OpenFish-1.3.0.jar /path/to/server/plugins/
 # restart the server (a first install is not a live reload)</code></pre>
 
       <p>On startup the console should show something like:</p>
 
-      <pre><code>[OpenFish] OpenFish 1.2.0 enabled with 0 spot(s), custom rods, and autorod support</code></pre>
+      <pre><code>[OpenFish] OpenFish 1.3.0 enabled with 0 spot(s), custom rods, and autorod support</code></pre>
 
       <div class="note">
         <p><strong>Use a Paper build, not Spigot.</strong> OpenFish registers its command tree through Paper's Brigadier lifecycle and uses Paper's command manager for live re-enables. A Spigot server will not load it as intended.</p>

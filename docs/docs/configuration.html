@@ -211,6 +211,8 @@
             <tr><td><code>rods.xp-per-kg</code></td><td><code>4</code></td><td>Bonus XP per kilogram, applied on a logarithmic curve so a whale is a big catch rather than a whole level track.</td></tr>
             <tr><td><code>rods.quality-bonus</code></td><td><code>0.5</code></td><td>Extra XP fraction at a quality 100 spot.</td></tr>
             <tr><td><code>rods.catch-xp-multiplier</code></td><td><code>0.35</code></td><td>Multiplier on the XP a catch pays. Below 1 makes the level track take proportionally more catches.</td></tr>
+            <tr><td><code>rods.min-catch-xp</code></td><td><code>2</code></td><td>Lowest XP one fish catch pays. Luck of the Sea raises this floor.</td></tr>
+            <tr><td><code>rods.luck-min-xp-per-level</code></td><td><code>0.5</code></td><td>Extra minimum catch XP per Luck of the Sea level. The floor is not multiplied by streak or prestige, so normal catch XP still grows faster and higher levels take longer.</td></tr>
             <tr><td><code>rods.level-cost-base</code></td><td><code>100</code></td><td>Coins needed for the first bought rod level.</td></tr>
             <tr><td><code>rods.level-cost-per-level</code></td><td><code>50</code></td><td>Extra coins added to the price of each level above the first.</td></tr>
             <tr><td><code>rods.max-prestige</code></td><td><code>10</code></td><td>Prestiges allowed after the level cap. 0 turns prestige off.</td></tr>
@@ -218,7 +220,7 @@
             <tr><td><code>rods.prestige-xp-bonus</code></td><td><code>0.10</code></td><td>Extra catch XP fraction per prestige.</td></tr>
             <tr><td><code>rods.prestige-enchant-points</code></td><td><code>3</code></td><td>Extra enchant points added to the pool for each prestige. The points are available right away and last through the run.</td></tr>
             <tr><td><code>rods.prestige-enchant-level</code></td><td><code>1</code></td><td>Extra maximum level for Lure, Luck of the Sea, Weight and Multi-Hook per prestige, so the bonus points have room to be spent (capped at 50).</td></tr>
-            <tr><td><code>rods.prestige-reward-coins</code></td><td><code>5000</code></td><td>Coins awarded for a prestige.</td></tr>
+            <tr><td><code>rods.prestige-reward-coins</code></td><td><code>5000</code></td><td>Coins awarded for a prestige after the old coin balance is reset.</td></tr>
             <tr><td><code>rods.broadcast-prestige</code></td><td><code>false</code></td><td>Broadcast every prestige to the whole server.</td></tr>
             <tr><td><code>rods.lore-level</code></td><td><code>5</code></td><td>Level required to edit custom rod lore.</td></tr>
             <tr><td><code>rods.name-level</code></td><td><code>10</code></td><td>Level required to edit the custom rod name.</td></tr>

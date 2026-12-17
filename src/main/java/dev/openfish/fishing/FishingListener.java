@@ -42,9 +42,9 @@ import java.util.logging.Level;
 
 public final class FishingListener implements Listener {
     /** Extra coin value per Weight level on a junk catch. */
-    private static final double WEIGHT_JUNK_BONUS = 0.10;
+    private static final double WEIGHT_JUNK_BONUS = 0.01;
     /** Extra junk chance per Weight level while the player is sneaking. */
-    private static final double WEIGHT_SNEAK_JUNK_BONUS = 0.05;
+    private static final double WEIGHT_SNEAK_JUNK_BONUS = 0.01;
 
     private final OpenFishPlugin plugin;
     private final CatchRoller roller;
@@ -209,6 +209,7 @@ public final class FishingListener implements Listener {
         int baitLevel = plugin.stats().baitLevel(player.getUniqueId());
 
         PlayerStats sessionStats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        int luckLevel = customRod ? sessionStats.luckLevel() : 0;
         int streak = sessionStats.currentStreak();
         // Lure slowly optimises the RNG as the streak grows: better species,
         // catch tiers and legendary finds, and less junk that would break it.
@@ -241,7 +242,7 @@ public final class FishingListener implements Listener {
 
         PlayerStats.RecordUpdate update = plugin.stats().record(player, caught);
         CollectionManager.Result collection = plugin.collection().record(player, caught);
-        var reward = plugin.rods().awardCatch(player, caught);
+        var reward = plugin.rods().awardCatch(player, caught, luckLevel);
         int maxLevel = plugin.rods().maxLevel();
         boolean rankUp = RodRank.forLevel(reward.oldLevel(), maxLevel)
                 != RodRank.forLevel(reward.newLevel(), maxLevel);
@@ -255,7 +256,7 @@ public final class FishingListener implements Listener {
         if (plugin.rods().multiHookUnlocked(sessionStats.prestige())
                 && plugin.rods().multiHookProc(sessionStats)) {
             catchMultiHookFish(player, hookLocation, spot, rod, openWater, baitLevel, weedy,
-                    lureTuning);
+                    lureTuning, luckLevel);
         }
         // With internal XP off, awardCatch skips the rod refresh. Keep the
         // streak-dependent Lure tuning line current after the catch.
@@ -284,7 +285,7 @@ public final class FishingListener implements Listener {
      */
     private void catchMultiHookFish(Player player, Location hookLocation, Spot spot,
                                     ItemStack rod, boolean openWater, int baitLevel,
-                                    boolean weedy, double lureTuning) {
+                                    boolean weedy, double lureTuning, int luckLevel) {
         Catch second = roller.roll(rod, openWater, isRainingAt(hookLocation), spot,
                 baitLevel, weedy, lureTuning);
         ItemStack item = itemFactory.create(second);
@@ -302,7 +303,7 @@ public final class FishingListener implements Listener {
 
         PlayerStats.RecordUpdate update = plugin.stats().record(player, second);
         plugin.collection().record(player, second);
-        var reward = plugin.rods().awardCatch(player, second);
+        var reward = plugin.rods().awardCatch(player, second, luckLevel);
         plugin.achievements().checkCatch(player, second);
         plugin.rods().notifyCatchReward(player, reward, true);
         plugin.quests().trackCatch(player, second, update.currentStreak());
@@ -755,15 +756,15 @@ public final class FishingListener implements Listener {
         mainHandActionTick.remove(uuid);
     }
 
-    /** One Weight level adds 10% to the coin value of a junk catch. */
-    private double junkValueMultiplier(int weightLevel, int streakSteps) {
+    /** One Weight level adds 1% to the coin value of a junk catch. */
+    double junkValueMultiplier(int weightLevel, int streakSteps) {
         int steps = Math.max(0, Math.min(streakSteps, plugin.config().streakMaxSteps()));
         return (1.0 + WEIGHT_JUNK_BONUS * Math.max(0, weightLevel))
                 * (1.0 + plugin.config().streakCoinBonus() * steps);
     }
 
-    /** Sneaking with Weight adds 5 junk-chance points per level. */
-    private double junkChanceBonus(int weightLevel, boolean sneaking) {
+    /** Sneaking with Weight adds 1 junk-chance point per level. */
+    double junkChanceBonus(int weightLevel, boolean sneaking) {
         return sneaking ? WEIGHT_SNEAK_JUNK_BONUS * Math.max(0, weightLevel) : 0;
     }
 }

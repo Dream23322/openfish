@@ -55,8 +55,8 @@ public interface OpenFishApi {
     /**
      * Source-compatible contract version of this interface.
      *
-     * <p>Version {@code 1} is the OpenFish 1.0.0 API. Minor releases such as
-     * 1.2.0 add members without changing this version.</p>
+     * <p>Version {@code 1} is the OpenFish 1.0.0 API. Minor releases may add
+     * members without changing this version.</p>
      */
     int API_VERSION = 1;
 

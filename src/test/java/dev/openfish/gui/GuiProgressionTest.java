@@ -2,6 +2,7 @@ package dev.openfish.gui;
 
 import dev.openfish.PluginTestBase;
 import dev.openfish.stats.PlayerStats;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.event.inventory.ClickType;
@@ -14,6 +15,8 @@ import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -41,6 +44,26 @@ class GuiProgressionTest extends PluginTestBase {
         assertNotNull(item, "slot must hold an item");
         assertNotNull(item.getItemMeta(), "item must have meta");
         return PLAIN.serialize(item.getItemMeta().displayName());
+    }
+
+    private static String lore(ItemStack item) {
+        assertNotNull(item, "slot must hold an item");
+        List<Component> lines = item.lore();
+        assertNotNull(lines, "item must have lore");
+        StringBuilder text = new StringBuilder();
+        for (Component line : lines) {
+            text.append(PLAIN.serialize(line)).append('\n');
+        }
+        return text.toString();
+    }
+
+    @Test
+    void theWeightButtonShowsTheCurrentJunkBonus() {
+        PlayerMock player = angler();
+        plugin.gui().openRod(player);
+        String weightLore = lore(player.getOpenInventory().getTopInventory().getItem(21));
+        assertTrue(weightLore.contains("+1% junk value"), weightLore);
+        assertTrue(weightLore.contains("+1 percentage point junk chance per level"), weightLore);
     }
 
     @Test

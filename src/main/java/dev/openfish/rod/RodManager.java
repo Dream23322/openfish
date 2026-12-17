@@ -620,13 +620,13 @@ public final class RodManager implements OpenFishApi {
     public enum PrestigeResult { DONE, NOT_AT_MAX, MAX_PRESTIGE, NO_ROD, DENIED }
 
     /**
-     * Starts the next prestige run: XP and the four enchants go back to zero,
-     * the prestige count rises, and the player is paid the prestige coins.
-     * A prestige raises the XP every level needs, so each run is longer than
-     * the last one. It also adds bonus enchant points to the rod's pool and
-     * raises the effective enchant level cap, so the player can add more
-     * points on the new run. The level cap never rises; the stars mark the new
-     * track.
+     * Starts the next prestige run: XP, the four enchants and the coin balance
+     * go back to zero, the prestige count rises, and the player is then paid
+     * the prestige coins. A prestige raises the XP every level needs, so each
+     * run is longer than the last one. It also adds bonus enchant points to the
+     * rod's pool and raises the effective enchant level cap, so the player can
+     * add more points on the new run. The level cap never rises; the stars mark
+     * the new track.
      */
     public PrestigeResult prestige(Player player) {
         if (!hasRodAccess(player)) {
@@ -670,6 +670,9 @@ public final class RodManager implements OpenFishApi {
         stats.setLuckLevel(0);
         stats.setWeightLevel(0);
         stats.setMultiHookLevel(0);
+        // Start every run from the same balance instead of banking old junk
+        // coins through prestige, then pay the configured reward.
+        stats.clearCoins();
         long reward = Math.max(0L, plugin.config().rodPrestigeRewardCoins());
         if (reward > 0) {
             stats.addCoins(reward);
@@ -1562,6 +1565,18 @@ public final class RodManager implements OpenFishApi {
     }
 
     /**
+     * Lowest XP one fish catch pays. Luck of the Sea raises this floor
+     * linearly, and the floor is not multiplied by streak or prestige, so
+     * normal catch XP still grows faster and high levels keep taking longer.
+     */
+    public long minimumCatchXp(int luckLevel) {
+        double base = Math.max(0, plugin.config().rodMinCatchXp());
+        double perLevel = Math.max(0, plugin.config().rodLuckMinXpPerLevel());
+        double floor = base + Math.max(0, luckLevel) * perLevel;
+        return Math.max(1L, Math.round(floor));
+    }
+
+    /**
      * XP one catch really pays, after {@code rods.catch-xp-multiplier}. The
      * multiplier is the slow lever: the curve below stays readable, while a
      * value below 1 makes every level take proportionally more catches.
@@ -1569,6 +1584,16 @@ public final class RodManager implements OpenFishApi {
     public long catchXp(Catch caught, int streakSteps) {
         long base = xpFor(caught, streakSteps);
         return Math.max(1, Math.round(base * plugin.config().rodCatchXpMultiplier()));
+    }
+
+    /**
+     * Final XP one catch pays with the prestige bonus and the Luck of the Sea
+     * minimum floor applied. Only normal catch XP takes the prestige bonus;
+     * the floor scales slower than the catch XP gain.
+     */
+    public long catchXp(Catch caught, int streakSteps, int luckLevel, int prestige) {
+        long paid = withPrestigeBonus(catchXp(caught, streakSteps), prestige);
+        return Math.max(paid, minimumCatchXp(luckLevel));
     }
 
     /**
@@ -1597,7 +1622,12 @@ public final class RodManager implements OpenFishApi {
         return Math.max(1, Math.round(amount));
     }
 
-    public CatchReward awardCatch(Player player, Catch caught) {
+    /**
+     * Awards one catch. {@code luckLevel} comes from the active custom rod, or
+     * 0 for a normal rod, so stored custom-rod Luck never leaks to a normal
+     * fishing rod.
+     */
+    public CatchReward awardCatch(Player player, Catch caught, int luckLevel) {
         cancelCompactLevelTask(player);
         int level = getRodLevel(player);
         if (!plugin.config().rodsInternalXp()) {
@@ -1607,7 +1637,8 @@ public final class RodManager implements OpenFishApi {
         // this catch; the multiplier is earned by the catch that continues it.
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         int streak = stats.currentStreak();
-        XpAward award = applyXp(player, withPrestigeBonus(catchXp(caught, streak), stats.prestige()));
+        long paid = catchXp(caught, streak, luckLevel, stats.prestige());
+        XpAward award = applyXp(player, paid);
         return new CatchReward(award.gained(), award.oldLevel(), award.newLevel(), award.rodUpgraded());
     }
 

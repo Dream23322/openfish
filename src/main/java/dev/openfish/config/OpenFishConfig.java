@@ -104,6 +104,8 @@ public final class OpenFishConfig {
         integer("rods.xp-step-per-level", 75, 0, 10000, "Extra XP added to the gap to the next custom rod level at each level.");
         decimal("rods.xp-per-kg", 4, 0, 100, "Bonus fishing XP per kilogram.");
         decimal("rods.catch-xp-multiplier", 0.35, 0, 10, "Multiplier on the XP a catch pays; below 1 makes every level take longer.");
+        integer("rods.min-catch-xp", 2, 0, 1000, "Lowest XP one fish catch pays; Luck of the Sea raises this floor.");
+        decimal("rods.luck-min-xp-per-level", 0.5, 0, 100, "Extra minimum catch XP per Luck of the Sea level; the floor is not multiplied by streak or prestige, so normal catch XP still grows faster.");
         decimal("rods.quality-bonus", 0.5, 0, 2, "Extra XP fraction at a quality 100 spot.");
         integer("rods.lore-level", 5, 1, 100, "Level required to edit the custom rod lore.");
         integer("rods.name-level", 10, 1, 100, "Level required to edit the custom rod name.");
@@ -116,7 +118,7 @@ public final class OpenFishConfig {
         decimal("rods.prestige-xp-bonus", 0.10, 0, 1, "Extra catch XP fraction per prestige, so a prestige pays back while it takes longer.");
         integer("rods.prestige-enchant-points", 3, 0, 50, "Extra enchant points added to the rod's pool per prestige; the bonus is available right away and lasts through the run.");
         integer("rods.prestige-enchant-level", 1, 0, 10, "Extra maximum level for Lure, Luck of the Sea, Weight and Multi-Hook per prestige, so the bonus enchant points have room to be spent (capped at 50).");
-        integer("rods.prestige-reward-coins", 5000, 0, 10000000, "Coins awarded when a rod prestiges.");
+        integer("rods.prestige-reward-coins", 5000, 0, 10000000, "Coins awarded when a rod prestiges, after the old coin balance is reset.");
         bool("rods.broadcast-prestige", false, "Broadcast every prestige to the whole server.");
         integer("rods.multi-hook-max-level", 20, 0, 50, "Highest Multi-Hook level; 0 disables it. Multi-Hook unlocks after the first prestige.");
         decimal("rods.multi-hook-chance-per-level", 0.05, 0, 1, "Chance for a second fish per Multi-Hook level; at 1.0 every catch brings two fish.");
@@ -581,6 +583,16 @@ public final class OpenFishConfig {
     /** Multiplier on the XP one catch pays; below 1 slows the whole track. */
     public double rodCatchXpMultiplier() {
         return clamp(raw().getDouble("rods.catch-xp-multiplier", 0.35), 0, 10);
+    }
+
+    /** Lowest XP one fish catch pays before Luck of the Sea adds to it. */
+    public int rodMinCatchXp() {
+        return clamp(raw().getInt("rods.min-catch-xp", 2), 0, 1000);
+    }
+
+    /** Extra minimum catch XP per Luck of the Sea level. */
+    public double rodLuckMinXpPerLevel() {
+        return clamp(raw().getDouble("rods.luck-min-xp-per-level", 0.5), 0, 100);
     }
 
     public boolean questsEnabled() {
