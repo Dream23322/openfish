@@ -288,6 +288,8 @@ quests:
   weekly-reward-coins: 2500
   weekly-reward-xp: 2500
   broadcast-completions: false
+  # Daily quest rerolls each player gets per rotation. Use /openfish quests reroll.
+  daily-rerolls: 1
 
 messages:
   prefix: "<aqua><bold>OPENFISH</bold></aqua> <dark_gray>»"
@@ -402,6 +404,12 @@ messages:
   quest-desc-tier: "Catch <target> fish of tier <tier> or higher"
   quest-desc-weight: "Catch <target> fish over <kg> kg"
   quest-desc-streak: "Reach a <target> catch streak"
+  quest-desc-species: "Catch <target> <fish>"
+  quest-desc-rating: "Land <target> <rating> or better catches"
+  quest-rerolled: "<green>New daily contract: <white><quest></white> <dark_gray>| <gray>Rerolls left today: <white><remaining></white>."
+  quest-reroll-limit: "<gray>You have no daily quest rerolls left today."
+  quest-reroll-none: "<gray>No unfinished daily quest can be rerolled right now."
+  quest-reroll-disabled: "<gray>Daily quest rerolls are turned off on this server."
   boss-bar-level: "<aqua><bold>FISHING <level></bold></aqua><gold><stars></gold> <dark_gray>|</dark_gray> <white><xp></white><dark_gray>/</dark_gray><white><next></white> <gray>XP</gray>"
   boss-bar-max: "<aqua><bold>FISHING MAX</bold></aqua><gold><stars></gold> <dark_gray>|</dark_gray> <white><xp> XP</white>"
   boss-bar-streak: " <dark_gray>|</dark_gray> <gold>x<streak> +<bonus>%</gold>"

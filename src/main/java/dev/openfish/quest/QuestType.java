@@ -9,5 +9,9 @@ public enum QuestType {
     /** A fish at or above the quest weight. */
     CATCH_WEIGHT,
     /** A catch streak at or above the quest target. */
-    CATCH_STREAK
+    CATCH_STREAK,
+    /** A fish of one specific species. */
+    CATCH_SPECIES,
+    /** A fish whose catch rating is at least the quest's minimum rating. */
+    CATCH_RATING
 }

@@ -333,7 +333,34 @@ class QuestManagerTest extends PluginTestBase {
         plugin.getConfig().set("quests.daily-count", 3);
         plugin.getConfig().set("quests.weekly-count", 1);
         plugin.getConfig().set("rods.rank-reward-coins", 0);
-        QuestManager quests = managerAt(20_000L);
+        QuestManager quests = null;
+        FishSpecies targetSpecies = FishSpecies.BLUE_WHALE;
+        CatchTier targetTier = CatchTier.GOOD;
+        for (long day = 20_000L; day < 20_100L && quests == null; day++) {
+            QuestManager candidate = managerAt(day);
+            FishSpecies species = FishSpecies.BLUE_WHALE;
+            int minRating = 1;
+            int minTier = 1;
+            for (Quest quest : candidate.active()) {
+                if (quest.type() == QuestType.CATCH_SPECIES) {
+                    species = FishSpecies.byKey(quest.species());
+                }
+                if (quest.type() == QuestType.CATCH_RATING) {
+                    minRating = Math.max(minRating, quest.minRating());
+                }
+                if (quest.type() == QuestType.CATCH_TIER) {
+                    minTier = Math.max(minTier, quest.tier());
+                }
+            }
+            if (species == null || species.tier() < minTier) {
+                continue;
+            }
+            quests = candidate;
+            targetSpecies = species;
+            targetTier = minRating >= 3 ? CatchTier.OUTSTANDING
+                    : minRating == 2 ? CatchTier.GREAT : CatchTier.GOOD;
+        }
+        assertNotNull(quests, "a board completable by one catch must exist");
         PlayerMock player = angler();
         PlayerStats stats = statsOf(player);
         stats.setXp(plugin.rods().xpForLevel(10) - 1);
@@ -358,7 +385,10 @@ class QuestManagerTest extends PluginTestBase {
         long coins = stats.coins();
         long xp = stats.xp();
 
-        int completed = quests.trackCatch(player, catchOf(FishSpecies.BLUE_WHALE, 1_000), 10_000);
+        Catch completingCatch = new Catch(targetSpecies, 1_000, targetSpecies.maxCm(),
+                SizeTier.AVERAGE, targetTier, "test", "Test Spot", 50,
+                System.currentTimeMillis());
+        int completed = quests.trackCatch(player, completingCatch, 10_000);
 
         assertEquals(board.size(), completed);
         assertTrue(quests.level(stats) > 10, "the payouts have to level the player up mid-catch");

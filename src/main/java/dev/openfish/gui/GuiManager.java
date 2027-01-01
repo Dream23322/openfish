@@ -290,7 +290,7 @@ public final class GuiManager {
         if (plugin.quests().enabled()) {
             PlayerStats questStats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
             int questsDone = plugin.quests().completedCount(questStats);
-            int questsTotal = plugin.quests().active().size();
+            int questsTotal = plugin.quests().active(questStats).size();
             Quest nextQuest = plugin.quests().nextUnfinished(questStats);
             List<String> questLore = new ArrayList<>();
             questLore.add("<dark_gray><strikethrough>                          </strikethrough>");
@@ -413,7 +413,7 @@ public final class GuiManager {
         }
         if (plugin.quests().enabled()) {
             PlayerStats questStats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
-            int questsTotal = plugin.quests().active().size();
+            int questsTotal = plugin.quests().active(questStats).size();
             info.add("<gray>Quests: <white>" + plugin.quests().completedCount(questStats)
                     + "</white>/<white>" + questsTotal + "</white> <gray>done");
             Quest nextQuest = plugin.quests().nextUnfinished(questStats);
@@ -1444,7 +1444,7 @@ public final class GuiManager {
     public void openQuests(Player player) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         plugin.quests().prune(stats);
-        List<Quest> active = plugin.quests().active();
+        List<Quest> active = plugin.quests().active(stats);
         int done = plugin.quests().completedCount(stats);
         CustomRodView rod = plugin.rods().getCustomRod(player);
 
@@ -1463,6 +1463,9 @@ public final class GuiManager {
                         "<gray>Prestige: <gold>" + (rod.prestige() > 0
                                 ? rod.prestigeStars() + " (" + rod.prestige() + ")" : "0"),
                         "<gray>Targets and rewards scale with your level.",
+                        "<gray>Rerolls left today: <white>"
+                                + plugin.quests().rerollsRemaining(stats)
+                                + "</white> <dark_gray>(/openfish quests reroll)",
                         "<gray>New daily quests in <white>"
                                 + QuestManager.formatDuration(plugin.quests().secondsToRotation()),
                         "<dark_gray><strikethrough>                          </strikethrough>",
@@ -1520,6 +1523,8 @@ public final class GuiManager {
             case CATCH_TIER -> Material.TROPICAL_FISH;
             case CATCH_WEIGHT -> Material.PUFFERFISH;
             case CATCH_STREAK -> Material.BLAZE_POWDER;
+            case CATCH_SPECIES -> Material.SALMON;
+            case CATCH_RATING -> Material.EXPERIENCE_BOTTLE;
         };
     }
 

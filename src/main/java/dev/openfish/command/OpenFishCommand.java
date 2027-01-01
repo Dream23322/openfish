@@ -139,7 +139,9 @@ public final class OpenFishCommand {
                 .then(Commands.literal("gui").executes(this::gui))
                 .then(Commands.literal("outfit").executes(this::outfit))
                 .then(Commands.literal("achievements").executes(this::achievements))
-                .then(Commands.literal("quests").executes(this::quests))
+                .then(Commands.literal("quests")
+                        .executes(this::quests)
+                        .then(Commands.literal("reroll").executes(this::questsReroll)))
                 .then(Commands.literal("spot")
                         .executes(this::spotInfoHere)
                         .then(Commands.argument("spot", StringArgumentType.word())
@@ -1381,7 +1383,7 @@ public final class OpenFishCommand {
         }
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         plugin.quests().prune(stats);
-        List<Quest> active = plugin.quests().active();
+        List<Quest> active = plugin.quests().active(stats);
         CustomRodView rod = plugin.rods().getCustomRod(player);
         plugin.messages().send(sender, "quests-header", Map.of(
                 "completed", Integer.toString(plugin.quests().completedCount(stats)),
@@ -1409,6 +1411,31 @@ public final class OpenFishCommand {
         }
         plugin.messages().send(sender, "quests-footer", Map.of());
         return Command.SINGLE_SUCCESS;
+    }
+
+    private int questsReroll(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+        QuestManager.RerollResult result = plugin.quests().rerollDaily(stats);
+        switch (result.outcome()) {
+            case REROLLED -> {
+                plugin.messages().send(sender, "quest-rerolled", Map.of(
+                        "quest", plugin.quests().description(result.quest(), stats),
+                        "remaining", Integer.toString(result.remaining())
+                ));
+                play(sender, UiSound.SUCCESS);
+                return Command.SINGLE_SUCCESS;
+            }
+            case LIMIT -> plugin.messages().send(sender, "quest-reroll-limit", Map.of());
+            case NO_QUEST -> plugin.messages().send(sender, "quest-reroll-none", Map.of());
+            case DISABLED -> plugin.messages().send(sender, "quest-reroll-disabled", Map.of());
+        }
+        play(sender, UiSound.ERROR);
+        return 0;
     }
 
     private int rodList(CommandContext<CommandSourceStack> context) {

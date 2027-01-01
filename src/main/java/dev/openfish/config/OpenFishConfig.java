@@ -144,6 +144,7 @@ public final class OpenFishConfig {
         integer("quests.weekly-reward-coins", 2500, 0, 10000000, "Coins for one completed weekly quest at level 1.");
         integer("quests.weekly-reward-xp", 2500, 0, 10000000, "Fishing XP for one completed weekly quest at level 1.");
         bool("quests.broadcast-completions", false, "Broadcast every quest completion to the whole server.");
+        integer("quests.daily-rerolls", 1, 0, 3, "Daily quest rerolls each player gets per rotation; 0 turns rerolling off.");
 
         bool("collection.enabled", true, "Record every discovered species and pay first-catch, tier-completion and size-record coins.");
         integer("collection.first-catch-coins-per-tier", 5, 0, 1000, "Coins for the first catch of a species, multiplied by its fish tier.");
@@ -663,6 +664,10 @@ public final class OpenFishConfig {
 
     public boolean questBroadcastCompletions() {
         return raw().getBoolean("quests.broadcast-completions", false);
+    }
+
+    public int questDailyRerolls() {
+        return clamp(raw().getInt("quests.daily-rerolls", 1), 0, 3);
     }
 
     public double rodXpQualityBonus() {

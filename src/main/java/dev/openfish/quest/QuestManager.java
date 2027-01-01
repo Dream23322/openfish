@@ -2,6 +2,8 @@ package dev.openfish.quest;
 
 import dev.openfish.OpenFishPlugin;
 import dev.openfish.fishing.Catch;
+import dev.openfish.fishing.CatchTier;
+import dev.openfish.fishing.FishSpecies;
 import dev.openfish.stats.PlayerStats;
 import dev.openfish.util.Fmt;
 import dev.openfish.util.UiSound;
@@ -132,6 +134,27 @@ public final class QuestManager {
         return List.copyOf(result);
     }
 
+    /**
+     * The board this player sees: the shared daily board with any rerolled
+     * daily slot replaced by its deterministic alternate, followed by weeklies.
+     */
+    public List<Quest> active(PlayerStats stats) {
+        refresh();
+        int slot = rerolledSlot(stats);
+        if (slot < 0 || slot >= daily.size()) {
+            return active();
+        }
+        int encoded = stats.questState(rerollKey(dailyPeriod)).progress();
+        int variant = encoded % 10;
+        Quest alternate = buildAlternative(dailyPeriod, slot, variant);
+        List<Quest> result = new ArrayList<>(daily.size() + weekly.size());
+        for (int index = 0; index < daily.size(); index++) {
+            result.add(index == slot ? alternate : daily.get(index));
+        }
+        result.addAll(weekly);
+        return List.copyOf(result);
+    }
+
     public List<Quest> dailyQuests() {
         refresh();
         return daily;
@@ -196,7 +219,7 @@ public final class QuestManager {
 
     public int completedCount(PlayerStats stats) {
         int done = 0;
-        for (Quest quest : active()) {
+        for (Quest quest : active(stats)) {
             if (progress(stats, quest).completed()) {
                 done++;
             }
@@ -206,7 +229,7 @@ public final class QuestManager {
 
     /** First quest that is not complete yet, or null when the board is clear. */
     public Quest nextUnfinished(PlayerStats stats) {
-        for (Quest quest : active()) {
+        for (Quest quest : active(stats)) {
             if (!progress(stats, quest).completed()) {
                 return quest;
             }
@@ -233,7 +256,7 @@ public final class QuestManager {
         double targetScale = targetMultiplier(stats);
         double rewardScale = rewardMultiplier(stats);
         int completed = 0;
-        for (Quest quest : active()) {
+        for (Quest quest : active(stats)) {
             PlayerStats.QuestState state = stats.questState(quest.id());
             if (state != null && state.completed()) {
                 continue;
@@ -265,8 +288,11 @@ public final class QuestManager {
             return false;
         }
         Set<String> ids = new HashSet<>();
-        for (Quest quest : active()) {
+        for (Quest quest : active(stats)) {
             ids.add(quest.id());
+        }
+        if (dailyPeriod != Long.MIN_VALUE) {
+            ids.add(rerollKey(dailyPeriod));
         }
         if (stats.retainQuests(ids)) {
             plugin.stats().markDirty();
@@ -366,7 +392,29 @@ public final class QuestManager {
                             "kg", kg(quest.minKg())));
             case CATCH_STREAK -> plugin.messages().plain("quest-desc-streak",
                     Map.of("target", Integer.toString(target)));
+            case CATCH_SPECIES -> plugin.messages().plain("quest-desc-species",
+                    Map.of("target", Integer.toString(target),
+                            "fish", speciesName(quest.species())));
+            case CATCH_RATING -> plugin.messages().plain("quest-desc-rating",
+                    Map.of("target", Integer.toString(target),
+                            "rating", ratingLabel(quest.minRating())));
         };
+    }
+
+    private static String speciesName(String speciesKey) {
+        FishSpecies species = FishSpecies.byKey(speciesKey);
+        return species == null ? speciesKey : species.displayName();
+    }
+
+    private static String ratingLabel(int minRating) {
+        CatchTier[] tiers = CatchTier.values();
+        int index = Math.max(1, minRating) - 1;
+        if (index >= tiers.length) {
+            index = tiers.length - 1;
+        }
+        String display = tiers[index].displayName();
+        int space = display.indexOf(' ');
+        return space > 0 ? display.substring(0, space) : display;
     }
 
     private static int scaledTarget(int base, double multiplier) {
@@ -414,6 +462,95 @@ public final class QuestManager {
         return String.valueOf(value);
     }
 
+    /** Outcome of asking to reroll one daily contract. */
+    public enum RerollOutcome {
+        REROLLED,
+        DISABLED,
+        LIMIT,
+        NO_QUEST
+    }
+
+    /** Result of a reroll attempt; the quest is non-null only when rerolled. */
+    public record RerollResult(RerollOutcome outcome, Quest quest, int remaining) {
+        public static RerollResult of(RerollOutcome outcome, Quest quest, int remaining) {
+            return new RerollResult(outcome, quest, Math.max(0, remaining));
+        }
+    }
+
+    private static String rerollKey(long period) {
+        return "reroll:d" + period;
+    }
+
+    private int rerollUsed(PlayerStats stats) {
+        if (stats == null || dailyPeriod == Long.MIN_VALUE) {
+            return 0;
+        }
+        PlayerStats.QuestState marker = stats.questState(rerollKey(dailyPeriod));
+        return marker == null ? 0 : Math.max(0, marker.progress() / 100);
+    }
+
+    private int rerolledSlot(PlayerStats stats) {
+        if (stats == null || dailyPeriod == Long.MIN_VALUE) {
+            return -1;
+        }
+        PlayerStats.QuestState marker = stats.questState(rerollKey(dailyPeriod));
+        if (marker == null) {
+            return -1;
+        }
+        int encoded = marker.progress();
+        int used = encoded / 100;
+        int slot = (encoded % 100) / 10;
+        int variant = encoded % 10;
+        if (used <= 0 || variant <= 0) {
+            return -1;
+        }
+        return slot >= 0 && slot < daily.size() ? slot : -1;
+    }
+
+    /** How many daily rerolls this player still has in the current rotation. */
+    public int rerollsRemaining(PlayerStats stats) {
+        refresh();
+        return Math.max(0, plugin.config().questDailyRerolls() - rerollUsed(stats));
+    }
+
+    /**
+     * Replaces one unfinished daily quest with a deterministic alternate for
+     * this player only. The old quest row is dropped and the new one starts at
+     * zero progress; the marker survives restarts until the next daily reset.
+     */
+    public RerollResult rerollDaily(PlayerStats stats) {
+        if (!enabled() || plugin.config().questDailyRerolls() <= 0) {
+            return RerollResult.of(RerollOutcome.DISABLED, null, 0);
+        }
+        refresh();
+        int limit = plugin.config().questDailyRerolls();
+        if (daily.isEmpty() || stats == null) {
+            return RerollResult.of(RerollOutcome.NO_QUEST, null, limit);
+        }
+        int used = rerollUsed(stats);
+        if (used >= limit) {
+            return RerollResult.of(RerollOutcome.LIMIT, null, 0);
+        }
+        List<Quest> current = active(stats);
+        int slot = -1;
+        for (int index = 0; index < daily.size(); index++) {
+            if (!progress(stats, current.get(index)).completed()) {
+                slot = index;
+                break;
+            }
+        }
+        if (slot < 0) {
+            return RerollResult.of(RerollOutcome.NO_QUEST, null, limit - used);
+        }
+        int variant = used + 1;
+        Quest alternate = buildAlternative(dailyPeriod, slot, variant);
+        int encoded = variant * 100 + slot * 10 + variant;
+        stats.setQuestState(rerollKey(dailyPeriod), encoded, false);
+        plugin.stats().markDirty();
+        prune(stats);
+        return RerollResult.of(RerollOutcome.REROLLED, alternate, limit - variant);
+    }
+
     private List<Quest> generate(long period, boolean weekly) {
         int count = weekly ? plugin.config().questWeeklyCount() : plugin.config().questDailyCount();
         if (count <= 0) {
@@ -431,28 +568,74 @@ public final class QuestManager {
 
     private Quest build(String id, int slot, boolean weekly, long period, Random random) {
         if (weekly) {
-            return switch (slot % 3) {
+            return switch (slot % 4) {
                 case 1 -> new Quest(id, QuestType.CATCH_TIER, 15 + random.nextInt(11),
                         4 + random.nextInt(2), 0, true, period);
-                case 2 -> new Quest(id, QuestType.CATCH_WEIGHT, 5 + random.nextInt(4),
-                        0, WEEKLY_WEIGHT_TARGET, true, period);
+                case 2 -> switch (random.nextInt(3)) {
+                    case 1 -> speciesQuest(id, true, period, random);
+                    case 2 -> ratingQuest(id, true, period, random);
+                    default -> new Quest(id, QuestType.CATCH_WEIGHT, 5 + random.nextInt(4),
+                            0, WEEKLY_WEIGHT_TARGET, true, period);
+                };
+                case 3 -> speciesQuest(id, true, period, random);
                 default -> new Quest(id, QuestType.CATCH_FISH, 80 + random.nextInt(41),
                         0, 0, true, period);
             };
         }
-        return switch (slot % 3) {
+        return switch (slot % 4) {
             case 1 -> random.nextBoolean()
                     ? new Quest(id, QuestType.CATCH_TIER, 4 + random.nextInt(5),
                             2 + random.nextInt(2), 0, false, period)
                     : new Quest(id, QuestType.CATCH_WEIGHT, 3 + random.nextInt(3),
                             0, WEIGHT_TARGETS[random.nextInt(WEIGHT_TARGETS.length)], false, period);
-            case 2 -> random.nextBoolean()
-                    ? new Quest(id, QuestType.CATCH_STREAK, 6 + random.nextInt(5),
-                            0, 0, false, period)
-                    : new Quest(id, QuestType.CATCH_TIER, 5 + random.nextInt(5),
-                            2 + random.nextInt(2), 0, false, period);
+            case 2 -> switch (random.nextInt(4)) {
+                case 0 -> new Quest(id, QuestType.CATCH_STREAK, 6 + random.nextInt(5),
+                        0, 0, false, period);
+                case 1 -> new Quest(id, QuestType.CATCH_TIER, 5 + random.nextInt(5),
+                        2 + random.nextInt(2), 0, false, period);
+                case 2 -> speciesQuest(id, false, period, random);
+                default -> ratingQuest(id, false, period, random);
+            };
+            case 3 -> speciesQuest(id, false, period, random);
             default -> new Quest(id, QuestType.CATCH_FISH, 10 + random.nextInt(11),
                     0, 0, false, period);
+        };
+    }
+
+    private Quest speciesQuest(String id, boolean weekly, long period, Random random) {
+        List<FishSpecies> pool = new ArrayList<>();
+        for (FishSpecies species : FishSpecies.values()) {
+            if (species.tier() <= 2) {
+                pool.add(species);
+            }
+        }
+        FishSpecies species = pool.get(random.nextInt(pool.size()));
+        int target = weekly ? 10 + random.nextInt(11) : 3 + random.nextInt(4);
+        return new Quest(id, QuestType.CATCH_SPECIES, target, 0, 0, weekly, period,
+                species.name(), 0);
+    }
+
+    private Quest ratingQuest(String id, boolean weekly, long period, Random random) {
+        int target = weekly ? 8 + random.nextInt(9) : 2 + random.nextInt(4);
+        return new Quest(id, QuestType.CATCH_RATING, target, 0, 0, weekly, period,
+                "", 2);
+    }
+
+    private Quest buildAlternative(long period, int slot, int variant) {
+        String id = "d" + period + "-" + slot + "-r" + variant;
+        Random random = new Random(period * 1_000_003L + 7L
+                + slot * 31L + variant * 7_919L);
+        return switch (random.nextInt(6)) {
+            case 0 -> new Quest(id, QuestType.CATCH_FISH, 10 + random.nextInt(16),
+                    0, 0, false, period);
+            case 1 -> new Quest(id, QuestType.CATCH_TIER, 4 + random.nextInt(5),
+                    2 + random.nextInt(3), 0, false, period);
+            case 2 -> new Quest(id, QuestType.CATCH_WEIGHT, 3 + random.nextInt(3),
+                    0, WEIGHT_TARGETS[random.nextInt(WEIGHT_TARGETS.length)], false, period);
+            case 3 -> new Quest(id, QuestType.CATCH_STREAK, 6 + random.nextInt(5),
+                    0, 0, false, period);
+            case 4 -> speciesQuest(id, false, period, random);
+            default -> ratingQuest(id, false, period, random);
         };
     }
 }

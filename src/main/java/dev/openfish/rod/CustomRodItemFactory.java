@@ -65,7 +65,7 @@ public final class CustomRodItemFactory {
         int multiHookLevel = ownerStats == null ? 0 : ownerStats.multiHookLevel();
         if (ownerStats != null && plugin.quests().enabled()) {
             int questsDone = plugin.quests().completedCount(ownerStats);
-            int questsTotal = plugin.quests().active().size();
+            int questsTotal = plugin.quests().active(ownerStats).size();
             lore.add(Text.parse("<gray>Quests <white>" + questsDone + "</white>/<white>"
                     + questsTotal + "</white> <gray>done"));
             Quest nextQuest = plugin.quests().nextUnfinished(ownerStats);
