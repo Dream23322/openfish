@@ -43,6 +43,7 @@ public final class OpenFishConfig {
         integer("fishing.catch-pickup-seconds", 3, 1, 60, "Seconds before an uncollected custom catch is moved into the catcher's inventory.");
         integer("fishing.fish-lifetime-seconds", 180, 10, 3600, "Seconds a caught fish or piece of junk stays in a player's inventory before OpenFish clears it.");
         bool("fishing.regen-only-in-autorod", true, "Only grant a fish's Regeneration burst inside the saved autorod area. Outside the area the fish still restores hunger; with no area saved, every fish still grants it.");
+        bool("fishing.keep-trophy-catches", false, "Keep Trophy-sized and legendary fish in inventories instead of letting them expire.");
         decimal("fishing.junk-chance", 0.15, 0, 1, "Chance that a catch is a piece of junk worth coins instead of a fish.");
         decimal("fishing.streak-xp-bonus", 0.05, 0, 1, "Extra XP fraction per catch streak step; any fish keeps the streak and junk breaks it.");
         decimal("fishing.streak-coin-bonus", 0.05, 0, 1, "Extra junk-coin fraction per catch streak step.");
@@ -372,6 +373,10 @@ public final class OpenFishConfig {
 
     public boolean regenOnlyInAutorod() {
         return raw().getBoolean("fishing.regen-only-in-autorod", true);
+    }
+
+    public boolean keepTrophyCatches() {
+        return raw().getBoolean("fishing.keep-trophy-catches", false);
     }
 
     public double junkChance() {

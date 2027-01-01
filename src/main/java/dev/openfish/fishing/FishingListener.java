@@ -1,6 +1,7 @@
 package dev.openfish.fishing;
 
 import dev.openfish.OpenFishPlugin;
+import dev.openfish.api.event.OpenFishCatchEvent;
 import dev.openfish.collection.CollectionManager;
 import dev.openfish.rod.RodRank;
 import dev.openfish.spot.Spot;
@@ -239,6 +240,12 @@ public final class FishingListener implements Listener {
         FishingConditions conditions = FishingConditions.at(hookLocation, openWater,
                 isRainingAt(hookLocation), water);
         Catch caught = roller.roll(rod, spot, baitLevel, lureTuning, conditions);
+        if (fireCatchEvent(player, caught, false)) {
+            event.setCancelled(true);
+            event.setExpToDrop(0);
+            itemEntity.remove();
+            return;
+        }
         ItemStack custom = itemFactory.create(caught);
         setCatchItem(event, player, itemEntity, custom, hookLocation);
 
@@ -289,6 +296,9 @@ public final class FishingListener implements Listener {
                                     ItemStack rod, int baitLevel, FishingConditions conditions,
                                     double lureTuning, int luckLevel) {
         Catch second = roller.roll(rod, spot, baitLevel, lureTuning, conditions);
+        if (fireCatchEvent(player, second, true)) {
+            return;
+        }
         ItemStack item = itemFactory.create(second);
         Map<Integer, ItemStack> leftovers = player.getInventory().addItem(item);
         if (!leftovers.isEmpty()) {
@@ -308,11 +318,31 @@ public final class FishingListener implements Listener {
         plugin.achievements().checkCatch(player, second);
         plugin.rods().notifyCatchReward(player, reward, true);
         plugin.quests().trackCatch(player, second, update.currentStreak());
-        plugin.messages().send(player, "multi-hook-catch", Map.of(
+        plugin.messages().actionBar(player, "multi-hook-catch", Map.of(
                 "fish", second.displayName(),
                 "weight", Fmt.kg(second.weightKg())
         ));
-        plugin.sounds().play(player, UiSound.CATCH);
+        plugin.sounds().play(player, UiSound.CATCH, 1.25f);
+    }
+
+    /** Fires the public catch event and reports whether a listener cancelled it. */
+    private boolean fireCatchEvent(Player player, Catch caught, boolean multiHook) {
+        OpenFishCatchEvent event = new OpenFishCatchEvent(
+                player,
+                caught.species().name(),
+                caught.displayName(),
+                caught.weightKg(),
+                caught.lengthCm(),
+                caught.spotId(),
+                caught.spotName(),
+                caught.species().tier(),
+                caught.sizeTier().name(),
+                caught.catchTier().name(),
+                caught.legendary(),
+                multiHook
+        );
+        Bukkit.getPluginManager().callEvent(event);
+        return event.isCancelled();
     }
 
     /**
@@ -541,9 +571,21 @@ public final class FishingListener implements Listener {
             Location splash = hookLocation.clone().add(0, 0.25, 0);
             world.spawnParticle(Particle.SPLASH, splash, 14, 0.4, 0.3, 0.4, 0.0);
             world.spawnParticle(Particle.BUBBLE, splash, 8, 0.3, 0.2, 0.3, 0.0);
-            if (caught.catchTier() == CatchTier.OUTSTANDING) {
+            if (caught.catchTier() == CatchTier.GREAT) {
+                world.spawnParticle(Particle.CLOUD, player.getLocation().add(0, 1.0, 0),
+                        6, 0.25, 0.25, 0.25, 0.01);
+            } else if (caught.catchTier() == CatchTier.OUTSTANDING) {
                 world.spawnParticle(Particle.FIREWORK, player.getLocation().add(0, 1.0, 0),
                         18, 0.4, 0.5, 0.4, 0.05);
+            }
+            if (caught.sizeTier() == SizeTier.HUGE || caught.sizeTier() == SizeTier.TROPHY) {
+                world.spawnParticle(Particle.CRIT, player.getLocation().add(0, 1.0, 0),
+                        caught.sizeTier() == SizeTier.TROPHY ? 20 : 10,
+                        0.35, 0.45, 0.35, 0.05);
+            }
+            if (caught.legendary()) {
+                world.spawnParticle(Particle.HEART, player.getLocation().add(0, 1.4, 0),
+                        8, 0.35, 0.25, 0.35, 0.0);
             }
         }
 

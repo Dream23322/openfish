@@ -47,6 +47,9 @@ fishing:
   # autorod area. Outside the area the fish still restores hunger. With no area
   # saved, every fish still grants Regeneration.
   regen-only-in-autorod: true
+  # Trophy-sized and legendary fish normally expire like any other catch. Set
+  # true to keep them in inventories so players can collect or show them.
+  keep-trophy-catches: false
   # Chance that a catch is junk instead of a fish. Junk is worth coins, and
   # coins buy rod levels and bait.
   junk-chance: 0.15

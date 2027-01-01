@@ -132,4 +132,24 @@ public final class FishItemFactory {
                 .get(caughtKey, PersistentDataType.LONG);
         return caughtAt == null ? -1L : caughtAt;
     }
+
+    /** True for a Trophy-sized or legendary fish that a server may choose to keep. */
+    public boolean isKeepsake(ItemStack stack) {
+        if (!isCustomFish(stack)) {
+            return false;
+        }
+        if (special(stack) != null) {
+            return true;
+        }
+        FishSpecies species = species(stack);
+        if (species == null) {
+            return false;
+        }
+        double span = species.maxKg() - species.minKg();
+        if (span <= 0) {
+            return true;
+        }
+        double percentile = (weightKg(stack) - species.minKg()) / span;
+        return SizeTier.fromPercentile(Math.max(0.0, Math.min(1.0, percentile))) == SizeTier.TROPHY;
+    }
 }

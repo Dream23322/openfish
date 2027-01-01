@@ -110,6 +110,9 @@ public final class FishExpiry {
             if (!items.isCustomFish(stack)) {
                 continue;
             }
+            if (plugin.config().keepTrophyCatches() && items.isKeepsake(stack)) {
+                continue;
+            }
             long caughtAt = items.caughtAt(stack);
             if (caughtAt < 0 || now - caughtAt < lifetimeMs) {
                 continue;
