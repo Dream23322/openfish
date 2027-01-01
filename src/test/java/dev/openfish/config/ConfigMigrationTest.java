@@ -395,6 +395,65 @@ class ConfigMigrationTest {
     }
 
     @Test
+    void stockGradientMessagesBecomeTheFlatBundledDefaults()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.prefix",
+                "<gradient:#7dd3fc:#38bdf8><bold>OPENFISH</bold></gradient> <dark_gray>»");
+        config.set("messages.legendary-catch",
+                "<gradient:#fbbf24:#f97316><bold>LEGENDARY FIND!</bold></gradient>"
+                        + " <gray>You found <white><fish></white>!");
+        config.set("messages.title-rank-up",
+                "<gradient:#fbbf24:#f97316><bold>RANK UP</bold></gradient>");
+        config.set("messages.prestige-done",
+                "<gradient:#fbbf24:#f97316><bold>PRESTIGE <prestige></bold></gradient>"
+                        + " <gold><stars></gold> <gray>Back to level 1 with <gold><coins></gold> coins"
+                        + " and <green>+<bonus>% catch XP</green>. You now get <green>+<enchant-points>"
+                        + " bonus enchant points</green> and enchants can reach level"
+                        + " <green><max-enchant></green>. Levels need <step>% more XP,"
+                        + " and your catches earn <bonus>% more XP.");
+        config.set("messages.title-prestige",
+                "<gradient:#fbbf24:#f97316><bold>PRESTIGE!</bold></gradient>");
+        config.set("messages.title-quest-complete",
+                "<gradient:#fbbf24:#34d399><bold>QUEST COMPLETE</bold></gradient>");
+        config.set("messages.boss-bar-rank-up",
+                "<gradient:#fbbf24:#f97316><bold><rank></bold></gradient>"
+                        + " <dark_gray>|</dark_gray> <white>LEVEL <level>");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        List<String> notes = ConfigMigrations.apply(config);
+        YamlConfiguration defaults = bundledDefaults();
+
+        for (String path : List.of("messages.prefix", "messages.legendary-catch",
+                "messages.title-rank-up", "messages.prestige-done", "messages.title-prestige",
+                "messages.title-quest-complete", "messages.boss-bar-rank-up")) {
+            assertEquals(defaults.getString(path), config.getString(path), path);
+            assertFalse(config.getString(path).contains("<gradient"), path);
+        }
+        assertTrue(notes.stream().anyMatch(note -> note.contains("gradients")),
+                "the gradient cleanup must be visible in the log: " + notes);
+    }
+
+    @Test
+    void aCustomMessageWithAStockGradientHeadingKeepsItsWording()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.legendary-catch",
+                "<gradient:#fbbf24:#f97316><bold>LEGENDARY FIND!</bold></gradient>"
+                        + " <gray>Custom line for <fish>.");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        List<String> notes = ConfigMigrations.apply(config);
+
+        assertEquals("<gold><bold>LEGENDARY FIND!</bold></gold> <gray>Custom line for <fish>.",
+                config.getString("messages.legendary-catch"),
+                "only the gradient heading may change; the custom body must survive");
+        assertTrue(notes.stream().anyMatch(note -> note.contains("gradients")), notes.toString());
+    }
+
+    @Test
     void anEditedPrestigeDoneMessageIsKept() throws IOException, InvalidConfigurationException {
         YamlConfiguration config = new YamlConfiguration();
         config.set("messages.prestige-done", "<gold>Prestige <prestige>! Ready for another climb?");

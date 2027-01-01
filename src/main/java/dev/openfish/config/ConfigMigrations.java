@@ -116,6 +116,7 @@ public final class ConfigMigrations {
         migrateLevelUpMessages(config, notes);
         migratePrestigeReadyMessage(config, notes);
         migratePrestigeDoneMessage(config, notes);
+        migrateGradientMessages(config, notes);
         return notes;
     }
 
@@ -232,6 +233,49 @@ public final class ConfigMigrations {
                 List.of(OLD_PRESTIGE_DONE_MARKER))) {
             notes.add("Updated messages.prestige-done with the boosted prestige wording.");
         }
+    }
+
+    /**
+     * Flattens stock gradient headings to the bundled Hypixel-style colours.
+     * Only the exact old heading is replaced, so a server's own wording in the
+     * rest of the message survives. A stock message becomes the bundled text.
+     */
+    private static void migrateGradientMessages(FileConfiguration config, List<String> notes) {
+        boolean changed = false;
+        changed |= replaceGradientHeading(config, "messages.prefix",
+                "<gradient:#7dd3fc:#38bdf8><bold>OPENFISH</bold></gradient>",
+                "<aqua><bold>OPENFISH</bold></aqua>");
+        changed |= replaceGradientHeading(config, "messages.legendary-catch",
+                "<gradient:#fbbf24:#f97316><bold>LEGENDARY FIND!</bold></gradient>",
+                "<gold><bold>LEGENDARY FIND!</bold></gold>");
+        changed |= replaceGradientHeading(config, "messages.title-rank-up",
+                "<gradient:#fbbf24:#f97316><bold>RANK UP</bold></gradient>",
+                "<gold><bold>RANK UP</bold></gold>");
+        changed |= replaceGradientHeading(config, "messages.prestige-done",
+                "<gradient:#fbbf24:#f97316><bold>PRESTIGE <prestige></bold></gradient>",
+                "<gold><bold>PRESTIGE <prestige></bold></gold>");
+        changed |= replaceGradientHeading(config, "messages.title-prestige",
+                "<gradient:#fbbf24:#f97316><bold>PRESTIGE!</bold></gradient>",
+                "<gold><bold>PRESTIGE!</bold></gold>");
+        changed |= replaceGradientHeading(config, "messages.title-quest-complete",
+                "<gradient:#fbbf24:#34d399><bold>QUEST COMPLETE</bold></gradient>",
+                "<gold><bold>QUEST COMPLETE</bold></gold>");
+        changed |= replaceGradientHeading(config, "messages.boss-bar-rank-up",
+                "<gradient:#fbbf24:#f97316><bold><rank></bold></gradient>",
+                "<gold><bold><rank></bold></gold>");
+        if (changed) {
+            notes.add("Removed gradients from the stock OpenFish messages.");
+        }
+    }
+
+    private static boolean replaceGradientHeading(FileConfiguration config, String path,
+                                                  String oldHeading, String newHeading) {
+        String current = config.getString(path);
+        if (current == null || !current.contains(oldHeading)) {
+            return false;
+        }
+        config.set(path, current.replace(oldHeading, newHeading));
+        return true;
     }
 
     /**

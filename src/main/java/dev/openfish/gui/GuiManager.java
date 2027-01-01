@@ -116,7 +116,7 @@ public final class GuiManager {
         plugin.achievements().check(player);
         GuiHolder holder = new GuiHolder(GuiType.MAIN, "");
         Inventory inventory = base(holder, 54,
-                "<gradient:#38bdf8:#0ea5e9><bold>OpenFish</bold></gradient> <dark_gray>» <gray>Menu");
+                "<aqua><bold>OpenFish</bold></aqua> <dark_gray>» <gray>Menu");
 
         int spots = plugin.spots().count();
         int volume = plugin.spots().all().stream().mapToInt(Spot::volume).sum();
@@ -127,7 +127,7 @@ public final class GuiManager {
                 ? "<dark_gray>—" : "<white>" + Fmt.kg(stats.biggest().weightKg());
 
         inventory.setItem(4, items.build(Material.FISHING_ROD,
-                "<gradient:#7dd3fc:#38bdf8><bold>OpenFish</bold></gradient>",
+                "<aqua><bold>OpenFish</bold></aqua>",
                 List.of(
                         "<dark_gray><strikethrough>                          </strikethrough>",
                         "<gray>Fishing spots: <white>" + spots,
@@ -157,7 +157,7 @@ public final class GuiManager {
         RodRank mainRank = RodRank.forLevel(rod.level(), rod.maxLevel());
         RodManager.Unlock mainNext = plugin.rods().nextUnlock(rod.level(), rod.prestige());
         inventory.setItem(20, items.build(Material.EXPERIENCE_BOTTLE,
-                "<gradient:#38bdf8:#a855f7><bold>Progression Tree</bold></gradient>",
+                "<aqua><bold>Progression Tree</bold></aqua>",
                 List.of(
                         "<dark_gray><strikethrough>                          </strikethrough>",
                         "<gray>Level: <white>" + rod.level() + "</white>/<white>" + rod.maxLevel()
@@ -346,7 +346,7 @@ public final class GuiManager {
         boolean owned = plugin.rods().hasCustomRod(player);
         GuiHolder holder = new GuiHolder(GuiType.ROD, "");
         Inventory inventory = base(holder, 54,
-                "<gradient:#38bdf8:#0ea5e9><bold>Custom Rod</bold></gradient> <dark_gray>» <gray>Level "
+                "<aqua><bold>Custom Rod</bold></aqua> <dark_gray>» <gray>Level "
                         + rod.level());
 
         List<String> info = new ArrayList<>();
@@ -656,7 +656,7 @@ public final class GuiManager {
         int safePage = Math.max(1, Math.min(pages, page));
         GuiHolder holder = new GuiHolder(GuiType.SPOTS, Integer.toString(safePage));
         Inventory inventory = base(holder, 54,
-                "<gradient:#38bdf8:#0ea5e9><bold>Fishing Spots</bold></gradient> <dark_gray>» <gray>" + safePage + "/" + pages);
+                "<aqua><bold>Fishing Spots</bold></aqua> <dark_gray>» <gray>" + safePage + "/" + pages);
 
         inventory.setItem(4, items.build(Material.WATER_BUCKET,
                 "<aqua><bold>Fishing Spots</bold></aqua>",
@@ -735,7 +735,7 @@ public final class GuiManager {
         }
         GuiHolder holder = new GuiHolder(GuiType.SPOT, spot.id());
         Inventory inventory = base(holder, 54,
-                "<gradient:#38bdf8:#0ea5e9><bold>" + spot.name() + "</bold></gradient>");
+                "<aqua><bold>" + spot.name() + "</bold></aqua>");
 
         inventory.setItem(4, items.build(Material.WATER_BUCKET,
                 "<aqua><bold>" + spot.name() + "</bold></aqua>",
@@ -910,7 +910,7 @@ public final class GuiManager {
 
         GuiHolder holder = new GuiHolder(GuiType.PROGRESSION, "");
         Inventory inventory = base(holder, 54,
-                "<gradient:#38bdf8:#a855f7><bold>Progression Tree</bold></gradient> <dark_gray>» <gray>Level "
+                "<aqua><bold>Progression Tree</bold></aqua> <dark_gray>» <gray>Level "
                         + level + (prestige > 0 ? " " + rod.prestigeStars() : ""));
 
         // Root: the current journey and the next goal.
@@ -937,7 +937,7 @@ public final class GuiManager {
             journey.add("<gold><bold>Maximum level reached</bold></gold>");
         }
         inventory.setItem(13, items.build(Material.NETHER_STAR,
-                "<gradient:#7dd3fc:#a855f7><bold>Fishing Journey</bold></gradient>",
+                "<gold><bold>Fishing Journey</bold></gold>",
                 journey, null, null, false));
 
         // Branch headers: the root connects to the side branches with lines.
@@ -1101,7 +1101,7 @@ public final class GuiManager {
                 + "</white>/<white>" + rod.enchantPoints());
         enchantLore.add("<yellow>Click to open the rod menu!");
         inventory.setItem(31, items.build(Material.ENCHANTED_BOOK,
-                "<gradient:#38bdf8:#a855f7><bold>Fishing Enchants</bold></gradient>",
+                "<aqua><bold>Fishing Enchants</bold></aqua>",
                 enchantLore, "main-rod", null, availablePoints > 0));
 
         int maxPrestige = plugin.rods().maxPrestige();
@@ -1269,7 +1269,7 @@ public final class GuiManager {
     public void openStats(Player player, PlayerStats stats) {
         GuiHolder holder = new GuiHolder(GuiType.STATS, stats.uuid().toString());
         Inventory inventory = base(holder, 54,
-                "<gradient:#38bdf8:#0ea5e9><bold>Fishing Stats</bold></gradient> <dark_gray>» <white>" + stats.name());
+                "<aqua><bold>Fishing Stats</bold></aqua> <dark_gray>» <white>" + stats.name());
 
         inventory.setItem(4, items.build(Material.COD,
                 "<aqua><bold>" + stats.name() + "</bold></aqua>",
@@ -1342,7 +1342,7 @@ public final class GuiManager {
         int safeTier = Math.max(1, Math.min(Bait.MAX_FISH_TIER, tier));
         GuiHolder holder = new GuiHolder(GuiType.COLLECTION, Integer.toString(safeTier));
         Inventory inventory = base(holder, 54,
-                "<gradient:#22c55e:#38bdf8><bold>Fishing Log</bold></gradient> <dark_gray>» <gray>Tier "
+                "<green><bold>Fishing Log</bold></green> <dark_gray>» <gray>Tier "
                         + safeTier);
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         int unique = plugin.collection().uniqueCount(stats);
@@ -1423,7 +1423,7 @@ public final class GuiManager {
 
         GuiHolder holder = new GuiHolder(GuiType.QUESTS, "");
         Inventory inventory = base(holder, 54,
-                "<gradient:#fbbf24:#34d399><bold>Fishing Quests</bold></gradient> <dark_gray>» <gray>"
+                "<gold><bold>Fishing Quests</bold></gold> <dark_gray>» <gray>"
                         + done + "/" + active.size());
 
         inventory.setItem(4, items.build(Material.CLOCK,
@@ -1502,7 +1502,7 @@ public final class GuiManager {
 
         GuiHolder holder = new GuiHolder(GuiType.ACHIEVEMENTS, "");
         Inventory inventory = base(holder, 54,
-                "<gradient:#fbbf24:#f97316><bold>Achievements</bold></gradient> <dark_gray>» <gray>"
+                "<gold><bold>Achievements</bold></gold> <dark_gray>» <gray>"
                         + unlocked + "/" + total);
 
         inventory.setItem(4, items.build(Material.NETHER_STAR,
@@ -1558,7 +1558,7 @@ public final class GuiManager {
 
         GuiHolder holder = new GuiHolder(GuiType.HISTORY, Integer.toString(safePage));
         Inventory inventory = base(holder, 54,
-                "<gradient:#38bdf8:#0ea5e9><bold>Catch History</bold></gradient> <dark_gray>» <gray>"
+                "<aqua><bold>Catch History</bold></aqua> <dark_gray>» <gray>"
                         + safePage + "/" + pages);
 
         inventory.setItem(4, items.build(Material.WRITTEN_BOOK,
@@ -1662,7 +1662,7 @@ public final class GuiManager {
 
         GuiHolder holder = new GuiHolder(GuiType.TOP, mode.name() + ":" + safePage);
         Inventory inventory = base(holder, 54,
-                "<gradient:#38bdf8:#0ea5e9><bold>Top Fishers</bold></gradient> <dark_gray>» <gray>"
+                "<gold><bold>Top Fishers</bold></gold> <dark_gray>» <gray>"
                         + (mode == TopMode.BIGGEST ? "Biggest" : "Total"));
 
         TopMode other = mode == TopMode.BIGGEST ? TopMode.TOTAL : TopMode.BIGGEST;
@@ -1728,7 +1728,7 @@ public final class GuiManager {
 
         GuiHolder holder = new GuiHolder(GuiType.CONFIG, Integer.toString(safePage));
         Inventory inventory = base(holder, 54,
-                "<gradient:#38bdf8:#0ea5e9><bold>Configuration</bold></gradient> <dark_gray>» <gray>"
+                "<yellow><bold>Configuration</bold></yellow> <dark_gray>» <gray>"
                         + safePage + "/" + pages);
 
         inventory.setItem(4, items.build(Material.COMPARATOR,
@@ -1897,7 +1897,7 @@ public final class GuiManager {
         }
         GuiHolder holder = new GuiHolder(GuiType.OUTFIT, "colors");
         Inventory inventory = base(holder, 54,
-                "<gradient:#38bdf8:#a855f7><bold>Outfit Colors</bold></gradient> <dark_gray>» <gray>"
+                "<aqua><bold>Outfit Colors</bold></aqua> <dark_gray>» <gray>"
                         + plugin.outfits().unlockedColorCount(stats) + "/"
                         + OutfitColor.values().length);
         int unlocked = plugin.outfits().unlockedColorCount(stats);
@@ -1938,7 +1938,7 @@ public final class GuiManager {
         }
         GuiHolder holder = new GuiHolder(GuiType.OUTFIT, "trims");
         Inventory inventory = base(holder, 54,
-                "<gradient:#38bdf8:#a855f7><bold>Outfit Trims</bold></gradient> <dark_gray>» <gray>"
+                "<aqua><bold>Outfit Trims</bold></aqua> <dark_gray>» <gray>"
                         + stats.ownedTrims().size() + "/" + OutfitTrim.values().length);
         OutfitTrim[] trims = OutfitTrim.values();
         for (int index = 0; index < trims.length; index++) {
@@ -2069,7 +2069,7 @@ public final class GuiManager {
     public void sendHelp(CommandSender sender) {
         boolean admin = sender.hasPermission("openfish.admin");
         plugin.messages().sendRaw(sender, "<dark_gray><strikethrough>                                        </strikethrough>");
-        plugin.messages().sendRaw(sender, "<gradient:#7dd3fc:#38bdf8><bold>OpenFish</bold></gradient> <dark_gray>v" + plugin.getDescription().getVersion());
+        plugin.messages().sendRaw(sender, "<aqua><bold>OpenFish</bold></aqua> <dark_gray>v" + plugin.getDescription().getVersion());
         if (admin) {
             plugin.messages().sendRaw(sender, "<yellow>/openfish create <gray>[radius=5] [shape=circle|sphere|square|cube] [name=slug]");
             plugin.messages().sendRaw(sender, "<yellow>/openfish list <gray>[page] <dark_gray>| <yellow>/openfish tp <gray><spot>");
