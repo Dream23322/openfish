@@ -1,0 +1,136 @@
+# Subsystem reference
+
+Short map of ownership and invariants. When details matter, read the class
+Javadoc and its tests — they are kept current with the code.
+
+## Rods and progression (`rod/`)
+
+- `RodManager` owns XP curve, levels 1–200 (ranks via `RodRank`), level caps,
+  bait gates, enchant points/caps, prestige, custom name/lore, rod items and
+  all `OpenFishApi` methods.
+- XP needed per level starts at `rods.xp-per-level` and widens by
+  `rods.xp-step-per-level`. Prestige multiplies both the curve per level
+  (`rods.prestige-xp-step`, default 0.10) and catch XP
+  (`rods.prestige-xp-bonus`, default 0.25), plus grants bonus enchant points
+  (`rods.prestige-enchant-points`, default 5), raises effective enchant cap
+  (`rods.prestige-enchant-level`, default 2), and pays `rods.prestige-reward-coins`
+  (default 10000) after clearing coins. Defaults are intentionally tuned so the
+  catch bonus outpaces the longer curve.
+- `reconcileRodLevel` re-renders owned rods whenever their item level differs
+  from the level stored XP grants (in either direction) when `rods.auto-upgrade`
+  is on.
+- Four enchants: Lure, Luck of the Sea, Weight and Multi-Hook (unlocks after
+  prestige 1). Enchant budget is validated against stored XP and prestige; excess
+  enchants are repaired/reset (`repairExcessEnchants`).
+- Bait levels 1–8: 1–5 cover regular tiers 1–10 (two tiers per level); 6–8 are
+  abyssal bait for tiers 11–15, gated by `rods.abyssal-unlock-level` (100).
+- `CustomRodItemFactory` renders rod items from `CustomRodView`; ownership is in
+  PDC and enforced in listeners/API.
+- `RodManager#load()` also runs the one-time XP-curve migration for stored
+  version 1.
+
+## Fishing and catches (`fishing/`)
+
+- `FishSpecies`: definitions, spawn weights, size ranges, tiers (1–15 including
+  abyssal species); `SpecialFish` covers legendary Nemo/Dory; `Bait` maps bait
+  to tiers.
+- `CatchRoller`: percentile size roll biased by quality, Luck, rain, open water,
+  kelp/seagrass; catch rating tiers; Lure tuning from streak/lure level; junk
+  rolls; legendary chance.
+- `FishingListener`: all Bukkit event handling for casting/reeling, catch
+  delivery, item expiration/pickup, junk selling, fish eating, GUI item guards.
+- `FishItemFactory` / `JunkItemFactory`: build PDC-tagged items.
+- `CatchRecord`, `SpeciesRecord`, `PlayerStats` hold history/records/species.
+
+## Quests (`quest/`)
+
+- Deterministic daily/weekly boards derive from UTC epoch date/week; quest id
+  includes the period. Stored per player in `PlayerStats` / `quest_progress`.
+- Targets and rewards scale by rod level for each player:
+  `quests.target-scale-per-level` (default 0.025) and
+  `quests.reward-scale-per-level` (default 0.05). Tier and weight thresholds
+  stay fixed.
+- `QuestManager.trackCatch` snapshots both multipliers once at the start of a
+  catch so all quests completed by that catch use the same level, and the
+  completion message/target uses the pre-payout description even if quest XP
+  levels the player up. A completed quest stays completed at the new target.
+- `progressCount` caps display progress at the current target and shows full
+  when completed; `description`, `target`, `rewardCoins`, `rewardXp` each have
+  stat-aware overloads. The no-stats overloads return level-1 base values.
+
+## Prestige outfit (`outfit/`)
+
+- Unlocks at prestige 1 (four leather pieces). Every prestige unlocks one color
+  from `OutfitColor` (10 colors, index `prestige - 1`) and announces it.
+- `OutfitTrim`: 12 vanilla trim patterns, 600 coins each.
+- `OutfitMaterial`: 11 vanilla trim materials, 600 coins each.
+- Keeping a trim and material are separate purchases; armor shows a trim only
+  when both are selected. `OutfitItemFactory` renders color/name/lore/trim.
+- `OutfitTrim.legacyMaterial()` preserves pre-v4 value mapping for
+  `StatsStore` migration only.
+- `OutfitManager` handles buying/selecting, `GuiManager` builds the outfit
+  editor/store/menus, `GuiListener` dispatches `outfit-*` actions.
+- Per-player fields on `PlayerStats`: `outfitColor`, `outfitTrim`,
+  `outfitMaterial`, `ownedTrims`, `ownedMaterials`.
+
+## Spots (`spot/`)
+
+- `SpotBuilder` flood-fills water or builds radius/shape volumes, enforcing
+  `maxVolume`/config bounds; `Spot` stores level (caps fish tiers alongside
+  bait) and quality (biases size roll), enabled state and cells.
+- `SpotManager` commands/lookup/persistence; `SpotStore` SQL or legacy YAML
+  import. `ToxicWater` applies hazard inside toxic spots.
+- Admins edit level/quality from the spot GUI screen (`GuiListener` chat input).
+
+## Autorod (`autorod/`)
+
+- Zones saved as `areas` in `autorod.yml` (legacy single-zone supported).
+- `Combat` timestamps only real combat damage; environmental damage and toxic
+  water do not count. After `combat.out-of-combat-seconds` out of combat,
+  `AutorodManager` gives the player's custom rod in a zone.
+- Leaving a zone strips OpenFish rods/fish from inventory; full inventory never
+  drops items. `fishing.regen-only-in-autorod` gates fish Regeneration.
+
+## Achievements & collection (`achievements/`, `collection/`)
+
+- `Achievement` enum catalog; `AchievementManager.check` idempotent, called on
+  catches, upgrades/API XP changes, and when opening the menu.
+- `CollectionManager.record` updates species records/bests, pays first-catch and
+  tier-completion coins, respects `collection.enabled`.
+
+## Leaderboards (`leaderboard/`)
+
+- `LeaderboardManager` stores boards in SQL, renders a `TextDisplay` entity per
+  board plus per-viewer copies for cycling types on left-click; refreshed on
+  timer (`leaderboards.refresh-seconds`), entries `stats.leaderboard-size`.
+- Types: best streak, level, biggest, total (`LeaderboardType`).
+
+## Anticheat (`anticheat/`)
+
+- `AutoFishDetector`: rolling window of cast/reel cycles; flags thin timing
+  variance; alerts go to console and opted-in `openfish.alerts` players; strike
+  bar; optional `punish-command` after `anticheat.strikes`.
+- `AfkDetector`: counts kicks, optional `afk-punish-command`.
+- The alert line is fixed in code (not configurable); retired
+  `messages.anticheat-alert` is removed by migration.
+
+## Feedback (`feedback/`)
+
+- `ProgressionBarModel` pure calculations; `ProgressionBarManager` draws a boss
+  bar per player, disables rendering safely if unsupported.
+
+## Text, sounds, formatting (`util/`)
+
+- `Text.parse` wraps MiniMessage and removes italics; `Text.flattenGradients`
+  collapses `gradient`/`transition` to first colour and `rainbow` to gold.
+- `Messages` loads `messages.*` keys, substitutes `<placeholder>` strings and
+  adds shared prefix for chat.
+- `Fmt` formats coins/numbers/weights; `Perms` defines/checks permission nodes;
+  `Sounds`/`UiSound` play feedback.
+
+## Config sections (`src/main/resources/config.yml`)
+
+`database`, `combat`, `fishing`, `sizes`, `spots`, `gui`, `stats`,
+`leaderboards`, `sounds`, `anticheat`, `autorod`, `rods`, `outfit`, `feedback`,
+`collection`, `quests`, `messages`. Typed accessors and clamps live in
+`OpenFishConfig`; `/openfish config` exposes registered keys with validation.
