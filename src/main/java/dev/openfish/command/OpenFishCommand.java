@@ -142,6 +142,14 @@ public final class OpenFishCommand {
                 .then(Commands.literal("quests")
                         .executes(this::quests)
                         .then(Commands.literal("reroll").executes(this::questsReroll)))
+                .then(Commands.literal("contest").requires(this::isAdmin)
+                        .executes(this::contestStatus)
+                        .then(Commands.literal("start")
+                                .executes(this::contestStartDefault)
+                                .then(Commands.argument("seconds", IntegerArgumentType.integer(10, 3600))
+                                        .executes(this::contestStartSeconds)))
+                        .then(Commands.literal("stop").executes(this::contestStop))
+                        .then(Commands.literal("status").executes(this::contestStatus)))
                 .then(Commands.literal("spot")
                         .executes(this::spotInfoHere)
                         .then(Commands.argument("spot", StringArgumentType.word())
@@ -1436,6 +1444,31 @@ public final class OpenFishCommand {
         }
         play(sender, UiSound.ERROR);
         return 0;
+    }
+
+    private int contestStartDefault(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        return plugin.contests().start(sender) ? Command.SINGLE_SUCCESS : 0;
+    }
+
+    private int contestStartSeconds(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        int seconds = IntegerArgumentType.getInteger(context, "seconds");
+        return plugin.contests().start(sender, seconds) ? Command.SINGLE_SUCCESS : 0;
+    }
+
+    private int contestStop(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        return plugin.contests().stop(sender) ? Command.SINGLE_SUCCESS : 0;
+    }
+
+    private int contestStatus(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        plugin.contests().sendStatus(sender);
+        if (plugin.contests().isRunning()) {
+            plugin.messages().send(sender, "contest-status-footer", Map.of());
+        }
+        return Command.SINGLE_SUCCESS;
     }
 
     private int rodList(CommandContext<CommandSourceStack> context) {

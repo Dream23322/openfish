@@ -80,6 +80,11 @@ public final class OpenFishConfig {
         bool("sounds.enabled", true, "Play OpenFish sounds.");
         decimal("sounds.volume", 0.7, 0, 1, "Sound volume.");
 
+        bool("contest.enabled", true, "Allow admins to run a timed /openfish contest.");
+        integer("contest.default-seconds", 300, 10, 3600, "Contest length when /openfish contest start has no seconds argument.");
+        integer("contest.reward-coins", 1000, 0, 10000000, "Coins paid to the contest winner.");
+        integer("contest.reward-xp", 1000, 0, 1000000, "Fishing XP paid to the contest winner.");
+
         bool("anticheat.debug", false, "Log AutoFish cast/reel measurements while tuning thresholds.");
         integer("anticheat.min-catches", 8, 3, 20, "Consistent cast/reel cycles needed before an AutoFish check can alert.");
         integer("anticheat.sample-size", 15, 3, 30, "Rolling window of recent cast/reel cycles kept for both AutoFish checks.");
@@ -507,6 +512,22 @@ public final class OpenFishConfig {
 
     public double soundVolume() {
         return clamp(raw().getDouble("sounds.volume", 0.7), 0, 1);
+    }
+
+    public boolean contestEnabled() {
+        return raw().getBoolean("contest.enabled", true);
+    }
+
+    public int contestDefaultSeconds() {
+        return clamp(raw().getInt("contest.default-seconds", 300), 10, 3600);
+    }
+
+    public long contestRewardCoins() {
+        return clamp(raw().getInt("contest.reward-coins", 1000), 0, 10000000);
+    }
+
+    public long contestRewardXp() {
+        return clamp(raw().getInt("contest.reward-xp", 1000), 0, 1000000);
     }
 
     public int autoFishMinCatches() {

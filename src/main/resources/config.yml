@@ -120,6 +120,13 @@ sounds:
   enabled: true
   volume: 0.7
 
+contest:
+  # Optional admin-run fishing contest: /openfish contest start [seconds].
+  enabled: true
+  default-seconds: 300
+  reward-coins: 1000
+  reward-xp: 1000
+
 anticheat:
   # Two checks run on completed cast/reel cycles. AutoFish (Cast) compares the
   # recast delay (reel to next cast) and AutoFish (Reel) compares the
@@ -566,3 +573,13 @@ messages:
   rod-given-other: "<green>Gave <white><player></white> a custom rod."
   rod-xp-given: "<green>Gave <white><player></white> <aqua><amount></aqua> fishing XP; now <white><xp></white>."
   rod-xp-set: "<green>Set <white><player></white>'s fishing XP to <aqua><xp></aqua>."
+  contest-disabled: "<gray>Fishing contests are turned off on this server."
+  contest-running: "<red>A fishing contest is already running. Stop it first with <white>/openfish contest stop</white>."
+  contest-none: "<gray>No fishing contest is running right now."
+  contest-started: "<gold><bold>FISHING CONTEST</bold></gold> <gray>started by <white><player></white> for <white><seconds></white>s. Most fish caught wins <gold><coins></gold> coins and <aqua><xp></aqua> XP!"
+  contest-finished: "<gold><bold>CONTEST OVER</bold></gold> <white><player></white> caught the most fish: <white><fish></white> fish <dark_gray>(<weight>)</dark_gray>. Prize: <gold><coins></gold> coins and <aqua><xp></aqua> XP."
+  contest-finished-empty: "<gold><bold>CONTEST OVER</bold></gold> <gray>Nobody caught a fish this time."
+  contest-status-header: "<gold><bold>Fishing Contest</bold></gold> <dark_gray>| <gray>Time left: <white><time></white> <dark_gray>| <gray>Fish: <white><fish> <dark_gray>| <gray>Anglers: <white><players>"
+  contest-status-empty: "<gray>No catches yet. Go fish!"
+  contest-status-entry: "<gray><rank>. <white><player></white> <dark_gray>- <white><fish></white> fish <dark_gray>(<weight>)"
+  contest-status-footer: "<dark_gray>Use <white>/openfish contest stop</white> to end early."

@@ -246,6 +246,7 @@ public final class FishingListener implements Listener {
             itemEntity.remove();
             return;
         }
+        plugin.contests().recordCatch(player, caught);
         ItemStack custom = itemFactory.create(caught);
         setCatchItem(event, player, itemEntity, custom, hookLocation);
 
@@ -299,6 +300,7 @@ public final class FishingListener implements Listener {
         if (fireCatchEvent(player, second, true)) {
             return;
         }
+        plugin.contests().recordCatch(player, second);
         ItemStack item = itemFactory.create(second);
         Map<Integer, ItemStack> leftovers = player.getInventory().addItem(item);
         if (!leftovers.isEmpty()) {

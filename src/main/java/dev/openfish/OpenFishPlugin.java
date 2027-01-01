@@ -11,6 +11,7 @@ import dev.openfish.command.OpenFishCommand;
 import dev.openfish.config.ConfigMigrations;
 import dev.openfish.config.Messages;
 import dev.openfish.config.OpenFishConfig;
+import dev.openfish.contest.ContestManager;
 import dev.openfish.db.Database;
 import dev.openfish.fishing.FishExpiry;
 import dev.openfish.fishing.FishingListener;
@@ -60,6 +61,7 @@ public class OpenFishPlugin extends JavaPlugin {
     private AfkDetector afk;
     private GuiManager gui;
     private QuestManager quests;
+    private ContestManager contests;
 
     @Override
     public void onEnable() {
@@ -112,6 +114,7 @@ public class OpenFishPlugin extends JavaPlugin {
         autoFish = new AutoFishDetector(this);
         afk = new AfkDetector(this);
         afk.startTask();
+        contests = new ContestManager(this);
 
         gui = new GuiManager(this);
         getServer().getPluginManager().registerEvents(new FishingListener(this, fishItems), this);
@@ -184,6 +187,9 @@ public class OpenFishPlugin extends JavaPlugin {
             // Boss bars live on the client. Hiding them here keeps a reload from
             // leaving a bar owned by the discarded classloader on screen.
             progressionBars.hideAll();
+        }
+        if (contests != null) {
+            contests.shutdown();
         }
         if (gui != null) {
             gui.closeOpenMenus();
@@ -283,6 +289,10 @@ public class OpenFishPlugin extends JavaPlugin {
 
     public QuestManager quests() {
         return quests;
+    }
+
+    public ContestManager contests() {
+        return contests;
     }
 
 }
