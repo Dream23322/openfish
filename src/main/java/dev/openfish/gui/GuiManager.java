@@ -296,10 +296,10 @@ public final class GuiManager {
             questLore.add("<gray>Completed: <white>" + questsDone + "</white>/<white>" + questsTotal);
             questLore.add("<gray>Lifetime: <white>" + questStats.questsCompleted());
             if (nextQuest != null) {
-                PlayerStats.QuestState state = plugin.quests().progress(questStats, nextQuest);
-                questLore.add("<gray>Next: <white>" + plugin.quests().description(nextQuest));
-                questLore.add("<gray>Progress: <white>" + state.progress() + "</white>/<white>"
-                        + nextQuest.target());
+                questLore.add("<gray>Next: <white>" + plugin.quests().description(nextQuest, questStats));
+                questLore.add("<gray>Progress: <white>"
+                        + plugin.quests().progressCount(questStats, nextQuest) + "</white>/<white>"
+                        + plugin.quests().target(nextQuest, questStats));
             } else {
                 questLore.add("<green>Every quest is done!");
             }
@@ -417,9 +417,9 @@ public final class GuiManager {
                     + "</white>/<white>" + questsTotal + "</white> <gray>done");
             Quest nextQuest = plugin.quests().nextUnfinished(questStats);
             if (nextQuest != null) {
-                PlayerStats.QuestState state = plugin.quests().progress(questStats, nextQuest);
-                info.add("<dark_gray>" + plugin.quests().description(nextQuest) + " <white>"
-                        + state.progress() + "/" + nextQuest.target());
+                info.add("<dark_gray>" + plugin.quests().description(nextQuest, questStats)
+                        + " <white>" + plugin.quests().progressCount(questStats, nextQuest)
+                        + "/" + plugin.quests().target(nextQuest, questStats));
             }
         }
         info.add("<gray>Name: " + (rod.customName().isBlank()
@@ -1441,6 +1441,7 @@ public final class GuiManager {
                         "<gray>Lifetime completed: <white>" + stats.questsCompleted(),
                         "<gray>Prestige: <gold>" + (rod.prestige() > 0
                                 ? rod.prestigeStars() + " (" + rod.prestige() + ")" : "0"),
+                        "<gray>Targets and rewards scale with your level.",
                         "<gray>New daily quests in <white>"
                                 + QuestManager.formatDuration(plugin.quests().secondsToRotation()),
                         "<dark_gray><strikethrough>                          </strikethrough>",
@@ -1460,22 +1461,24 @@ public final class GuiManager {
                     break;
                 }
                 PlayerStats.QuestState state = plugin.quests().progress(stats, quest);
+                int target = plugin.quests().target(quest, stats);
+                int progress = plugin.quests().progressCount(stats, quest);
                 List<String> lore = new ArrayList<>();
                 lore.add("<dark_gray><strikethrough>                          </strikethrough>");
                 lore.add("<gray>" + (quest.weekly() ? "Weekly" : "Daily") + " contract");
-                lore.add("<gray>Progress: <white>" + state.progress() + "</white>/<white>"
-                        + quest.target());
-                lore.add("<gray>" + Fmt.bar(state.progress(), quest.target(), 10) + " <white>"
+                lore.add("<gray>Progress: <white>" + progress + "</white>/<white>" + target);
+                lore.add("<gray>" + Fmt.bar(progress, target, 10) + " <white>"
                         + (int) Math.round(100.0 * Math.min(1.0,
-                        state.progress() / (double) quest.target())) + "%");
-                lore.add("<gray>Reward: <gold>" + Fmt.coins(plugin.quests().rewardCoins(quest))
-                        + "</gold> <aqua>+ " + Fmt.number(plugin.quests().rewardXp(quest)) + " XP");
+                        progress / (double) Math.max(1, target))) + "%");
+                lore.add("<gray>Reward: <gold>" + Fmt.coins(plugin.quests().rewardCoins(quest, stats))
+                        + "</gold> <aqua>+ " + Fmt.number(plugin.quests().rewardXp(quest, stats))
+                        + " XP");
                 lore.add("<dark_gray><strikethrough>                          </strikethrough>");
                 lore.add(state.completed() ? "<green><bold>Complete</bold>" : "<yellow>Keep fishing!");
                 inventory.setItem(CONTENT_SLOTS[index], items.build(
                         questMaterial(quest.type()),
                         (state.completed() ? "<green>" : "<white>") + "<bold>"
-                                + plugin.quests().description(quest) + "</bold>",
+                                + plugin.quests().description(quest, stats) + "</bold>",
                         lore, null, null, state.completed()));
                 index++;
             }

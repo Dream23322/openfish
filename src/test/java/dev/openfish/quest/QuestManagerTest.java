@@ -6,10 +6,12 @@ import dev.openfish.fishing.CatchTier;
 import dev.openfish.fishing.FishSpecies;
 import dev.openfish.fishing.SizeTier;
 import dev.openfish.stats.PlayerStats;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -200,6 +202,209 @@ class QuestManagerTest extends PluginTestBase {
         assertEquals(0.35, slowed / (double) full, 0.01);
         // Prestige still multiplies the slowed amount, not the old one.
         assertEquals(1.25, plugin.rods().withPrestigeBonus(slowed, 1) / (double) slowed, 0.02);
+    }
+
+    @Test
+    void questTargetsAndRewardsScaleWithLevel() {
+        plugin.getConfig().set("quests.daily-count", 1);
+        plugin.getConfig().set("quests.weekly-count", 1);
+        QuestManager quests = managerAt(20_000L);
+        PlayerMock player = angler();
+        PlayerStats stats = statsOf(player);
+        stats.setXp(plugin.rods().xpForLevel(10));
+        assertEquals(10, quests.level(stats));
+
+        Quest quest = quests.dailyQuests().get(0);
+        int expectedTarget = (int) Math.round(quest.target() * 1.225);
+        assertTrue(expectedTarget > quest.target(), "level 10 needs more catches than level 1");
+        assertEquals(expectedTarget, quests.target(quest, stats));
+        assertEquals(580L, quests.rewardCoins(quest, stats));
+        assertEquals(580L, quests.rewardXp(quest, stats));
+        assertTrue(quests.description(quest, stats).contains(Integer.toString(expectedTarget)));
+
+        Quest weekly = quests.weeklyQuests().get(0);
+        assertEquals(Math.round(weekly.target() * 1.225), quests.target(weekly, stats));
+        assertEquals(3_625L, quests.rewardCoins(weekly, stats));
+        assertEquals(3_625L, quests.rewardXp(weekly, stats));
+
+        long coins = stats.coins();
+        for (int index = 0; index < expectedTarget; index++) {
+            quests.trackCatch(player, catchOf(FishSpecies.COD, 1), 1);
+        }
+        assertTrue(quests.progress(stats, quest).completed());
+        assertEquals(expectedTarget, quests.progress(stats, quest).progress());
+        assertEquals(coins + 580L, stats.coins(), "the payout has to use the scaled reward");
+        assertEquals(1, stats.questsCompleted());
+    }
+
+    @Test
+    void progressFollowsTheTargetWhenThePlayerLevelsUp() {
+        plugin.getConfig().set("quests.daily-count", 1);
+        plugin.getConfig().set("quests.weekly-count", 0);
+        QuestManager quests = managerAt(20_000L);
+        PlayerMock player = angler();
+        PlayerStats stats = statsOf(player);
+        Quest quest = quests.active().get(0);
+
+        for (int index = 0; index < 5; index++) {
+            quests.trackCatch(player, catchOf(FishSpecies.COD, 1), 1);
+        }
+        assertEquals(5, quests.progress(stats, quest).progress());
+
+        stats.setXp(plugin.rods().xpForLevel(10));
+        int target = quests.target(quest, stats);
+        assertTrue(target > quest.target());
+        assertFalse(quests.progress(stats, quest).completed(), "the old progress must not finish a larger target");
+
+        for (int index = 5; index < target; index++) {
+            quests.trackCatch(player, catchOf(FishSpecies.COD, 1), 1);
+        }
+        assertTrue(quests.progress(stats, quest).completed());
+        assertEquals(target, quests.progress(stats, quest).progress());
+    }
+
+    @Test
+    void aCompletedQuestStaysCompleteAfterLevelUp() {
+        plugin.getConfig().set("quests.daily-count", 1);
+        plugin.getConfig().set("quests.weekly-count", 0);
+        QuestManager quests = managerAt(20_000L);
+        PlayerMock player = angler();
+        PlayerStats stats = statsOf(player);
+        Quest quest = quests.active().get(0);
+
+        for (int index = 0; index < quest.target(); index++) {
+            quests.trackCatch(player, catchOf(FishSpecies.COD, 1), 1);
+        }
+        long coins = stats.coins();
+        stats.setXp(plugin.rods().xpForLevel(10));
+        int target = quests.target(quest, stats);
+        assertTrue(target > quest.target());
+        assertTrue(quests.progress(stats, quest).completed());
+        assertEquals(target, quests.progressCount(stats, quest), "a complete quest shows a full bar");
+        assertEquals(0, quests.trackCatch(player, catchOf(FishSpecies.COD, 1), 1));
+        assertEquals(coins, stats.coins(), "leveling up must not reopen or repay a completed quest");
+    }
+
+    @Test
+    void aQuestCompletionMessageKeepsTheTargetBeforeQuestXpLevelsUp() {
+        plugin.getConfig().set("quests.target-scale-per-level", 0.1);
+        plugin.getConfig().set("quests.daily-count", 1);
+        plugin.getConfig().set("quests.weekly-count", 0);
+        QuestManager quests = managerAt(20_000L);
+        PlayerMock player = angler();
+        PlayerStats stats = statsOf(player);
+        stats.setXp(plugin.rods().xpForLevel(10) - 1);
+        assertEquals(9, quests.level(stats));
+        Quest quest = quests.active().get(0);
+        int oldTarget = quests.target(quest, stats);
+        String oldDescription = quests.description(quest, stats);
+
+        for (int index = 0; index < oldTarget - 1; index++) {
+            quests.trackCatch(player, catchOf(FishSpecies.COD, 1), 1);
+        }
+        while (player.nextComponentMessage() != null) {
+            // Drop any earlier output before the completion line is checked.
+        }
+        quests.trackCatch(player, catchOf(FishSpecies.COD, 1), 1);
+
+        assertEquals(10, quests.level(stats), "the quest XP has to level the player up");
+        int newTarget = quests.target(quest, stats);
+        assertNotEquals(oldTarget, newTarget, "the test needs a target that changes on level up");
+        String newDescription = quests.description(quest, stats);
+        boolean found = false;
+        var message = player.nextComponentMessage();
+        while (message != null) {
+            String plain = PlainTextComponentSerializer.plainText().serialize(message);
+            if (plain.contains("QUEST COMPLETE")) {
+                found = true;
+                assertTrue(plain.contains(oldDescription),
+                        "completion must name the target from before the payout, saw " + plain);
+                assertFalse(plain.contains(newDescription),
+                        "completion must not use the new level's target, saw " + plain);
+            }
+            message = player.nextComponentMessage();
+        }
+        assertTrue(found, "the completion line has to be sent");
+    }
+
+    @Test
+    void everyQuestOnOneCatchUsesTheScalingFromBeforeTheCatch() {
+        plugin.getConfig().set("quests.target-scale-per-level", 0.1);
+        plugin.getConfig().set("quests.daily-count", 3);
+        plugin.getConfig().set("quests.weekly-count", 1);
+        plugin.getConfig().set("rods.rank-reward-coins", 0);
+        QuestManager quests = managerAt(20_000L);
+        PlayerMock player = angler();
+        PlayerStats stats = statsOf(player);
+        stats.setXp(plugin.rods().xpForLevel(10) - 1);
+        double rewardScale = quests.rewardMultiplier(stats);
+        List<Quest> board = quests.active();
+        int[] oldTargets = new int[board.size()];
+        long expectedCoins = 0;
+        long expectedXp = 0;
+        for (int index = 0; index < board.size(); index++) {
+            Quest quest = board.get(index);
+            oldTargets[index] = quests.target(quest, stats);
+            stats.setQuestState(quest.id(), oldTargets[index] - 1, false);
+            long baseCoins = quest.weekly()
+                    ? plugin.config().questWeeklyRewardCoins()
+                    : plugin.config().questDailyRewardCoins();
+            long baseXp = quest.weekly()
+                    ? plugin.config().questWeeklyRewardXp()
+                    : plugin.config().questDailyRewardXp();
+            expectedCoins += Math.round(baseCoins * rewardScale);
+            expectedXp += Math.round(baseXp * rewardScale);
+        }
+        long coins = stats.coins();
+        long xp = stats.xp();
+
+        int completed = quests.trackCatch(player, catchOf(FishSpecies.BLUE_WHALE, 1_000), 10_000);
+
+        assertEquals(board.size(), completed);
+        assertTrue(quests.level(stats) > 10, "the payouts have to level the player up mid-catch");
+        assertEquals(coins + expectedCoins, stats.coins(),
+                "every payout uses the level from the start of the catch");
+        assertEquals(xp + expectedXp, stats.xp());
+        for (int index = 0; index < board.size(); index++) {
+            PlayerStats.QuestState state = quests.progress(stats, board.get(index));
+            assertTrue(state.completed());
+            assertEquals(oldTargets[index], state.progress());
+        }
+    }
+
+    @Test
+    void levelScalingCanBeTurnedOff() {
+        plugin.getConfig().set("quests.target-scale-per-level", 0.0);
+        plugin.getConfig().set("quests.reward-scale-per-level", 0.0);
+        plugin.getConfig().set("quests.daily-count", 1);
+        plugin.getConfig().set("quests.weekly-count", 0);
+        QuestManager quests = managerAt(20_000L);
+        PlayerMock player = angler();
+        PlayerStats stats = statsOf(player);
+        stats.setXp(plugin.rods().xpForLevel(10));
+        Quest quest = quests.active().get(0);
+
+        assertEquals(quest.target(), quests.target(quest, stats));
+        assertEquals(plugin.config().questDailyRewardCoins(), quests.rewardCoins(quest, stats));
+        assertEquals(plugin.config().questDailyRewardXp(), quests.rewardXp(quest, stats));
+    }
+
+    @Test
+    void tierAndWeightRequirementsDoNotScale() {
+        QuestManager quests = managerWith(QuestType.CATCH_TIER);
+        Quest tierQuest = firstOfType(quests, QuestType.CATCH_TIER);
+        PlayerMock player = angler();
+        PlayerStats stats = statsOf(player);
+        stats.setXp(plugin.rods().xpForLevel(10));
+
+        assertTrue(quests.target(tierQuest, stats) > tierQuest.target());
+        assertTrue(quests.description(tierQuest, stats).contains("tier " + tierQuest.tier()));
+
+        QuestManager weightManager = managerWith(QuestType.CATCH_WEIGHT);
+        Quest weightQuest = firstOfType(weightManager, QuestType.CATCH_WEIGHT);
+        assertTrue(weightManager.target(weightQuest, stats) > weightQuest.target());
+        assertTrue(weightManager.description(weightQuest, stats).contains("over "
+                + (long) weightQuest.minKg() + " kg"), "the weight threshold stays fixed");
     }
 
     @Test

@@ -263,9 +263,14 @@ quests:
   # the UTC day and week, pays coins and XP, and every player's progress is
   # stored, so a restart keeps it. 0 daily or weekly quests disables that
   # rotation; enabled: false turns the whole track off.
+  # Targets and rewards scale with the player's rod level above 1. Set a step
+  # to 0 to turn scaling off. Tier and weight thresholds stay fixed so every
+  # quest remains catchable with any bait; only the count and payout grow.
   enabled: true
   daily-count: 3
   weekly-count: 1
+  target-scale-per-level: 0.025
+  reward-scale-per-level: 0.05
   daily-reward-coins: 400
   daily-reward-xp: 400
   weekly-reward-coins: 2500

@@ -27,7 +27,9 @@ import java.util.function.LongSupplier;
  * <p>Quests are generated from the period number, never stored: every player
  * sees the same contracts, and the period is part of the quest id. Progress is
  * stored per player and quest, so a new period starts at zero and an old row is
- * simply not read again. {@link #tick()} runs from the plugin scheduler and
+ * simply not read again. The stored quest keeps its base target and reward;
+ * each player's rod level scales those values when progress, display and
+ * payouts are calculated. {@link #tick()} runs from the plugin scheduler and
  * tells online players when the board changes.</p>
  *
  * <p>The clock is a {@link LongSupplier} so tests can move the day without
@@ -148,6 +150,50 @@ public final class QuestManager {
         return state == null ? new PlayerStats.QuestState(0, false) : state;
     }
 
+    /** Display progress, capped at the current target and full once complete. */
+    public int progressCount(PlayerStats stats, Quest quest) {
+        int target = target(quest, stats);
+        if (target <= 0) {
+            return 0;
+        }
+        PlayerStats.QuestState state = progress(stats, quest);
+        return state.completed() ? target : Math.min(state.progress(), target);
+    }
+
+    /** Rod level used to scale this player's quests; 1 when no stats exist. */
+    public int level(PlayerStats stats) {
+        if (stats == null) {
+            return 1;
+        }
+        return Math.max(1, plugin.rods().levelForXp(stats.xp(), stats.prestige()));
+    }
+
+    /** Target multiplier for one rod level: 1 + (level - 1) * target step. */
+    public double targetMultiplier(int level) {
+        return 1.0 + Math.max(0, level - 1) * plugin.config().questTargetScalePerLevel();
+    }
+
+    /** Reward multiplier for one rod level: 1 + (level - 1) * reward step. */
+    public double rewardMultiplier(int level) {
+        return 1.0 + Math.max(0, level - 1) * plugin.config().questRewardScalePerLevel();
+    }
+
+    public double targetMultiplier(PlayerStats stats) {
+        return targetMultiplier(level(stats));
+    }
+
+    public double rewardMultiplier(PlayerStats stats) {
+        return rewardMultiplier(level(stats));
+    }
+
+    /**
+     * Progress target for this player's rod level. Weight thresholds and tier
+     * requirements stay fixed so every quest stays catchable with any bait.
+     */
+    public int target(Quest quest, PlayerStats stats) {
+        return quest == null ? 0 : scaledTarget(quest.target(), targetMultiplier(stats));
+    }
+
     public int completedCount(PlayerStats stats) {
         int done = 0;
         for (Quest quest : active()) {
@@ -181,6 +227,11 @@ public final class QuestManager {
         refresh();
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         prune(stats);
+        // Snapshot the scaling once for the whole catch. A completion pays XP,
+        // which can level the player up; every quest from this same catch must
+        // use the level the catch began at, in board order.
+        double targetScale = targetMultiplier(stats);
+        double rewardScale = rewardMultiplier(stats);
         int completed = 0;
         for (Quest quest : active()) {
             PlayerStats.QuestState state = stats.questState(quest.id());
@@ -195,12 +246,13 @@ public final class QuestManager {
             } else {
                 continue;
             }
-            progress = Math.min(quest.target(), progress);
-            boolean done = progress >= quest.target();
+            int target = scaledTarget(quest.target(), targetScale);
+            progress = Math.min(target, progress);
+            boolean done = progress >= target;
             stats.setQuestState(quest.id(), progress, done);
             plugin.stats().markDirty();
             if (done) {
-                complete(player, stats, quest);
+                complete(player, stats, quest, target, rewardScale);
                 completed++;
             }
         }
@@ -223,9 +275,11 @@ public final class QuestManager {
         return false;
     }
 
-    private void complete(Player player, PlayerStats stats, Quest quest) {
-        long coins = rewardCoins(quest);
-        long xp = rewardXp(quest);
+    private void complete(Player player, PlayerStats stats, Quest quest, int target, double rewardScale) {
+        long coins = scaledReward(baseRewardCoins(quest), rewardScale);
+        long xp = scaledReward(baseRewardXp(quest), rewardScale);
+        // Build the completed contract's name before XP can level the player up.
+        String description = descriptionFor(quest, target);
         if (coins > 0) {
             stats.addCoins(coins);
         }
@@ -238,7 +292,7 @@ public final class QuestManager {
         }
         Map<String, String> placeholders = Map.of(
                 "player", player.getName(),
-                "quest", description(quest),
+                "quest", description,
                 "coins", Fmt.coins(coins),
                 "xp", Fmt.number(xp),
                 "completed", Integer.toString(completedCount(stats)),
@@ -258,32 +312,80 @@ public final class QuestManager {
         }
     }
 
-    public long rewardCoins(Quest quest) {
+    private long baseRewardCoins(Quest quest) {
         return Math.max(0L, quest.weekly()
                 ? plugin.config().questWeeklyRewardCoins()
                 : plugin.config().questDailyRewardCoins());
     }
 
-    public long rewardXp(Quest quest) {
+    private long baseRewardXp(Quest quest) {
         return Math.max(0L, quest.weekly()
                 ? plugin.config().questWeeklyRewardXp()
                 : plugin.config().questDailyRewardXp());
     }
 
-    /** One-line quest name, built from the configurable message text. */
+    /** Unscaled level 1 coin reward. */
+    public long rewardCoins(Quest quest) {
+        return baseRewardCoins(quest);
+    }
+
+    /** Coin reward scaled to the player's rod level. */
+    public long rewardCoins(Quest quest, PlayerStats stats) {
+        return scaledReward(baseRewardCoins(quest), rewardMultiplier(stats));
+    }
+
+    /** Unscaled level 1 XP reward. */
+    public long rewardXp(Quest quest) {
+        return baseRewardXp(quest);
+    }
+
+    /** XP reward scaled to the player's rod level. */
+    public long rewardXp(Quest quest, PlayerStats stats) {
+        return scaledReward(baseRewardXp(quest), rewardMultiplier(stats));
+    }
+
+    /** One-line level 1 quest name, built from the configurable message text. */
     public String description(Quest quest) {
+        return descriptionFor(quest, quest.target());
+    }
+
+    /** One-line quest name with the target scaled to the player's rod level. */
+    public String description(Quest quest, PlayerStats stats) {
+        return descriptionFor(quest, target(quest, stats));
+    }
+
+    private String descriptionFor(Quest quest, int target) {
         return switch (quest.type()) {
             case CATCH_FISH -> plugin.messages().plain("quest-desc-catch",
-                    Map.of("target", Integer.toString(quest.target())));
+                    Map.of("target", Integer.toString(target)));
             case CATCH_TIER -> plugin.messages().plain("quest-desc-tier",
-                    Map.of("target", Integer.toString(quest.target()),
+                    Map.of("target", Integer.toString(target),
                             "tier", Integer.toString(quest.tier())));
             case CATCH_WEIGHT -> plugin.messages().plain("quest-desc-weight",
-                    Map.of("target", Integer.toString(quest.target()),
+                    Map.of("target", Integer.toString(target),
                             "kg", kg(quest.minKg())));
             case CATCH_STREAK -> plugin.messages().plain("quest-desc-streak",
-                    Map.of("target", Integer.toString(quest.target())));
+                    Map.of("target", Integer.toString(target)));
         };
+    }
+
+    private static int scaledTarget(int base, double multiplier) {
+        double scaled = Math.max(1, base) * Math.max(1.0, multiplier);
+        if (scaled >= Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        return Math.max(1, (int) Math.round(scaled));
+    }
+
+    private static long scaledReward(long base, double multiplier) {
+        if (base <= 0L) {
+            return 0L;
+        }
+        double scaled = base * Math.max(1.0, multiplier);
+        if (scaled >= Long.MAX_VALUE) {
+            return Long.MAX_VALUE;
+        }
+        return Math.max(0L, Math.round(scaled));
     }
 
     /** Seconds until the daily board rotates, for the header line. */

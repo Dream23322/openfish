@@ -1284,12 +1284,13 @@ public final class OpenFishCommand {
         }
         for (Quest quest : active) {
             PlayerStats.QuestState state = plugin.quests().progress(stats, quest);
+            int target = plugin.quests().target(quest, stats);
             plugin.messages().send(sender, "quest-line", Map.of(
-                    "quest", plugin.quests().description(quest),
-                    "progress", Integer.toString(state.progress()),
-                    "target", Integer.toString(quest.target()),
-                    "coins", Fmt.coins(plugin.quests().rewardCoins(quest)),
-                    "xp", Fmt.number(plugin.quests().rewardXp(quest)),
+                    "quest", plugin.quests().description(quest, stats),
+                    "progress", Integer.toString(plugin.quests().progressCount(stats, quest)),
+                    "target", Integer.toString(target),
+                    "coins", Fmt.coins(plugin.quests().rewardCoins(quest, stats)),
+                    "xp", Fmt.number(plugin.quests().rewardXp(quest, stats)),
                     "kind", quest.weekly() ? "weekly" : "daily",
                     "done", state.completed() ? plugin.messages().plain("quest-done-badge") : ""
             ));

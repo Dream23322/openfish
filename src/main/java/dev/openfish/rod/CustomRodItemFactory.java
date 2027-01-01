@@ -70,9 +70,9 @@ public final class CustomRodItemFactory {
                     + questsTotal + "</white> <gray>done"));
             Quest nextQuest = plugin.quests().nextUnfinished(ownerStats);
             if (nextQuest != null) {
-                PlayerStats.QuestState state = plugin.quests().progress(ownerStats, nextQuest);
-                lore.add(Text.parse("<dark_gray>" + plugin.quests().description(nextQuest)
-                        + " <white>" + state.progress() + "/" + nextQuest.target()));
+                lore.add(Text.parse("<dark_gray>" + plugin.quests().description(nextQuest, ownerStats)
+                        + " <white>" + plugin.quests().progressCount(ownerStats, nextQuest)
+                        + "/" + plugin.quests().target(nextQuest, ownerStats)));
             }
         }
         RodManager.Unlock nextUnlock = plugin.rods().nextUnlock(view.level(), view.prestige());

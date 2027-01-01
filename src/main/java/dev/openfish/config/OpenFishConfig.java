@@ -132,10 +132,12 @@ public final class OpenFishConfig {
         bool("quests.enabled", true, "Enable the rotating daily and weekly fishing quests.");
         integer("quests.daily-count", 3, 0, 6, "Daily quests on the board; 0 disables dailies.");
         integer("quests.weekly-count", 1, 0, 3, "Weekly quests on the board; 0 disables weeklies.");
-        integer("quests.daily-reward-coins", 400, 0, 1000000, "Coins for one completed daily quest.");
-        integer("quests.daily-reward-xp", 400, 0, 1000000, "Fishing XP for one completed daily quest.");
-        integer("quests.weekly-reward-coins", 2500, 0, 10000000, "Coins for one completed weekly quest.");
-        integer("quests.weekly-reward-xp", 2500, 0, 10000000, "Fishing XP for one completed weekly quest.");
+        decimal("quests.target-scale-per-level", 0.025, 0, 10, "Extra target count fraction per rod level above 1; 0 turns target scaling off (0.025 = +2.5% per level).");
+        decimal("quests.reward-scale-per-level", 0.05, 0, 10, "Extra coin and XP reward fraction per rod level above 1; 0 turns reward scaling off (0.05 = +5% per level).");
+        integer("quests.daily-reward-coins", 400, 0, 1000000, "Coins for one completed daily quest at level 1.");
+        integer("quests.daily-reward-xp", 400, 0, 1000000, "Fishing XP for one completed daily quest at level 1.");
+        integer("quests.weekly-reward-coins", 2500, 0, 10000000, "Coins for one completed weekly quest at level 1.");
+        integer("quests.weekly-reward-xp", 2500, 0, 10000000, "Fishing XP for one completed weekly quest at level 1.");
         bool("quests.broadcast-completions", false, "Broadcast every quest completion to the whole server.");
 
         bool("collection.enabled", true, "Record every discovered species and pay first-catch and tier-completion coins.");
@@ -605,6 +607,16 @@ public final class OpenFishConfig {
 
     public int questWeeklyCount() {
         return clamp(raw().getInt("quests.weekly-count", 1), 0, 3);
+    }
+
+    /** Extra target fraction per rod level above 1; 0 disables target scaling. */
+    public double questTargetScalePerLevel() {
+        return clamp(raw().getDouble("quests.target-scale-per-level", 0.025), 0, 10);
+    }
+
+    /** Extra coin and XP reward fraction per rod level above 1; 0 disables reward scaling. */
+    public double questRewardScalePerLevel() {
+        return clamp(raw().getDouble("quests.reward-scale-per-level", 0.05), 0, 10);
     }
 
     public long questDailyRewardCoins() {
