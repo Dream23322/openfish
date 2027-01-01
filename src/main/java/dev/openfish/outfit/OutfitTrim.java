@@ -1,39 +1,38 @@
 package dev.openfish.outfit;
 
 import org.bukkit.inventory.meta.trim.ArmorTrim;
-import org.bukkit.inventory.meta.trim.TrimMaterial;
 import org.bukkit.inventory.meta.trim.TrimPattern;
 
 import java.util.Locale;
 
 /**
- * Trims sold in the outfit store. Each trim pairs a vanilla armor trim pattern
- * with a material, so the same pattern can look different from another trim.
+ * Trim patterns sold in the outfit store. A pattern is worn with a separate
+ * trim material, and each pattern costs 600 coins.
  */
 public enum OutfitTrim {
-    COAST("Coast", TrimPattern.COAST, TrimMaterial.COPPER, 500),
-    TIDE("Tide", TrimPattern.TIDE, TrimMaterial.LAPIS, 750),
-    WARD("Ward", TrimPattern.WARD, TrimMaterial.IRON, 1_000),
-    RIB("Rib", TrimPattern.RIB, TrimMaterial.REDSTONE, 1_250),
-    SNOUT("Snout", TrimPattern.SNOUT, TrimMaterial.GOLD, 1_500),
-    EYE("Eye", TrimPattern.EYE, TrimMaterial.EMERALD, 1_750),
-    SPIRE("Spire", TrimPattern.SPIRE, TrimMaterial.AMETHYST, 2_000),
-    WAYFINDER("Wayfinder", TrimPattern.WAYFINDER, TrimMaterial.QUARTZ, 2_250),
-    SHAPER("Shaper", TrimPattern.SHAPER, TrimMaterial.DIAMOND, 2_500),
-    FLOW("Flow", TrimPattern.FLOW, TrimMaterial.RESIN, 2_750),
-    SILENCE("Silence", TrimPattern.SILENCE, TrimMaterial.NETHERITE, 3_000),
-    BOLT("Bolt", TrimPattern.BOLT, TrimMaterial.COPPER, 1_500);
+    COAST("Coast", TrimPattern.COAST, OutfitMaterial.COPPER),
+    TIDE("Tide", TrimPattern.TIDE, OutfitMaterial.LAPIS),
+    WARD("Ward", TrimPattern.WARD, OutfitMaterial.IRON),
+    RIB("Rib", TrimPattern.RIB, OutfitMaterial.REDSTONE),
+    SNOUT("Snout", TrimPattern.SNOUT, OutfitMaterial.GOLD),
+    EYE("Eye", TrimPattern.EYE, OutfitMaterial.EMERALD),
+    SPIRE("Spire", TrimPattern.SPIRE, OutfitMaterial.AMETHYST),
+    WAYFINDER("Wayfinder", TrimPattern.WAYFINDER, OutfitMaterial.QUARTZ),
+    SHAPER("Shaper", TrimPattern.SHAPER, OutfitMaterial.DIAMOND),
+    FLOW("Flow", TrimPattern.FLOW, OutfitMaterial.RESIN),
+    SILENCE("Silence", TrimPattern.SILENCE, OutfitMaterial.NETHERITE),
+    BOLT("Bolt", TrimPattern.BOLT, OutfitMaterial.COPPER);
+
+    private static final long PRICE = 600L;
 
     private final String displayName;
     private final TrimPattern pattern;
-    private final TrimMaterial material;
-    private final long price;
+    private final OutfitMaterial legacyMaterial;
 
-    OutfitTrim(String displayName, TrimPattern pattern, TrimMaterial material, long price) {
+    OutfitTrim(String displayName, TrimPattern pattern, OutfitMaterial legacyMaterial) {
         this.displayName = displayName;
         this.pattern = pattern;
-        this.material = material;
-        this.price = price;
+        this.legacyMaterial = legacyMaterial;
     }
 
     public String id() {
@@ -48,16 +47,20 @@ public enum OutfitTrim {
         return pattern;
     }
 
-    public TrimMaterial material() {
-        return material;
-    }
-
     public long price() {
-        return price;
+        return PRICE;
     }
 
-    public ArmorTrim armorTrim() {
-        return new ArmorTrim(material, pattern);
+    public ArmorTrim armorTrim(OutfitMaterial material) {
+        return new ArmorTrim(material.trimMaterial(), pattern);
+    }
+
+    /**
+     * Material this pattern used to include before patterns and materials
+     * became separate purchases. Used only to keep the value of old saves.
+     */
+    public OutfitMaterial legacyMaterial() {
+        return legacyMaterial;
     }
 
     public static OutfitTrim byId(String id) {

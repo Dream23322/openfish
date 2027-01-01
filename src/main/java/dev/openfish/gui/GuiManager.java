@@ -7,7 +7,7 @@ import dev.openfish.config.OpenFishConfig;
 import dev.openfish.fishing.Bait;
 import dev.openfish.fishing.FishSpecies;
 import dev.openfish.outfit.OutfitColor;
-import dev.openfish.outfit.OutfitStyle;
+import dev.openfish.outfit.OutfitMaterial;
 import dev.openfish.outfit.OutfitTrim;
 import dev.openfish.quest.Quest;
 import dev.openfish.quest.QuestManager;
@@ -45,6 +45,14 @@ public final class GuiManager {
             19, 20, 21, 22, 23, 24, 25,
             28, 29, 30, 31, 32, 33, 34,
             37, 38, 39, 40, 41, 42, 43
+    };
+    private static final int[] OUTFIT_TRIM_SLOTS = {
+            10, 11, 12, 13, 14, 15, 16,
+            19, 20, 21, 22, 23
+    };
+    private static final int[] OUTFIT_MATERIAL_SLOTS = {
+            28, 29, 30, 31, 32, 33, 34,
+            37, 38, 39, 40
     };
 
     private final OpenFishPlugin plugin;
@@ -191,10 +199,7 @@ public final class GuiManager {
         boolean outfitUnlocked = plugin.outfits().unlocked(outfitStats);
         OutfitColor outfitColor = OutfitColor.byIndex(outfitStats.outfitColor());
         OutfitTrim outfitTrim = OutfitTrim.byId(outfitStats.outfitTrim());
-        OutfitStyle outfitStyle = OutfitStyle.byId(outfitStats.outfitStyle());
-        if (outfitStyle == null) {
-            outfitStyle = OutfitStyle.CLASSIC;
-        }
+        OutfitMaterial outfitMaterial = OutfitMaterial.byId(outfitStats.outfitMaterial());
         List<String> outfitLore = new ArrayList<>();
         outfitLore.add("<dark_gray><strikethrough>                          </strikethrough>");
         if (outfitUnlocked) {
@@ -202,7 +207,8 @@ public final class GuiManager {
                     + outfitColor.displayName() + "</color>");
             outfitLore.add("<gray>Trim: <white>"
                     + (outfitTrim == null ? "None" : outfitTrim.displayName()));
-            outfitLore.add("<gray>Style: <white>" + outfitStyle.displayName());
+            outfitLore.add("<gray>Material: <white>"
+                    + (outfitMaterial == null ? "None" : outfitMaterial.displayName()));
             outfitLore.add("<gray>Colors unlocked: <white>"
                     + plugin.outfits().unlockedColorCount(outfitStats) + "</white>/<white>"
                     + OutfitColor.values().length);
@@ -1785,7 +1791,7 @@ public final class GuiManager {
         plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
     }
 
-    /** The prestige outfit editor: color, trim, style, a free set and the store. */
+    /** The prestige outfit editor: color, trim, material, a free set and the store. */
     public void openOutfit(Player player) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         if (!plugin.outfits().unlocked(stats)) {
@@ -1795,25 +1801,24 @@ public final class GuiManager {
         }
         OutfitColor color = OutfitColor.byIndex(stats.outfitColor());
         OutfitTrim trim = OutfitTrim.byId(stats.outfitTrim());
-        OutfitStyle style = OutfitStyle.byId(stats.outfitStyle());
-        if (style == null) {
-            style = OutfitStyle.CLASSIC;
-        }
+        OutfitMaterial material = OutfitMaterial.byId(stats.outfitMaterial());
         GuiHolder holder = new GuiHolder(GuiType.OUTFIT, "");
         Inventory inventory = base(holder, 54,
-                "<gradient:#38bdf8:#a855f7><bold>Fishing Outfit</bold></gradient> <dark_gray>» <gray>Prestige "
+                "<gold><bold>Fishing Outfit</bold></gold> <dark_gray>» <gray>Prestige "
                         + stats.prestige());
 
         List<String> info = new ArrayList<>();
         info.add("<dark_gray><strikethrough>                          </strikethrough>");
         info.add("<gray>Color: <color:" + color.hex() + ">" + color.displayName() + "</color>");
         info.add("<gray>Trim: <white>" + (trim == null ? "None" : trim.displayName()));
-        info.add("<gray>Style: <white>" + style.displayName());
+        info.add("<gray>Material: <white>" + (material == null ? "None" : material.displayName()));
         info.add("<gray>Colors unlocked: <white>"
                 + plugin.outfits().unlockedColorCount(stats) + "</white>/<white>"
                 + OutfitColor.values().length);
         info.add("<gray>Trims owned: <white>" + stats.ownedTrims().size()
                 + "</white>/<white>" + OutfitTrim.values().length);
+        info.add("<gray>Materials owned: <white>" + stats.ownedMaterials().size()
+                + "</white>/<white>" + OutfitMaterial.values().length);
         info.add("<dark_gray><strikethrough>                          </strikethrough>");
         info.add("<gray>Every prestige unlocks one more color.");
         inventory.setItem(4, items.build(Material.LEATHER_CHESTPLATE,
@@ -1840,26 +1845,32 @@ public final class GuiManager {
                         leather.setColor(color.bukkitColor());
                     }
                 }));
+        List<String> trimLore = new ArrayList<>();
+        trimLore.add("<dark_gray><strikethrough>                          </strikethrough>");
+        trimLore.add("<gray>Current: <white>" + (trim == null ? "None" : trim.displayName()));
+        trimLore.add("<gray>Owned: <white>" + stats.ownedTrims().size()
+                + "</white>/<white>" + OutfitTrim.values().length);
+        if (trim != null && material == null) {
+            trimLore.add("<yellow>Choose a material to wear this trim.");
+        }
+        trimLore.add("<dark_gray><strikethrough>                          </strikethrough>");
+        trimLore.add("<yellow>Click to choose a trim!");
         inventory.setItem(21, items.build(Material.SMITHING_TABLE,
-                "<aqua><bold>Trim</bold></aqua>",
-                List.of(
-                        "<dark_gray><strikethrough>                          </strikethrough>",
-                        "<gray>Current: <white>" + (trim == null ? "None" : trim.displayName()),
-                        "<gray>Owned: <white>" + stats.ownedTrims().size()
-                                + "</white>/<white>" + OutfitTrim.values().length,
-                        "<dark_gray><strikethrough>                          </strikethrough>",
-                        "<yellow>Click to choose a trim!"
-                ), "outfit-trims", null, false));
-        inventory.setItem(22, items.build(Material.LEATHER_CHESTPLATE,
-                "<gold><bold>Style</bold></gold>",
-                List.of(
-                        "<dark_gray><strikethrough>                          </strikethrough>",
-                        "<gray>Current: <white>" + style.displayName(),
-                        "<gray>Owned: <white>" + stats.ownedStyles().size()
-                                + "</white>/<white>" + OutfitStyle.values().length,
-                        "<dark_gray><strikethrough>                          </strikethrough>",
-                        "<yellow>Click to choose a style!"
-                ), "outfit-styles", null, false));
+                "<aqua><bold>Trim</bold></aqua>", trimLore, "outfit-trims", null, false));
+
+        List<String> materialLore = new ArrayList<>();
+        materialLore.add("<dark_gray><strikethrough>                          </strikethrough>");
+        materialLore.add("<gray>Current: <white>"
+                + (material == null ? "None" : material.displayName()));
+        materialLore.add("<gray>Owned: <white>" + stats.ownedMaterials().size()
+                + "</white>/<white>" + OutfitMaterial.values().length);
+        if (material != null && trim == null) {
+            materialLore.add("<yellow>Choose a trim to wear this material.");
+        }
+        materialLore.add("<dark_gray><strikethrough>                          </strikethrough>");
+        materialLore.add("<yellow>Click to choose a material!");
+        inventory.setItem(22, items.build(material == null ? Material.COPPER_INGOT : material.icon(),
+                "<gold><bold>Material</bold></gold>", materialLore, "outfit-materials", null, false));
         inventory.setItem(23, items.build(Material.ARMOR_STAND,
                 "<green><bold>Get Outfit</bold></green>",
                 List.of(
@@ -1873,8 +1884,8 @@ public final class GuiManager {
                 "<gold><bold>Outfit Store</bold></gold>",
                 List.of(
                         "<dark_gray><strikethrough>                          </strikethrough>",
-                        "<gray>Buy trims and outfit styles",
-                        "<gray>with junk coins.",
+                        "<gray>Buy trims and materials for",
+                        "<gray>600 coins each with junk coins.",
                         "<gray>Your coins: <gold>" + Fmt.coins(stats.coins()),
                         "<dark_gray><strikethrough>                          </strikethrough>",
                         "<yellow>Click to open!"
@@ -1948,9 +1959,11 @@ public final class GuiManager {
             List<String> lore = new ArrayList<>();
             lore.add("<dark_gray><strikethrough>                          </strikethrough>");
             lore.add("<gray>Pattern: <white>" + trim.displayName());
-            lore.add("<gray>Material: <white>" + trim.material().getKey().getKey());
             if (owned) {
                 lore.add(selected ? "<green><bold>Selected</bold>" : "<yellow>Click to wear this trim!");
+                if (selected && stats.outfitMaterial().isBlank()) {
+                    lore.add("<yellow>Choose a material to wear this trim.");
+                }
             } else {
                 lore.add("<red>Buy in the outfit store for <gold>" + Fmt.coins(trim.price()) + "</gold>.");
             }
@@ -1973,33 +1986,42 @@ public final class GuiManager {
         plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
     }
 
-    public void openOutfitStyles(Player player) {
+    public void openOutfitMaterials(Player player) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         if (!plugin.outfits().unlocked(stats)) {
             plugin.messages().send(player, "outfit-locked", Map.of());
             return;
         }
-        GuiHolder holder = new GuiHolder(GuiType.OUTFIT, "styles");
+        GuiHolder holder = new GuiHolder(GuiType.OUTFIT, "materials");
         Inventory inventory = base(holder, 54,
-                "<gradient:#38bdf8:#a855f7><bold>Outfit Styles</bold></gradient> <dark_gray>» <gray>"
-                        + stats.ownedStyles().size() + "/" + OutfitStyle.values().length);
-        OutfitStyle[] styles = OutfitStyle.values();
-        for (int index = 0; index < styles.length; index++) {
-            OutfitStyle style = styles[index];
-            boolean owned = stats.ownsStyle(style.id());
-            boolean selected = style.id().equals(stats.outfitStyle());
+                "<gold><bold>Outfit Materials</bold></gold> <dark_gray>» <gray>"
+                        + stats.ownedMaterials().size() + "/" + OutfitMaterial.values().length);
+        OutfitMaterial[] materials = OutfitMaterial.values();
+        for (int index = 0; index < materials.length; index++) {
+            OutfitMaterial material = materials[index];
+            boolean owned = stats.ownsMaterial(material.id());
+            boolean selected = material.id().equals(stats.outfitMaterial());
             List<String> lore = new ArrayList<>();
             lore.add("<dark_gray><strikethrough>                          </strikethrough>");
-            lore.add("<gray>Style: <white>" + style.displayName());
+            lore.add("<gray>Material: <white>" + material.displayName());
             if (owned) {
-                lore.add(selected ? "<green><bold>Selected</bold>" : "<yellow>Click to wear this style!");
+                lore.add(selected ? "<green><bold>Selected</bold>" : "<yellow>Click to wear this material!");
+                if (selected && stats.outfitTrim().isBlank()) {
+                    lore.add("<yellow>Choose a trim to wear this material.");
+                }
             } else {
-                lore.add("<red>Buy in the outfit store for <gold>" + Fmt.coins(style.price()) + "</gold>.");
+                lore.add("<red>Buy in the outfit store for <gold>" + Fmt.coins(material.price()) + "</gold>.");
             }
-            inventory.setItem(CONTENT_SLOTS[index], items.build(Material.LEATHER_CHESTPLATE,
-                    (owned ? "<gold>" : "<dark_gray>") + "<bold>" + style.displayName() + "</bold>",
-                    lore, owned ? "outfit-style" : null, owned ? style.id() : null, selected));
+            inventory.setItem(CONTENT_SLOTS[index], items.build(material.icon(),
+                    (owned ? "<gold>" : "<dark_gray>") + "<bold>" + material.displayName() + "</bold>",
+                    lore, owned ? "outfit-material" : null, owned ? material.id() : null, selected));
         }
+        boolean noMaterial = stats.outfitMaterial().isBlank();
+        inventory.setItem(24, items.build(Material.BARRIER,
+                "<gray><bold>No Material</bold>",
+                List.of("<gray>Clear the selected trim material.",
+                        noMaterial ? "<green><bold>Selected</bold>" : "<yellow>Click to clear the material!"),
+                "outfit-material", "none", noMaterial));
         inventory.setItem(45, items.build(Material.ARROW,
                 "<white><bold>Back</bold></white>",
                 List.of("<gray>Return to the outfit editor."),
@@ -2017,14 +2039,14 @@ public final class GuiManager {
         }
         GuiHolder holder = new GuiHolder(GuiType.OUTFIT_STORE, "");
         Inventory inventory = base(holder, 54,
-                "<gradient:#fbbf24:#a855f7><bold>Outfit Store</bold></gradient> <dark_gray>» <gray>"
+                "<gold><bold>Outfit Store</bold></gold> <dark_gray>» <gray>"
                         + Fmt.coins(stats.coins()) + " coins");
         inventory.setItem(4, items.build(Material.EMERALD,
                 "<gold><bold>Outfit Store</bold></gold>",
                 List.of(
                         "<dark_gray><strikethrough>                          </strikethrough>",
-                        "<gray>Buy a trim and an outfit style",
-                        "<gray>with junk coins. Each purchase is permanent.",
+                        "<gray>Buy trims and materials for 600 coins each.",
+                        "<gray>Each purchase is permanent.",
                         "<gray>Your coins: <gold>" + Fmt.coins(stats.coins()),
                         "<dark_gray><strikethrough>                          </strikethrough>"
                 ), null, null, false));
@@ -2038,23 +2060,24 @@ public final class GuiManager {
             lore.add("<gray>Pattern: <white>" + trim.displayName());
             lore.add("<gray>Price: <gold>" + Fmt.coins(trim.price()));
             lore.add(owned ? "<green><bold>Owned</bold>" : "<yellow>Click to buy!");
-            inventory.setItem(10 + index, items.build(Material.SMITHING_TABLE,
+            inventory.setItem(OUTFIT_TRIM_SLOTS[index], items.build(Material.SMITHING_TABLE,
                     (owned ? "<green>" : "<aqua>") + "<bold>" + trim.displayName() + " Trim</bold>",
                     lore, owned ? null : "outfit-buy-trim", owned ? null : trim.id(), owned));
         }
 
-        OutfitStyle[] styles = OutfitStyle.values();
-        for (int index = 0; index < styles.length; index++) {
-            OutfitStyle style = styles[index];
-            boolean owned = stats.ownsStyle(style.id());
+        OutfitMaterial[] materials = OutfitMaterial.values();
+        for (int index = 0; index < materials.length; index++) {
+            OutfitMaterial material = materials[index];
+            boolean owned = stats.ownsMaterial(material.id());
             List<String> lore = new ArrayList<>();
             lore.add("<dark_gray><strikethrough>                          </strikethrough>");
-            lore.add("<gray>Style: <white>" + style.displayName());
-            lore.add("<gray>Price: <gold>" + Fmt.coins(style.price()));
+            lore.add("<gray>Material: <white>" + material.displayName());
+            lore.add("<gray>Price: <gold>" + Fmt.coins(material.price()));
             lore.add(owned ? "<green><bold>Owned</bold>" : "<yellow>Click to buy!");
-            inventory.setItem(28 + index, items.build(Material.LEATHER_CHESTPLATE,
-                    (owned ? "<green>" : "<gold>") + "<bold>" + style.displayName() + " Outfit</bold>",
-                    lore, owned ? null : "outfit-buy-style", owned ? null : style.id(), owned));
+            inventory.setItem(OUTFIT_MATERIAL_SLOTS[index], items.build(material.icon(),
+                    (owned ? "<green>" : "<gold>") + "<bold>" + material.displayName()
+                            + " Material</bold>",
+                    lore, owned ? null : "outfit-buy-material", owned ? null : material.id(), owned));
         }
 
         inventory.setItem(45, items.build(Material.ARROW,
@@ -2080,7 +2103,7 @@ public final class GuiManager {
                 ? "<yellow>/openfish stats <gray>[player]"
                 : "<yellow>/openfish stats");
         plugin.messages().sendRaw(sender, "<yellow>/openfish quests <gray>Daily and weekly quests");
-        plugin.messages().sendRaw(sender, "<yellow>/openfish outfit <gray>Prestige outfit colors, trims and styles");
+        plugin.messages().sendRaw(sender, "<yellow>/openfish outfit <gray>Prestige outfit colors, trims and materials");
         if (sender.hasPermission("openfish.alerts")) {
             plugin.messages().sendRaw(sender, "<yellow>/openfish alerts <gray>Toggle AutoFish/Cast and AutoFish/Reel alerts.");
         }

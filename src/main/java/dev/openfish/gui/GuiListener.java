@@ -88,7 +88,7 @@ public final class GuiListener implements Listener {
             case "main-outfit" -> plugin.gui().openOutfit(player);
             case "outfit-colors" -> plugin.gui().openOutfitColors(player);
             case "outfit-trims" -> plugin.gui().openOutfitTrims(player);
-            case "outfit-styles" -> plugin.gui().openOutfitStyles(player);
+            case "outfit-materials" -> plugin.gui().openOutfitMaterials(player);
             case "outfit-store" -> plugin.gui().openOutfitStore(player);
             case "outfit-get" -> {
                 plugin.outfits().giveOutfit(player);
@@ -102,16 +102,16 @@ public final class GuiListener implements Listener {
                 plugin.outfits().setTrim(player, arg);
                 plugin.gui().openOutfitTrims(player);
             }
-            case "outfit-style" -> {
-                plugin.outfits().setStyle(player, arg);
-                plugin.gui().openOutfitStyles(player);
+            case "outfit-material" -> {
+                plugin.outfits().setMaterial(player, arg);
+                plugin.gui().openOutfitMaterials(player);
             }
             case "outfit-buy-trim" -> {
                 plugin.outfits().buyTrim(player, arg);
                 plugin.gui().openOutfitStore(player);
             }
-            case "outfit-buy-style" -> {
-                plugin.outfits().buyStyle(player, arg);
+            case "outfit-buy-material" -> {
+                plugin.outfits().buyMaterial(player, arg);
                 plugin.gui().openOutfitStore(player);
             }
             case "rod-enchant" -> handleRodEnchant(player, arg);

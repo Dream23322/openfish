@@ -123,7 +123,7 @@ public final class OpenFishConfig {
         integer("rods.multi-hook-max-level", 20, 0, 50, "Highest Multi-Hook level; 0 disables it. Multi-Hook unlocks after the first prestige.");
         decimal("rods.multi-hook-chance-per-level", 0.05, 0, 1, "Chance for a second fish per Multi-Hook level; at 1.0 every catch brings two fish.");
 
-        bool("outfit.enabled", true, "Enable the prestige fishing outfit, its colors, trims, styles and editor.");
+        bool("outfit.enabled", true, "Enable the prestige fishing outfit, its colors, trims, materials and editor.");
 
         bool("feedback.boss-bar", true, "Show the Hypixel-style fishing level and streak bar at the top of the screen.");
         integer("feedback.boss-bar-seconds", 8, 0, 300, "Seconds the boss bar stays after XP changes; 0 keeps it visible until logout.");

@@ -38,9 +38,9 @@ public final class PlayerStats {
     private int multiHookLevel;
     private int outfitColor;
     private String outfitTrim = "";
-    private String outfitStyle = "classic";
+    private String outfitMaterial = "";
     private final Set<String> ownedTrims = new LinkedHashSet<>();
-    private final Set<String> ownedStyles = new LinkedHashSet<>(Set.of("classic"));
+    private final Set<String> ownedMaterials = new LinkedHashSet<>();
     private int baitLevel;
     private boolean alertsEnabled;
     private long coins;
@@ -277,14 +277,14 @@ public final class PlayerStats {
         this.outfitTrim = outfitTrim == null ? "" : outfitTrim.trim().toLowerCase(Locale.ROOT);
     }
 
-    /** Selected outfit style id; classic is always owned. */
-    public String outfitStyle() {
-        return outfitStyle;
+    /** Selected trim material id, or an empty string for none. */
+    public String outfitMaterial() {
+        return outfitMaterial;
     }
 
-    public void setOutfitStyle(String outfitStyle) {
-        String value = outfitStyle == null ? "" : outfitStyle.trim().toLowerCase(Locale.ROOT);
-        this.outfitStyle = value.isEmpty() ? "classic" : value;
+    public void setOutfitMaterial(String outfitMaterial) {
+        this.outfitMaterial = outfitMaterial == null
+                ? "" : outfitMaterial.trim().toLowerCase(Locale.ROOT);
     }
 
     public Set<String> ownedTrims() {
@@ -310,26 +310,25 @@ public final class PlayerStats {
         }
     }
 
-    public Set<String> ownedStyles() {
-        return Collections.unmodifiableSet(new LinkedHashSet<>(ownedStyles));
+    public Set<String> ownedMaterials() {
+        return Collections.unmodifiableSet(new LinkedHashSet<>(ownedMaterials));
     }
 
-    public boolean ownsStyle(String id) {
-        return id != null && ownedStyles.contains(id.trim().toLowerCase(Locale.ROOT));
+    public boolean ownsMaterial(String id) {
+        return id != null && ownedMaterials.contains(id.trim().toLowerCase(Locale.ROOT));
     }
 
-    public void unlockStyle(String id) {
+    public void unlockMaterial(String id) {
         if (id != null && !id.isBlank()) {
-            ownedStyles.add(id.trim().toLowerCase(Locale.ROOT));
+            ownedMaterials.add(id.trim().toLowerCase(Locale.ROOT));
         }
     }
 
-    public void setOwnedStyles(Collection<String> ids) {
-        ownedStyles.clear();
-        ownedStyles.add("classic");
+    public void setOwnedMaterials(Collection<String> ids) {
+        ownedMaterials.clear();
         if (ids != null) {
             for (String id : ids) {
-                unlockStyle(id);
+                unlockMaterial(id);
             }
         }
     }

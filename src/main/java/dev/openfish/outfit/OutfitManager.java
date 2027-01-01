@@ -9,8 +9,8 @@ import org.bukkit.entity.Player;
 import java.util.Map;
 
 /**
- * The prestige outfit: one free leather set at prestige 1, one more color per
- * prestige, and trims and styles bought with junk coins in the outfit store.
+ * The prestige outfit: one free leather set at prestige 1, one new color per
+ * prestige, and trim patterns and trim materials sold for 600 coins each.
  */
 public final class OutfitManager {
     private final OpenFishPlugin plugin;
@@ -39,14 +39,23 @@ public final class OutfitManager {
 
     /** Called by the prestige path after the new prestige count is stored. */
     public void onPrestige(Player player, int prestige) {
-        if (prestige != 1 || !enabled()) {
+        if (prestige <= 0 || !enabled()) {
             return;
         }
         PlayerStats stats = stats(player);
-        if (items.giveSet(player, stats)) {
-            plugin.messages().send(player, "outfit-given", Map.of());
-        } else {
-            plugin.messages().send(player, "outfit-inventory-full", Map.of());
+        if (prestige == 1) {
+            if (items.giveSet(player, stats)) {
+                plugin.messages().send(player, "outfit-given", Map.of());
+            } else {
+                plugin.messages().send(player, "outfit-inventory-full", Map.of());
+            }
+        }
+        if (prestige <= OutfitColor.values().length) {
+            OutfitColor color = OutfitColor.byIndex(prestige - 1);
+            plugin.messages().send(player, "outfit-color-unlocked", Map.of(
+                    "color-name", color.displayName(),
+                    "color-hex", color.hex()
+            ));
         }
     }
 
@@ -132,28 +141,40 @@ public final class OutfitManager {
         return true;
     }
 
-    public boolean setStyle(Player player, String id) {
+    public boolean setMaterial(Player player, String id) {
         PlayerStats stats = stats(player);
         if (!unlocked(stats)) {
             plugin.messages().send(player, "outfit-locked", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        OutfitStyle style = OutfitStyle.byId(id);
-        if (style == null) {
+        if (id == null || id.isBlank() || id.equalsIgnoreCase("none")) {
+            stats.setOutfitMaterial("");
+            plugin.stats().markDirty();
+            items.refresh(player, stats);
+            plugin.messages().send(player, "outfit-material-set", Map.of("material", "None"));
+            plugin.sounds().play(player, UiSound.SUCCESS);
+            return true;
+        }
+        OutfitMaterial material = OutfitMaterial.byId(id);
+        if (material == null) {
             plugin.messages().send(player, "outfit-invalid", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        if (!stats.ownsStyle(style.id())) {
-            plugin.messages().send(player, "outfit-style-locked", Map.of("style", style.displayName()));
+        if (!stats.ownsMaterial(material.id())) {
+            plugin.messages().send(player, "outfit-material-locked", Map.of(
+                    "material", material.displayName()
+            ));
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        stats.setOutfitStyle(style.id());
+        stats.setOutfitMaterial(material.id());
         plugin.stats().markDirty();
         items.refresh(player, stats);
-        plugin.messages().send(player, "outfit-style-set", Map.of("style", style.displayName()));
+        plugin.messages().send(player, "outfit-material-set", Map.of(
+                "material", material.displayName()
+        ));
         plugin.sounds().play(player, UiSound.SUCCESS);
         return true;
     }
@@ -176,9 +197,10 @@ public final class OutfitManager {
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        if (!stats.spendCoins(trim.price())) {
+        long price = trim.price();
+        if (!stats.spendCoins(price)) {
             plugin.messages().send(player, "outfit-no-coins", Map.of(
-                    "coins", Fmt.coins(trim.price()),
+                    "coins", Fmt.coins(price),
                     "balance", Fmt.coins(stats.coins())
             ));
             plugin.sounds().play(player, UiSound.ERROR);
@@ -188,43 +210,44 @@ public final class OutfitManager {
         plugin.stats().markDirty();
         plugin.messages().send(player, "outfit-trim-bought", Map.of(
                 "trim", trim.displayName(),
-                "coins", Fmt.coins(trim.price())
+                "coins", Fmt.coins(price)
         ));
         plugin.sounds().play(player, UiSound.SUCCESS);
         return true;
     }
 
-    public boolean buyStyle(Player player, String id) {
+    public boolean buyMaterial(Player player, String id) {
         PlayerStats stats = stats(player);
         if (!unlocked(stats)) {
             plugin.messages().send(player, "outfit-locked", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        OutfitStyle style = OutfitStyle.byId(id);
-        if (style == null) {
+        OutfitMaterial material = OutfitMaterial.byId(id);
+        if (material == null) {
             plugin.messages().send(player, "outfit-invalid", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        if (stats.ownsStyle(style.id())) {
+        if (stats.ownsMaterial(material.id())) {
             plugin.messages().send(player, "outfit-already-owned", Map.of());
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        if (!stats.spendCoins(style.price())) {
+        long price = material.price();
+        if (!stats.spendCoins(price)) {
             plugin.messages().send(player, "outfit-no-coins", Map.of(
-                    "coins", Fmt.coins(style.price()),
+                    "coins", Fmt.coins(price),
                     "balance", Fmt.coins(stats.coins())
             ));
             plugin.sounds().play(player, UiSound.ERROR);
             return false;
         }
-        stats.unlockStyle(style.id());
+        stats.unlockMaterial(material.id());
         plugin.stats().markDirty();
-        plugin.messages().send(player, "outfit-style-bought", Map.of(
-                "style", style.displayName(),
-                "coins", Fmt.coins(style.price())
+        plugin.messages().send(player, "outfit-material-bought", Map.of(
+                "material", material.displayName(),
+                "coins", Fmt.coins(price)
         ));
         plugin.sounds().play(player, UiSound.SUCCESS);
         return true;

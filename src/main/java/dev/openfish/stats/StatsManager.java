@@ -29,9 +29,9 @@ public final class StatsManager {
     public void load() {
         players.clear();
         players.putAll(store.load());
-        // Version 3 added the species map without rewriting old values, so a
-        // version-2 file is current after loading. Version 1 stays pending for
-        // the XP-curve migration.
+        // Versions 2 and 3 load into the current format without rewriting old
+        // values, so they are current after loading. Version 1 stays pending
+        // for the XP-curve migration.
         store.markSchemaCurrent();
         plugin.getLogger().info("Loaded stats for " + players.size() + " player(s)");
     }

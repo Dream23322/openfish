@@ -236,8 +236,8 @@ rods:
 
 outfit:
   # The fishing outfit unlocks after the first prestige. Every prestige
-  # unlocks one more color, from brown to white, black and purple. Trims and
-  # outfit styles are bought with junk coins in the outfit store.
+  # unlocks one more color, from brown to white, black and purple. Trim
+  # patterns and trim materials are bought for 600 coins each in the outfit shop.
   enabled: true
 
 feedback:
@@ -489,17 +489,18 @@ messages:
   multi-hook-catch: "<aqua>Multi-Hook</aqua> <gray>also caught <white><fish></white> <dark_gray>(<weight>)</dark_gray>."
   prestige-unlocks: "<gold><bold>NEW PRESTIGE REWARDS</bold></gold> <gray>You unlocked the <white>Fishing Outfit</white> and the <white>Multi-Hook</white> enchant. Open <white>/openfish outfit</white> or the rod menu."
   outfit-locked: "<gray>The Fishing Outfit unlocks after your first prestige."
-  outfit-given: "<green>You received the <white>Fishing Outfit</white>. Open <white>/openfish outfit</white> to change its color, trim and style."
+  outfit-given: "<green>You received the <white>Fishing Outfit</white>. Open <white>/openfish outfit</white> to change its color, trim and material."
+  outfit-color-unlocked: "<green>New outfit color unlocked: <color:<color-hex>><color-name></color><green>."
   outfit-inventory-full: "<red>Your inventory is full; make room and run <white>/openfish outfit</white> to get the outfit."
   outfit-already: "<gray>You already have the full Fishing Outfit."
   outfit-color-set: "<green>Outfit color set to <white><color-name></white>."
   outfit-color-locked: "<red>That color unlocks at prestige <white><prestige></white>."
   outfit-trim-set: "<green>Outfit trim set to <white><trim></white>."
   outfit-trim-locked: "<red>Buy the <white><trim></white> trim in the outfit store first."
-  outfit-style-set: "<green>Outfit style set to <white><style></white>."
-  outfit-style-locked: "<red>Buy the <white><style></white> outfit in the outfit store first."
+  outfit-material-set: "<green>Outfit material set to <white><material></white>."
+  outfit-material-locked: "<red>Buy the <white><material></white> material in the outfit store first."
   outfit-trim-bought: "<green>Bought the <white><trim></white> trim for <gold><coins></gold>."
-  outfit-style-bought: "<green>Bought the <white><style></white> outfit for <gold><coins></gold>."
+  outfit-material-bought: "<green>Bought the <white><material></white> material for <gold><coins></gold>."
   outfit-already-owned: "<gray>You already own that outfit option."
   outfit-no-coins: "<red>That costs <gold><coins></gold><red>; you have <gold><balance></gold>."
   outfit-invalid: "<red>That outfit option does not exist."

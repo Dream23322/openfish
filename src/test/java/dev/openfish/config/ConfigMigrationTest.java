@@ -217,6 +217,30 @@ class ConfigMigrationTest {
     }
 
     @Test
+    void oldOutfitStyleMessagesAreRetiredAndTheStockOutfitMessageIsUpdated()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.outfit-given",
+                "<green>You received the <white>Fishing Outfit</white>. Open"
+                        + " <white>/openfish outfit</white> to change its color, trim and style.");
+        config.set("messages.outfit-style-set", "<green>Outfit style set.");
+        config.set("messages.outfit-style-locked", "<red>Buy that style first.");
+        config.set("messages.outfit-style-bought", "<green>Bought that style.");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        List<String> notes = ConfigMigrations.apply(config);
+
+        assertEquals(bundledDefaults().getString("messages.outfit-given"),
+                config.getString("messages.outfit-given"));
+        assertFalse(config.contains("messages.outfit-style-set"));
+        assertFalse(config.contains("messages.outfit-style-locked"));
+        assertFalse(config.contains("messages.outfit-style-bought"));
+        assertTrue(notes.stream().anyMatch(note -> note.contains("outfit")),
+                "the outfit message upgrade must be visible in the log: " + notes);
+    }
+
+    @Test
     void aCurrentPrestigeReadyMessageIsNotReportedAsMigrated()
             throws IOException, InvalidConfigurationException {
         YamlConfiguration config = new YamlConfiguration();

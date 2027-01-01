@@ -27,31 +27,28 @@ public final class OutfitItemFactory {
 
     public ItemStack create(PlayerStats stats, OutfitPiece piece) {
         OutfitColor color = OutfitColor.byIndex(stats.outfitColor());
-        OutfitStyle style = OutfitStyle.byId(stats.outfitStyle());
-        if (style == null) {
-            style = OutfitStyle.CLASSIC;
-        }
         OutfitTrim trim = OutfitTrim.byId(stats.outfitTrim());
+        OutfitMaterial material = OutfitMaterial.byId(stats.outfitMaterial());
 
         ItemStack stack = new ItemStack(piece.material());
         ColorableArmorMeta meta = (ColorableArmorMeta) stack.getItemMeta();
         meta.displayName(Text.parse("<color:" + color.hex() + "><bold>"
-                + style.displayName() + " " + piece.displayName() + "</bold></color>"));
+                + piece.displayName() + "</bold></color>"));
 
         List<String> lore = new ArrayList<>();
         lore.add("<dark_gray><strikethrough>                    </strikethrough>");
         lore.add("<gray>Fishing outfit <dark_gray>| <gray>Prestige cosmetic");
         lore.add("<gray>Color: <color:" + color.hex() + ">" + color.displayName() + "</color>");
         lore.add("<gray>Trim: <white>" + (trim == null ? "None" : trim.displayName()));
-        lore.add("<gray>Style: <white>" + style.displayName());
+        lore.add("<gray>Material: <white>" + (material == null ? "None" : material.displayName()));
         lore.add("<dark_gray><strikethrough>                    </strikethrough>");
         lore.add("<yellow>Edit with <white>/openfish outfit");
         lore.add("<dark_gray>OpenFish");
         meta.lore(Text.lore(lore));
 
         meta.setColor(color.bukkitColor());
-        if (trim != null) {
-            meta.setTrim(trim.armorTrim());
+        if (trim != null && material != null) {
+            meta.setTrim(trim.armorTrim(material));
         }
         meta.setUnbreakable(true);
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES, ItemFlag.HIDE_UNBREAKABLE);

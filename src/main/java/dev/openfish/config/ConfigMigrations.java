@@ -53,6 +53,8 @@ public final class ConfigMigrations {
             "climb again with stars and a permanent XP bonus";
     /** New warning that tells an already-current prestige-ready message apart. */
     private static final String PRESTIGE_READY_WARNING = "Resets XP, enchants and coins";
+    /** Distinctive part of the stock outfit message before materials replaced styles. */
+    private static final String OLD_OUTFIT_GIVEN_MARKER = "to change its color, trim and style";
     /** Distinctive closing line of the stock prestige-done text before the boost. */
     private static final String OLD_PRESTIGE_DONE_MARKER =
             "The next run needs more XP per level.";
@@ -117,6 +119,7 @@ public final class ConfigMigrations {
         migratePrestigeReadyMessage(config, notes);
         migratePrestigeDoneMessage(config, notes);
         migrateGradientMessages(config, notes);
+        migrateOutfitMessages(config, notes);
         return notes;
     }
 
@@ -276,6 +279,29 @@ public final class ConfigMigrations {
         }
         config.set(path, current.replace(oldHeading, newHeading));
         return true;
+    }
+
+    /**
+     * Updates the stock outfit message for the material rename and removes the
+     * retired style messages. Messages edited by the server are kept.
+     */
+    private static void migrateOutfitMessages(FileConfiguration config, List<String> notes) {
+        Configuration defaults = config.getDefaults();
+        if (replaceOldMessage(config, defaults, "messages.outfit-given",
+                List.of(OLD_OUTFIT_GIVEN_MARKER))) {
+            notes.add("Updated messages.outfit-given for outfit materials.");
+        }
+        boolean removed = false;
+        for (String obsolete : List.of("messages.outfit-style-set",
+                "messages.outfit-style-locked", "messages.outfit-style-bought")) {
+            if (config.contains(obsolete)) {
+                config.set(obsolete, null);
+                removed = true;
+            }
+        }
+        if (removed) {
+            notes.add("Removed the old outfit style messages; trim materials replace outfit styles.");
+        }
     }
 
     /**

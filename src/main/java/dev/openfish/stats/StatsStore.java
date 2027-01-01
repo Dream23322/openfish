@@ -3,6 +3,7 @@ package dev.openfish.stats;
 import dev.openfish.OpenFishPlugin;
 import dev.openfish.db.Database;
 import dev.openfish.fishing.SpecialFish;
+import dev.openfish.outfit.OutfitTrim;
 import dev.openfish.util.FileUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
@@ -43,7 +44,9 @@ public final class StatsStore {
      * Stored stats format. Bumped when existing rows need a one-time
      * migration; {@link #loadedVersion()} says which version the data used.
      */
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
+    /** Version 4 split outfit trim materials from trim patterns. */
+    private static final int OUTFIT_MATERIALS_VERSION = 4;
 
     private static final String META_VERSION = "stats_version";
     private static final String META_IMPORTED = "stats_imported";
@@ -72,9 +75,9 @@ public final class StatsStore {
                 multi_hook_level INTEGER NOT NULL DEFAULT 0,
                 outfit_color INTEGER NOT NULL DEFAULT 0,
                 outfit_trim TEXT NOT NULL DEFAULT '',
-                outfit_style TEXT NOT NULL DEFAULT 'classic',
+                outfit_material TEXT NOT NULL DEFAULT '',
                 owned_trims TEXT NOT NULL DEFAULT '',
-                owned_styles TEXT NOT NULL DEFAULT 'classic'
+                owned_materials TEXT NOT NULL DEFAULT ''
             ){{suffix}}
             """,
             """
@@ -140,7 +143,7 @@ public final class StatsStore {
             "INSERT INTO players (uuid, name, total_fish, total_weight, xp, rod_name, rod_lore, "
                     + "lure_level, luck_level, weight_level, bait_level, alerts_enabled, coins, "
                     + "current_streak, best_streak, prestige, quests_completed, multi_hook_level, "
-                    + "outfit_color, outfit_trim, outfit_style, owned_trims, owned_styles) "
+                    + "outfit_color, outfit_trim, outfit_material, owned_trims, owned_materials) "
                     + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
     private static final String INSERT_RECORD =
             "INSERT INTO player_records (uuid, kind, species, species_name, weight, length, "
@@ -183,11 +186,18 @@ public final class StatsStore {
             database.addColumn("players", "multi_hook_level", "INTEGER NOT NULL DEFAULT 0");
             database.addColumn("players", "outfit_color", "INTEGER NOT NULL DEFAULT 0");
             database.addColumn("players", "outfit_trim", "TEXT NOT NULL DEFAULT ''");
-            database.addColumn("players", "outfit_style", "TEXT NOT NULL DEFAULT 'classic'");
+            database.addColumn("players", "outfit_material", "TEXT NOT NULL DEFAULT ''");
             database.addColumn("players", "owned_trims", "TEXT NOT NULL DEFAULT ''");
-            database.addColumn("players", "owned_styles", "TEXT NOT NULL DEFAULT 'classic'");
-            result.putAll(readAll());
-            loadedVersion = readVersion();
+            database.addColumn("players", "owned_materials", "TEXT NOT NULL DEFAULT ''");
+            int storedVersion = readVersion();
+            Map<UUID, PlayerStats> loaded = readAll();
+            if (storedVersion < OUTFIT_MATERIALS_VERSION) {
+                for (PlayerStats stats : loaded.values()) {
+                    migrateLegacyOutfit(stats);
+                }
+            }
+            result.putAll(loaded);
+            loadedVersion = storedVersion;
             if (result.isEmpty() && Files.exists(legacyFile) && !legacyImported()) {
                 importLegacy(result);
             }
@@ -215,13 +225,14 @@ public final class StatsStore {
     }
 
     /**
-     * Version 3 only adds the species map, so older rows need no rewrite.
-     * Recording the current version here stops every later save from writing
-     * the old marker forever; version 1 stays untouched so the pending
-     * XP-curve migration can still run.
+     * Versions 2 and 3 only added stored fields, so loading them migrates the
+     * data in memory. Recording the current version here stops every later save
+     * from writing the old marker forever and from running the outfit material
+     * migration again; version 1 stays untouched so the pending XP-curve
+     * migration can still run.
      */
     public void markSchemaCurrent() {
-        if (loadedVersion == 2) {
+        if (loadedVersion > 1 && loadedVersion < VERSION) {
             loadedVersion = VERSION;
         }
     }
@@ -328,9 +339,9 @@ public final class StatsStore {
                     insertPlayer.setInt(18, stats.multiHookLevel());
                     insertPlayer.setInt(19, stats.outfitColor());
                     insertPlayer.setString(20, stats.outfitTrim());
-                    insertPlayer.setString(21, stats.outfitStyle());
+                    insertPlayer.setString(21, stats.outfitMaterial());
                     insertPlayer.setString(22, join(stats.ownedTrims()));
-                    insertPlayer.setString(23, join(stats.ownedStyles()));
+                    insertPlayer.setString(23, join(stats.ownedMaterials()));
                     insertPlayer.addBatch();
 
                     bindRecord(insertRecord, id, "biggest", stats.biggest());
@@ -505,14 +516,33 @@ public final class StatsStore {
                     stats.setMultiHookLevel(result.getInt("multi_hook_level"));
                     stats.setOutfitColor(result.getInt("outfit_color"));
                     stats.setOutfitTrim(result.getString("outfit_trim"));
-                    stats.setOutfitStyle(result.getString("outfit_style"));
+                    stats.setOutfitMaterial(result.getString("outfit_material"));
                     stats.setOwnedTrims(csv(result.getString("owned_trims")));
-                    stats.setOwnedStyles(csv(result.getString("owned_styles")));
+                    stats.setOwnedMaterials(csv(result.getString("owned_materials")));
                     players.put(uuid, stats);
                 }
             }
             return players;
         });
+    }
+
+    /**
+     * Before version 4, owning or wearing a trim also supplied the material it
+     * was sold with. Carry those purchases over so an upgrade never removes an
+     * outfit the player already paid for.
+     */
+    private static void migrateLegacyOutfit(PlayerStats stats) {
+        for (String id : stats.ownedTrims()) {
+            OutfitTrim trim = OutfitTrim.byId(id);
+            if (trim != null) {
+                stats.unlockMaterial(trim.legacyMaterial().id());
+            }
+        }
+        OutfitTrim selected = OutfitTrim.byId(stats.outfitTrim());
+        if (selected != null && stats.ownsTrim(selected.id())
+                && stats.outfitMaterial().isBlank()) {
+            stats.setOutfitMaterial(selected.legacyMaterial().id());
+        }
     }
 
     private static CatchRecord readRecord(ResultSet result) throws SQLException {
@@ -627,9 +657,12 @@ public final class StatsStore {
                 stats.setMultiHookLevel(section.getInt("multi-hook-level", 0));
                 stats.setOutfitColor(section.getInt("outfit-color", 0));
                 stats.setOutfitTrim(section.getString("outfit-trim", ""));
-                stats.setOutfitStyle(section.getString("outfit-style", "classic"));
+                stats.setOutfitMaterial(section.getString("outfit-material", ""));
                 stats.setOwnedTrims(section.getStringList("owned-trims"));
-                stats.setOwnedStyles(section.getStringList("owned-styles"));
+                stats.setOwnedMaterials(section.getStringList("owned-materials"));
+                if (version < OUTFIT_MATERIALS_VERSION) {
+                    migrateLegacyOutfit(stats);
+                }
                 result.put(uuid, stats);
             } catch (RuntimeException exception) {
                 plugin.getLogger().warning("Skipping invalid stats entry " + key + ": "
@@ -814,11 +847,13 @@ public final class StatsStore {
             yaml.set(base + "multi-hook-level", stats.multiHookLevel());
             yaml.set(base + "outfit-color", stats.outfitColor());
             yaml.set(base + "outfit-trim", stats.outfitTrim());
-            yaml.set(base + "outfit-style", stats.outfitStyle());
+            yaml.set(base + "outfit-material", stats.outfitMaterial());
             if (!stats.ownedTrims().isEmpty()) {
                 yaml.set(base + "owned-trims", new ArrayList<>(stats.ownedTrims()));
             }
-            yaml.set(base + "owned-styles", new ArrayList<>(stats.ownedStyles()));
+            if (!stats.ownedMaterials().isEmpty()) {
+                yaml.set(base + "owned-materials", new ArrayList<>(stats.ownedMaterials()));
+            }
             yaml.set(base + "bait-level", stats.baitLevel());
             yaml.set(base + "alerts-enabled", stats.alertsEnabled());
             if (!stats.unlockedAchievements().isEmpty()) {
