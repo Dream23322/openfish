@@ -45,9 +45,26 @@ class CollectionTest extends PluginTestBase {
     }
 
     private Catch catchOf(FishSpecies species, double kg) {
+        return catchOf(species, kg, SizeTier.AVERAGE);
+    }
+
+    private Catch catchOf(FishSpecies species, double kg, SizeTier sizeTier) {
         return new Catch(species, kg, kg * 10,
-                SizeTier.AVERAGE, CatchTier.GOOD, "test", "Test Spot", 50,
+                sizeTier, CatchTier.GOOD, "test", "Test Spot", 50,
                 System.currentTimeMillis());
+    }
+
+    private String loreOf(ItemStack item) {
+        List<net.kyori.adventure.text.Component> lines = item == null ? null : item.lore();
+        if (lines == null) {
+            return "";
+        }
+        StringBuilder text = new StringBuilder();
+        var plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
+        for (var line : lines) {
+            text.append(plain.serialize(line)).append('\n');
+        }
+        return text.toString();
     }
 
     @Test
@@ -260,6 +277,60 @@ class CollectionTest extends PluginTestBase {
         ItemStack first = top.getItem(10);
         assertNotNull(first);
         assertEquals(FishSpecies.COD.material(), first.getType());
+    }
+
+    @Test
+    void sizeMilestonesUnlockCascadePayOnceAndPersist() {
+        PlayerMock player = angler();
+        PlayerStats stats = statsOf(player);
+        plugin.collection().record(player, catchOf(FishSpecies.COD, 2));
+        long before = stats.coins();
+
+        CollectionManager.Result huge = plugin.collection().record(
+                player, catchOf(FishSpecies.COD, 9, SizeTier.HUGE));
+
+        assertEquals(List.of(SizeMilestone.LARGE, SizeMilestone.HUGE), huge.sizeMilestones());
+        long base = plugin.config().collectionSizeMilestoneCoins();
+        assertEquals(base * 1 + base * 2, stats.coins() - before,
+                "a Huge catch unlocks Large and Huge once each");
+        assertTrue(plugin.collection().hasSizeMilestone(stats, "COD", SizeMilestone.LARGE));
+        assertTrue(plugin.collection().hasSizeMilestone(stats, "COD", SizeMilestone.HUGE));
+        assertFalse(plugin.collection().hasSizeMilestone(stats, "COD", SizeMilestone.TROPHY));
+
+        long afterHuge = stats.coins();
+        CollectionManager.Result again = plugin.collection().record(
+                player, catchOf(FishSpecies.COD, 10, SizeTier.HUGE));
+        assertTrue(again.sizeMilestones().isEmpty(), "an earned size record never pays twice");
+        assertEquals(afterHuge, stats.coins());
+
+        CollectionManager.Result trophy = plugin.collection().record(
+                player, catchOf(FishSpecies.COD, 12, SizeTier.TROPHY));
+        assertEquals(List.of(SizeMilestone.TROPHY), trophy.sizeMilestones());
+        assertEquals(base * 4, stats.coins() - afterHuge,
+                "Trophy pays only its own milestone after Large and Huge are owned");
+        assertEquals(3, plugin.collection().sizeMilestonesUnlocked(stats));
+
+        assertTrue(plugin.stats().saveNow());
+        plugin.stats().load();
+        PlayerStats reloaded = plugin.stats().get(player.getUniqueId());
+        assertNotNull(reloaded);
+        assertTrue(plugin.collection().hasSizeMilestone(reloaded, "COD", SizeMilestone.TROPHY));
+        assertEquals(3, plugin.collection().sizeMilestonesUnlocked(reloaded));
+    }
+
+    @Test
+    void theFishingLogShowsSizeRecordMilestones() {
+        PlayerMock player = angler();
+        plugin.collection().record(player, catchOf(FishSpecies.COD, 2, SizeTier.AVERAGE));
+        plugin.collection().record(player, catchOf(FishSpecies.COD, 9, SizeTier.LARGE));
+
+        plugin.gui().openCollection(player, 1);
+        Inventory top = player.getOpenInventory().getTopInventory();
+        String header = loreOf(top.getItem(4));
+        assertTrue(header.contains("Size records: 1/"
+                + plugin.collection().sizeMilestoneTotal()), header);
+        String entry = loreOf(top.getItem(10));
+        assertTrue(entry.contains("Records: Large | Huge | Trophy"), entry);
     }
 
     @Test

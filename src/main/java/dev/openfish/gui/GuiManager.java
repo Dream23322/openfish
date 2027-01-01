@@ -3,6 +3,7 @@ package dev.openfish.gui;
 import dev.openfish.OpenFishPlugin;
 import dev.openfish.achievements.Achievement;
 import dev.openfish.api.CustomRodView;
+import dev.openfish.collection.SizeMilestone;
 import dev.openfish.config.OpenFishConfig;
 import dev.openfish.fishing.Bait;
 import dev.openfish.fishing.FishSpecies;
@@ -1355,6 +1356,8 @@ public final class GuiManager {
         int total = plugin.collection().totalSpecies();
         int caughtInTier = plugin.collection().tierCaught(stats, safeTier);
         int totalInTier = plugin.collection().tierTotal(safeTier);
+        int sizeRecords = plugin.collection().sizeMilestonesUnlocked(stats);
+        int sizeRecordTotal = plugin.collection().sizeMilestoneTotal();
 
         inventory.setItem(4, items.build(Material.WRITTEN_BOOK,
                 "<green><bold>Fishing Log</bold></green>",
@@ -1363,6 +1366,8 @@ public final class GuiManager {
                         "<gray>Species: <white>" + unique + "</white>/<white>" + total,
                         "<gray>Tier " + safeTier + ": <white>" + caughtInTier
                                 + "</white>/<white>" + totalInTier,
+                        "<gray>Size records: <white>" + sizeRecords
+                                + "</white>/<white>" + sizeRecordTotal,
                         "<gray>Bait level <white>" + ((safeTier + 1) / 2)
                                 + "</white> reaches this tier.",
                         "<dark_gray><strikethrough>                          </strikethrough>",
@@ -1388,6 +1393,7 @@ public final class GuiManager {
                         + Fmt.cm(record.bestCm()));
                 lore.add("<gray>Caught: <white>" + Fmt.number(record.count()) + "</white>");
                 lore.add("<gray>First: <white>" + Fmt.date(record.firstAt()));
+                lore.add(sizeRecordLine(stats, species));
             } else {
                 lore.add("<dark_gray>Undiscovered");
                 lore.add("<gray>Catch one to fill this entry.");
@@ -1417,6 +1423,21 @@ public final class GuiManager {
         titleAndClose(inventory, 54);
         player.openInventory(inventory);
         plugin.sounds().play(player, dev.openfish.util.UiSound.PAGE);
+    }
+
+    private String sizeRecordLine(PlayerStats stats, FishSpecies species) {
+        StringBuilder line = new StringBuilder("<gray>Records: ");
+        SizeMilestone[] milestones = SizeMilestone.values();
+        for (int index = 0; index < milestones.length; index++) {
+            SizeMilestone milestone = milestones[index];
+            boolean done = plugin.collection().hasSizeMilestone(stats, species.name(), milestone);
+            if (index > 0) {
+                line.append(" <dark_gray>| ");
+            }
+            line.append(done ? "<color:" + milestone.color() + ">" + milestone.displayName() + "</color>"
+                    : "<dark_gray>" + milestone.displayName() + "</dark_gray>");
+        }
+        return line.toString();
     }
 
     /** Daily and weekly contracts with their live progress and reward. */

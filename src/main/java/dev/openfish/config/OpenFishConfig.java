@@ -145,9 +145,10 @@ public final class OpenFishConfig {
         integer("quests.weekly-reward-xp", 2500, 0, 10000000, "Fishing XP for one completed weekly quest at level 1.");
         bool("quests.broadcast-completions", false, "Broadcast every quest completion to the whole server.");
 
-        bool("collection.enabled", true, "Record every discovered species and pay first-catch and tier-completion coins.");
+        bool("collection.enabled", true, "Record every discovered species and pay first-catch, tier-completion and size-record coins.");
         integer("collection.first-catch-coins-per-tier", 5, 0, 1000, "Coins for the first catch of a species, multiplied by its fish tier.");
         integer("collection.tier-reward-coins", 200, 0, 100000, "Coins for completing every species in one fish tier.");
+        integer("collection.size-milestone-coins", 30, 0, 1000000, "Base coins for a per-species size record (Large x1, Huge x2, Trophy x4).");
     }
 
     private void bool(String path, boolean def, String description) {
@@ -759,6 +760,10 @@ public final class OpenFishConfig {
 
     public long collectionTierRewardCoins() {
         return clamp(raw().getLong("collection.tier-reward-coins", 200L), 0L, 100000L);
+    }
+
+    public long collectionSizeMilestoneCoins() {
+        return clamp(raw().getLong("collection.size-milestone-coins", 30L), 0L, 1000000L);
     }
 
     private static int clamp(int value, int min, int max) {

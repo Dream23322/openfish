@@ -262,10 +262,12 @@ feedback:
 
 collection:
   # Record every discovered species with its personal best. First catches pay
-  # coins scaled by tier; completing a tier pays the reward below.
+  # coins scaled by tier; completing a tier pays the reward below. Each species
+  # also has Large, Huge and Trophy size records that pay once each (x1, x2, x4).
   enabled: true
   first-catch-coins-per-tier: 5
   tier-reward-coins: 200
+  size-milestone-coins: 30
 
 quests:
   # Rotating contracts that count your catches: catch N fish, catch fish of a
@@ -364,7 +366,8 @@ messages:
   catch-streak-badge: " <gold>x<streak> +<bonus>%</gold>"
   streak-milestone: "<gold><bold><streak>x STREAK</bold></gold> <gray>Reward: <gold><coins></gold> <dark_gray>| <gray>Best <white><best></white>"
   collection-first: "<green>New species: <white><fish></white> <dark_gray>| <gray>Tier <white><tier></white> <dark_gray>| <gold>+<coins></gold> <dark_gray>| <gray>Log <white><unique></white>/<white><total>"
-  collection-tier: "<gold><bold>TIER COMPLETE</bold></gold> <white>Tier <tier></white> <gray>— <gold>+<coins></gold> <dark_gray>| <gray>Every tier-<tier> species is logged."
+  collection-tier: "<gold><bold>TIER COMPLETE</bold></gold> <white>Tier <tier></white> <gray>- <gold>+<coins></gold> <dark_gray>| <gray>Every tier-<tier> species is logged."
+  collection-size: "<gold><bold>SIZE RECORD</bold></gold> <white><fish></white> <dark_gray>| <gray><sizes> <dark_gray>| <gold>+<coins></gold> <dark_gray>(<count>/<total> size records)"
   title-new-species: "<aqua><bold>NEW SPECIES!</bold></aqua>"
   subtitle-new-species: "<white><fish></white> <dark_gray>| <gray>Tier <fish-tier>"
   rank-up: "<gold><bold>RANK UP</bold></gold> <white><rank></white> <dark_gray>| <gray>Level <white><level></white> <dark_gray>| <gold><coins></gold>"
