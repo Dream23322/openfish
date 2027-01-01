@@ -75,9 +75,12 @@ class MultiHookTest extends PluginTestBase {
 
     @Test
     void multiHookGrowsWithPrestigeAndReachesTwoFishAtItsCap() {
-        assertEquals(11, plugin.rods().multiHookMaxLevel(1));
-        assertEquals(0.55, plugin.rods().multiHookChance(11), 1e-9);
-        assertEquals(20, plugin.rods().multiHookMaxLevel(10));
+        assertEquals(12, plugin.rods().multiHookMaxLevel(1));
+        assertEquals(0.60, plugin.rods().multiHookChance(12), 1e-9);
+        assertEquals(20, plugin.rods().multiHookMaxLevel(5),
+                "prestige 5 raises the enchant cap to 20, the Multi-Hook maximum");
+        assertEquals(20, plugin.rods().multiHookMaxLevel(10),
+                "Multi-Hook stays at its own maximum when the enchant cap is higher");
         assertEquals(1.0, plugin.rods().multiHookChance(20), 1e-9);
         assertEquals(0.05, plugin.rods().multiHookChance(1), 1e-9);
     }
@@ -104,7 +107,7 @@ class MultiHookTest extends PluginTestBase {
         PlayerStats stats = statsOf(player);
         stats.setPrestige(1);
         stats.setXp(plugin.rods().xpForLevel(30, 1));
-        stats.setMultiHookLevel(12); // the prestige 1 cap is 11
+        stats.setMultiHookLevel(13); // the prestige 1 cap is 12
 
         assertTrue(plugin.rods().repairExcessEnchants(player).repaired());
         assertEquals(0, stats.multiHookLevel());

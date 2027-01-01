@@ -53,6 +53,9 @@ public final class ConfigMigrations {
             "climb again with stars and a permanent XP bonus";
     /** New warning that tells an already-current prestige-ready message apart. */
     private static final String PRESTIGE_READY_WARNING = "Resets XP, enchants and coins";
+    /** Distinctive closing line of the stock prestige-done text before the boost. */
+    private static final String OLD_PRESTIGE_DONE_MARKER =
+            "The next run needs more XP per level.";
 
     private ConfigMigrations() {
     }
@@ -108,10 +111,56 @@ public final class ConfigMigrations {
             config.set("autorod.damage-cooldown-seconds", null);
             notes.add("Moved autorod.damage-cooldown-seconds to combat.out-of-combat-seconds (" + legacy + "s).");
         }
+        migratePrestigeBoosts(config, notes);
         migrateAnticheatMessages(config, notes);
         migrateLevelUpMessages(config, notes);
         migratePrestigeReadyMessage(config, notes);
+        migratePrestigeDoneMessage(config, notes);
         return notes;
+    }
+
+    /**
+     * Moves untouched stock prestige settings to the stronger defaults. A
+     * server that tuned a value to anything else keeps it, and a key that is
+     * absent is left for copyDefaults to fill with the new bundled default.
+     */
+    /** Stock value -> boosted value for each prestige setting. */
+    private static final List<StockChange> PRESTIGE_BOOSTS = List.of(
+            new StockChange("rods.prestige-xp-step", 0.25, 0.10),
+            new StockChange("rods.prestige-xp-bonus", 0.10, 0.25),
+            new StockChange("rods.prestige-enchant-points", 3, 5),
+            new StockChange("rods.prestige-enchant-level", 1, 2),
+            new StockChange("rods.prestige-reward-coins", 5000, 10000)
+    );
+
+    private record StockChange(String path, Number oldDefault, Number newDefault) {
+    }
+
+    private static void migratePrestigeBoosts(FileConfiguration config, List<String> notes) {
+        List<String> changed = new ArrayList<>();
+        for (StockChange change : PRESTIGE_BOOSTS) {
+            if (setIfStockNumber(config, change.path(), change.oldDefault(), change.newDefault())) {
+                changed.add(change.path().substring("rods.".length()) + " "
+                        + change.oldDefault() + " -> " + change.newDefault());
+            }
+        }
+        if (!changed.isEmpty()) {
+            notes.add("Boosted untouched stock prestige settings (" + String.join(", ", changed) + ").");
+        }
+    }
+
+    private static boolean setIfStockNumber(FileConfiguration config, String path,
+                                            Number oldDefault, Number newDefault) {
+        if (!config.contains(path)) {
+            return false;
+        }
+        Object value = config.get(path);
+        if (!(value instanceof Number number)
+                || Double.compare(number.doubleValue(), oldDefault.doubleValue()) != 0) {
+            return false;
+        }
+        config.set(path, newDefault);
+        return true;
     }
 
     private static void migrateAnticheatMessages(FileConfiguration config, List<String> notes) {
@@ -170,6 +219,18 @@ public final class ConfigMigrations {
         if (replaceOldMessage(config, defaults, "messages.prestige-ready",
                 List.of(OLD_PRESTIGE_READY_MARKER))) {
             notes.add("Updated messages.prestige-ready with the prestige reset warning.");
+        }
+    }
+
+    /**
+     * Replaces the stock prestige-done wording that only warned about the
+     * longer curve with the bundled text that shows both sides of the boost.
+     * A message the server wrote itself is kept.
+     */
+    private static void migratePrestigeDoneMessage(FileConfiguration config, List<String> notes) {
+        if (replaceOldMessage(config, config.getDefaults(), "messages.prestige-done",
+                List.of(OLD_PRESTIGE_DONE_MARKER))) {
+            notes.add("Updated messages.prestige-done with the boosted prestige wording.");
         }
     }
 

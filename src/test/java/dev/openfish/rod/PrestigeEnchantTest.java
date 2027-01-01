@@ -69,14 +69,14 @@ class PrestigeEnchantTest extends PluginTestBase {
 
         CustomRodView view = plugin.api().getCustomRod(player);
         assertEquals(0, view.xp(), "prestige resets the run");
-        assertEquals(3, view.enchantPoints(),
+        assertEquals(5, view.enchantPoints(),
                 "prestige 1 adds its bonus points before any new XP is earned");
-        assertEquals(3, view.enchantPointsAvailable());
-        assertEquals(11, plugin.rods().maxEnchantLevel(1));
+        assertEquals(5, view.enchantPointsAvailable());
+        assertEquals(12, plugin.rods().maxEnchantLevel(1));
 
         assertTrue(plugin.rods().addRodEnchant(player, "lure"));
         assertEquals(1, stats.lureLevel(), "the bonus points can be spent at level 1");
-        assertEquals(2, plugin.api().getCustomRod(player).enchantPointsAvailable());
+        assertEquals(4, plugin.api().getCustomRod(player).enchantPointsAvailable());
     }
 
     @Test
@@ -87,21 +87,23 @@ class PrestigeEnchantTest extends PluginTestBase {
         stats.setPrestige(1);
         stats.setXp(plugin.rods().xpForLevel(plugin.rods().maxLevel(), 1));
         stats.setLureLevel(10);
-        stats.setLuckLevel(4); // 14 spent of 18 allowed
+        stats.setLuckLevel(4); // 14 spent of 20 allowed
 
         assertFalse(plugin.rods().repairExcessEnchants(player).repaired());
         assertTrue(plugin.rods().addRodEnchant(player, "lure"),
-                "prestige 1 raises the Lure cap from 10 to 11");
-        assertEquals(11, stats.lureLevel());
+                "prestige 1 raises the Lure cap from 10 to 12");
+        assertTrue(plugin.rods().addRodEnchant(player, "lure"));
+        assertEquals(12, stats.lureLevel());
         assertFalse(plugin.rods().addRodEnchant(player, "lure"),
                 "the raised cap is still a cap");
         assertTrue(plugin.rods().addRodEnchant(player, "luck"),
-                "the pool is 18, so points remain past the old 15-point cap");
+                "the pool is 20, so points remain past the old 15-point cap");
+        assertEquals(5, stats.luckLevel());
 
         CustomRodView view = plugin.api().getCustomRod(player);
-        assertEquals(18, view.enchantPoints());
-        assertEquals(16, view.enchantPointsUsed());
-        assertEquals(2, view.enchantPointsAvailable());
+        assertEquals(20, view.enchantPoints());
+        assertEquals(17, view.enchantPointsUsed());
+        assertEquals(3, view.enchantPointsAvailable());
     }
 
     @Test
@@ -115,27 +117,28 @@ class PrestigeEnchantTest extends PluginTestBase {
         CustomRodView view = plugin.api().getCustomRod(player);
         assertEquals(10, view.level());
         assertEquals(plugin.rods().xpForLevel(11, 1), view.xpForNextLevel(),
-                "the next-level threshold follows the longer prestige curve");
-        assertEquals(8, view.enchantPoints(), "5 level points plus 3 prestige points");
+                "the next-level threshold follows the prestige curve");
+        assertEquals(10, view.enchantPoints(), "5 level points plus 5 prestige points");
         ItemStack rod = ownedRod(player);
         assertNotNull(rod);
         assertEquals(10, plugin.rods().items().level(rod),
                 "the item must show the prestige level, not the old base-curve level");
         String lore = loreOf(rod);
-        assertTrue(lore.contains("+3 enchant points"), lore);
-        assertTrue(lore.contains("max 11 per enchant"), lore);
+        assertTrue(lore.contains("+5 enchant points"), lore);
+        assertTrue(lore.contains("max 12 per enchant"), lore);
+        assertTrue(lore.contains("+25% catch XP"), lore);
     }
 
     @Test
     void thePrestigeEnchantBonusesAreConfigurableAndClamped() {
-        plugin.getConfig().set("rods.prestige-enchant-points", 5);
-        plugin.getConfig().set("rods.prestige-enchant-level", 2);
+        plugin.getConfig().set("rods.prestige-enchant-points", 6);
+        plugin.getConfig().set("rods.prestige-enchant-level", 3);
 
-        assertEquals(5, plugin.rods().enchantPointsFor(1, 1));
-        assertEquals(12, plugin.rods().maxEnchantLevel(1));
-        assertEquals(48, plugin.rods().maxEnchantPoints(1));
-        assertEquals(65, plugin.rods().enchantPointsFor(30, 10),
-                "15 level points plus 50 prestige points");
+        assertEquals(6, plugin.rods().enchantPointsFor(1, 1));
+        assertEquals(13, plugin.rods().maxEnchantLevel(1));
+        assertEquals(52, plugin.rods().maxEnchantPoints(1));
+        assertEquals(75, plugin.rods().enchantPointsFor(30, 10),
+                "15 level points plus 60 prestige points");
 
         plugin.getConfig().set("rods.max-enchant-level", 50);
         assertEquals(50, plugin.rods().maxEnchantLevel(10),
@@ -150,18 +153,18 @@ class PrestigeEnchantTest extends PluginTestBase {
         PlayerStats stats = statsOf(player);
         stats.setPrestige(1);
         stats.setXp(plugin.rods().xpForLevel(plugin.rods().maxLevel(), 1));
-        stats.setLureLevel(11);
-        stats.setLuckLevel(4);
-        stats.setWeightLevel(3); // 18 spent, all valid at prestige 1
+        stats.setLureLevel(12);
+        stats.setLuckLevel(5);
+        stats.setWeightLevel(3); // 20 spent, all valid at prestige 1
 
         assertFalse(plugin.rods().repairExcessEnchants(player).repaired());
 
         plugin.getConfig().set("rods.prestige-enchant-level", 0);
         RodManager.EnchantRefund refund = plugin.rods().repairExcessEnchants(player);
 
-        assertTrue(refund.repaired(), "Lure 11 is above the lowered cap of 10");
+        assertTrue(refund.repaired(), "Lure 12 is above the lowered cap of 10");
         assertEquals(0, stats.lureLevel() + stats.luckLevel() + stats.weightLevel());
-        assertEquals(18, plugin.api().getCustomRod(player).enchantPointsAvailable());
+        assertEquals(20, plugin.api().getCustomRod(player).enchantPointsAvailable());
     }
 
     @Test
@@ -173,30 +176,30 @@ class PrestigeEnchantTest extends PluginTestBase {
         stats.setXp(plugin.rods().xpForLevel(10, 1));
         plugin.rods().refreshCustomRod(player);
         String before = loreOf(ownedRod(player));
-        assertTrue(before.contains("+3 enchant points"), before);
-        assertTrue(before.contains("max 11 per enchant"), before);
+        assertTrue(before.contains("+5 enchant points"), before);
+        assertTrue(before.contains("max 12 per enchant"), before);
 
         plugin.config().set("rods.prestige-enchant-points", "9");
-        plugin.config().set("rods.prestige-enchant-level", "2");
+        plugin.config().set("rods.prestige-enchant-level", "3");
 
         String after = loreOf(ownedRod(player));
         assertTrue(after.contains("+9 enchant points"), after);
-        assertTrue(after.contains("max 12 per enchant"), after);
-        assertTrue(after.contains("All four enchants need 48 points"), after);
+        assertTrue(after.contains("max 13 per enchant"), after);
+        assertTrue(after.contains("All four enchants need 52 points"), after);
     }
 
     @Test
     void prestigeHintsOnlyShowWhenAnotherPrestigeCanHelp() {
         RodManager.PrestigeEnchantGain first = plugin.rods().nextPrestigeEnchantGain(0);
-        assertEquals(3, first.points());
-        assertEquals(11, first.maxEnchantLevel());
+        assertEquals(5, first.points());
+        assertEquals(12, first.maxEnchantLevel());
         assertTrue(first.raisesCap());
         assertTrue(first.grantsAnything());
 
         plugin.getConfig().set("rods.max-enchant-level", 50);
         RodManager.PrestigeEnchantGain capped = plugin.rods().nextPrestigeEnchantGain(0);
         assertFalse(capped.raisesCap(), "the storage ceiling leaves no room for a higher cap");
-        assertEquals(3, capped.points());
+        assertEquals(5, capped.points());
 
         plugin.getConfig().set("rods.max-enchant-level", 10);
         plugin.getConfig().set("rods.max-prestige", 0);
@@ -250,9 +253,9 @@ class PrestigeEnchantTest extends PluginTestBase {
         Inventory top = player.getOpenInventory().getTopInventory();
         String info = loreOf(top.getItem(4));
         String lure = loreOf(top.getItem(20));
-        assertTrue(info.contains("Enchant points: 0/18"), info);
-        assertTrue(info.contains("all four need 44"), info);
-        assertTrue(info.contains("Prestige bonus: +3 points"), info);
-        assertTrue(lure.contains("/11"), lure);
+        assertTrue(info.contains("Enchant points: 0/20"), info);
+        assertTrue(info.contains("all four need 48"), info);
+        assertTrue(info.contains("Prestige bonus: +5 points"), info);
+        assertTrue(lure.contains("/12"), lure);
     }
 }

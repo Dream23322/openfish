@@ -84,14 +84,25 @@ class PacingTest extends PluginTestBase {
     }
 
     @Test
-    void everyPrestigeAddsAQuarterOfTheCurveAndTenPercentOfTheCatch() {
+    void everyPrestigeMakesTheNextRunFasterAndPaysMoreCatchXp() {
         long base = plugin.rods().xpForLevel(30);
         long first = plugin.rods().xpForLevel(30, 1);
         long second = plugin.rods().xpForLevel(30, 2);
 
-        assertEquals(1.25, first / (double) base, 0.01);
-        assertEquals(1.5, second / (double) base, 0.01);
-        assertEquals(1.1, plugin.rods().withPrestigeBonus(100, 1) / 100.0, 0.001);
+        assertEquals(1.10, first / (double) base, 0.01);
+        assertEquals(1.20, second / (double) base, 0.01);
+        assertEquals(1.25, plugin.rods().withPrestigeBonus(100, 1) / 100.0, 0.001);
+        assertEquals(1.50, plugin.rods().withPrestigeBonus(100, 2) / 100.0, 0.001);
+
+        double previousEffort = base;
+        for (int prestige = 1; prestige <= plugin.rods().maxPrestige(); prestige++) {
+            double effort = plugin.rods().xpForLevel(30, prestige)
+                    / plugin.rods().prestigeXpMultiplier(prestige);
+            assertTrue(effort < previousEffort,
+                    "prestige " + prestige + " has to take fewer catches than prestige "
+                            + (prestige - 1) + ", was " + effort + " vs " + previousEffort);
+            previousEffort = effort;
+        }
         System.out.println("[pacing] level 30 XP: base=" + base + ", prestige 1=" + first
                 + ", prestige 2=" + second);
     }

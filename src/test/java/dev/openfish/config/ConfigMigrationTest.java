@@ -302,6 +302,113 @@ class ConfigMigrationTest {
     }
 
     @Test
+    void untouchedStockPrestigeSettingsGetTheBoost()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("rods.prestige-xp-step", 0.25);
+        config.set("rods.prestige-xp-bonus", 0.10);
+        config.set("rods.prestige-enchant-points", 3);
+        config.set("rods.prestige-enchant-level", 1);
+        config.set("rods.prestige-reward-coins", 5000);
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        List<String> notes = ConfigMigrations.apply(config);
+
+        assertEquals(0.10, config.getDouble("rods.prestige-xp-step"), 1e-9);
+        assertEquals(0.25, config.getDouble("rods.prestige-xp-bonus"), 1e-9);
+        assertEquals(5, config.getInt("rods.prestige-enchant-points"));
+        assertEquals(2, config.getInt("rods.prestige-enchant-level"));
+        assertEquals(10000L, config.getLong("rods.prestige-reward-coins"));
+        assertTrue(notes.stream().anyMatch(note -> note.contains("prestige settings")),
+                "the prestige boost must be visible in the log: " + notes);
+
+        List<String> second = ConfigMigrations.apply(config);
+        assertTrue(second.stream().noneMatch(note -> note.contains("prestige settings")),
+                "a repeated run must not migrate or log again: " + second);
+    }
+
+    @Test
+    void mixedStockAndTunedPrestigeSettingsOnlyBoostTheStockOnes()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("rods.prestige-xp-step", 0.25);
+        config.set("rods.prestige-xp-bonus", 0.10);
+        config.set("rods.prestige-enchant-points", 3);
+        config.set("rods.prestige-enchant-level", 1);
+        config.set("rods.prestige-reward-coins", 7500);
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        ConfigMigrations.apply(config);
+
+        assertEquals(0.10, config.getDouble("rods.prestige-xp-step"), 1e-9);
+        assertEquals(0.25, config.getDouble("rods.prestige-xp-bonus"), 1e-9);
+        assertEquals(5, config.getInt("rods.prestige-enchant-points"));
+        assertEquals(2, config.getInt("rods.prestige-enchant-level"));
+        assertEquals(7500L, config.getLong("rods.prestige-reward-coins"),
+                "a tuned coin reward must survive the boost");
+    }
+
+    @Test
+    void tunedPrestigeSettingsAreKept()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("rods.prestige-xp-step", 0.40);
+        config.set("rods.prestige-xp-bonus", 0.30);
+        config.set("rods.prestige-enchant-points", 7);
+        config.set("rods.prestige-enchant-level", 3);
+        config.set("rods.prestige-reward-coins", 7500);
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        ConfigMigrations.apply(config);
+
+        assertEquals(0.40, config.getDouble("rods.prestige-xp-step"), 1e-9);
+        assertEquals(0.30, config.getDouble("rods.prestige-xp-bonus"), 1e-9);
+        assertEquals(7, config.getInt("rods.prestige-enchant-points"));
+        assertEquals(3, config.getInt("rods.prestige-enchant-level"));
+        assertEquals(7500L, config.getLong("rods.prestige-reward-coins"));
+    }
+
+    @Test
+    void theStockPrestigeDoneMessageGetsTheBoostWording()
+            throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.prestige-done",
+                "<gradient:#fbbf24:#f97316><bold>PRESTIGE <prestige></bold></gradient>"
+                        + " <gold><stars></gold> <gray>Back to level 1 with <gold><coins></gold> coins"
+                        + " and <green>+<bonus>% catch XP</green>. You now get <green>+<enchant-points>"
+                        + " bonus enchant points</green> and enchants can reach level"
+                        + " <green><max-enchant></green>. The next run needs more XP per level.");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        List<String> notes = ConfigMigrations.apply(config);
+
+        assertEquals(bundledDefaults().getString("messages.prestige-done"),
+                config.getString("messages.prestige-done"));
+        assertTrue(config.getString("messages.prestige-done").contains("<step>% more XP"),
+                "the message has to show the longer curve next to the catch bonus");
+        assertTrue(notes.stream().anyMatch(note -> note.contains("prestige-done")),
+                "the upgrade must be visible in the log: " + notes);
+    }
+
+    @Test
+    void anEditedPrestigeDoneMessageIsKept() throws IOException, InvalidConfigurationException {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("messages.prestige-done", "<gold>Prestige <prestige>! Ready for another climb?");
+        config.options().copyDefaults(true);
+        config.addDefaults(bundledDefaults());
+
+        ConfigMigrations.apply(config);
+
+        assertEquals("<gold>Prestige <prestige>! Ready for another climb?",
+                config.getString("messages.prestige-done"),
+                "a message the server wrote itself must not be overwritten");
+    }
+
+    @Test
     void anOldConfigurableAlertIsRemoved()
             throws IOException, InvalidConfigurationException {
         YamlConfiguration config = new YamlConfiguration();

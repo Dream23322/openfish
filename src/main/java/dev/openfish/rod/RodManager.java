@@ -279,9 +279,9 @@ public final class RodManager implements OpenFishApi {
     }
 
     /**
-     * Re-renders a player's rod when its stored level is above the level the
-     * stored XP now grants, so an item cannot keep a level from before the
-     * curve change. With {@code rods.auto-upgrade: false} the item owns
+     * Re-renders a player's rod when its stored level no longer matches the
+     * level the stored XP grants, so an item follows a curve change in either
+     * direction. With {@code rods.auto-upgrade: false} the item owns
      * progression and is left alone.
      */
     public void reconcileRodLevel(Player player) {
@@ -291,7 +291,7 @@ public final class RodManager implements OpenFishApi {
         int level = getRodLevel(player);
         for (ItemStack stack : player.getInventory().getContents()) {
             if (items.isCustomRod(stack) && player.getUniqueId().equals(items.owner(stack))
-                    && items.level(stack) > level) {
+                    && items.level(stack) != level) {
                 refreshCustomRod(player);
                 return;
             }
@@ -622,11 +622,12 @@ public final class RodManager implements OpenFishApi {
     /**
      * Starts the next prestige run: XP, the four enchants and the coin balance
      * go back to zero, the prestige count rises, and the player is then paid
-     * the prestige coins. A prestige raises the XP every level needs, so each
-     * run is longer than the last one. It also adds bonus enchant points to the
-     * rod's pool and raises the effective enchant level cap, so the player can
-     * add more points on the new run. The level cap never rises; the stars mark
-     * the new track.
+     * the prestige coins. A prestige raises the XP every level needs, but pays
+     * a bigger catch XP bonus; at the defaults the bonus outpaces the curve, so
+     * each run is faster and stronger than the one before. It also adds bonus
+     * enchant points to the rod's pool and raises the effective enchant level
+     * cap, so the player can add more points on the new run. The level cap never
+     * rises; the stars mark the new track.
      */
     public PrestigeResult prestige(Player player) {
         if (!hasRodAccess(player)) {
@@ -688,6 +689,8 @@ public final class RodManager implements OpenFishApi {
                 "stars", prestigeStars(next),
                 "coins", Fmt.coins(reward),
                 "bonus", Integer.toString(bonusPercent),
+                "step", Integer.toString((int) Math.round(
+                        plugin.config().rodPrestigeXpStep() * 100 * next)),
                 "enchant-points", Integer.toString(prestigeEnchantPointBonus(next)),
                 "max-enchant", Integer.toString(maxEnchantLevel(next))
         );

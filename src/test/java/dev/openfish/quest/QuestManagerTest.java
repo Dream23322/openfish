@@ -199,7 +199,7 @@ class QuestManagerTest extends PluginTestBase {
         assertTrue(full > 0);
         assertEquals(0.35, slowed / (double) full, 0.01);
         // Prestige still multiplies the slowed amount, not the old one.
-        assertEquals(1.1, plugin.rods().withPrestigeBonus(slowed, 1) / (double) slowed, 0.02);
+        assertEquals(1.25, plugin.rods().withPrestigeBonus(slowed, 1) / (double) slowed, 0.02);
     }
 
     @Test

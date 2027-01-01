@@ -114,11 +114,11 @@ public final class OpenFishConfig {
         integer("rods.level-cost-base", 100, 0, 100000, "Coins needed to buy the first rod level with junk money.");
         integer("rods.level-cost-per-level", 50, 0, 100000, "Extra coins added to the price of each rod level above the first.");
         integer("rods.max-prestige", 10, 0, 100, "Prestiges allowed after the level cap; 0 turns prestige off.");
-        decimal("rods.prestige-xp-step", 0.25, 0, 10, "Extra XP fraction every level needs per prestige, so each prestige is longer than the last.");
-        decimal("rods.prestige-xp-bonus", 0.10, 0, 1, "Extra catch XP fraction per prestige, so a prestige pays back while it takes longer.");
-        integer("rods.prestige-enchant-points", 3, 0, 50, "Extra enchant points added to the rod's pool per prestige; the bonus is available right away and lasts through the run.");
-        integer("rods.prestige-enchant-level", 1, 0, 10, "Extra maximum level for Lure, Luck of the Sea, Weight and Multi-Hook per prestige, so the bonus enchant points have room to be spent (capped at 50).");
-        integer("rods.prestige-reward-coins", 5000, 0, 10000000, "Coins awarded when a rod prestiges, after the old coin balance is reset.");
+        decimal("rods.prestige-xp-step", 0.10, 0, 10, "Extra XP fraction every level needs per prestige; kept below rods.prestige-xp-bonus at the defaults so each run gets faster.");
+        decimal("rods.prestige-xp-bonus", 0.25, 0, 1, "Extra catch XP fraction per prestige; at the default 0.25 it outpaces the longer XP curve, so each run gets faster.");
+        integer("rods.prestige-enchant-points", 5, 0, 50, "Extra enchant points added to the rod's pool per prestige; the bonus is available right away and lasts through the run.");
+        integer("rods.prestige-enchant-level", 2, 0, 10, "Extra maximum level for Lure, Luck of the Sea, Weight and Multi-Hook per prestige, so the bonus enchant points have room to be spent (capped at 50).");
+        integer("rods.prestige-reward-coins", 10000, 0, 10000000, "Coins awarded when a rod prestiges, after the old coin balance is reset.");
         bool("rods.broadcast-prestige", false, "Broadcast every prestige to the whole server.");
         integer("rods.multi-hook-max-level", 20, 0, 50, "Highest Multi-Hook level; 0 disables it. Multi-Hook unlocks after the first prestige.");
         decimal("rods.multi-hook-chance-per-level", 0.05, 0, 1, "Chance for a second fish per Multi-Hook level; at 1.0 every catch brings two fish.");
@@ -653,11 +653,11 @@ public final class OpenFishConfig {
     }
 
     public int rodPrestigeEnchantPoints() {
-        return clamp(raw().getInt("rods.prestige-enchant-points", 3), 0, 50);
+        return clamp(raw().getInt("rods.prestige-enchant-points", 5), 0, 50);
     }
 
     public int rodPrestigeEnchantLevel() {
-        return clamp(raw().getInt("rods.prestige-enchant-level", 1), 0, 10);
+        return clamp(raw().getInt("rods.prestige-enchant-level", 2), 0, 10);
     }
 
     public long rodLevelCostBase() {
@@ -673,15 +673,15 @@ public final class OpenFishConfig {
     }
 
     public double rodPrestigeXpStep() {
-        return clamp(raw().getDouble("rods.prestige-xp-step", 0.25), 0, 10);
+        return clamp(raw().getDouble("rods.prestige-xp-step", 0.10), 0, 10);
     }
 
     public double rodPrestigeXpBonus() {
-        return clamp(raw().getDouble("rods.prestige-xp-bonus", 0.10), 0, 1);
+        return clamp(raw().getDouble("rods.prestige-xp-bonus", 0.25), 0, 1);
     }
 
     public long rodPrestigeRewardCoins() {
-        return clamp(raw().getLong("rods.prestige-reward-coins", 5000L), 0L, 10000000L);
+        return clamp(raw().getLong("rods.prestige-reward-coins", 10000L), 0L, 10000000L);
     }
 
     public boolean rodBroadcastPrestige() {
