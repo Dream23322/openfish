@@ -156,6 +156,13 @@
           <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
           <tbody>
             <tr><td><code>gui.click-cooldown</code></td><td><code>200</code></td><td>Click cooldown inside OpenFish menus, in milliseconds.</td></tr>
+            <tr><td><code>gui.beta-ui.enabled</code></td><td><code>false</code></td><td>Open the beta in-world panel UI instead of chest menus. Requires Paper 1.21.9+; falls back to chest menus when unsupported.</td></tr>
+            <tr><td><code>gui.beta-ui.resource-pack</code></td><td><code>auto</code></td><td>How the beta UI gets its resource pack: <code>auto</code> serves the generated pack from the built-in server, <code>url</code> uses <code>resource-pack-url</code>, and <code>off</code> renders with vanilla-only materials and no custom font.</td></tr>
+            <tr><td><code>gui.beta-ui.resource-pack-url</code></td><td><code>""</code></td><td>Resource pack URL used when <code>gui.beta-ui.resource-pack</code> is <code>url</code>.</td></tr>
+            <tr><td><code>gui.beta-ui.pack-port</code></td><td><code>8123</code></td><td>Port the built-in beta UI resource-pack HTTP server uses in <code>auto</code> mode (1024-65535).</td></tr>
+            <tr><td><code>gui.beta-ui.distance</code></td><td><code>3.0</code></td><td>Blocks in front of the player's eyes where the beta panel opens (2.0-6.0).</td></tr>
+            <tr><td><code>gui.beta-ui.max-distance</code></td><td><code>8.0</code></td><td>Blocks the player may move from the beta panel before it closes (3.0-16.0, must be at least <code>distance</code>).</td></tr>
+            <tr><td><code>gui.beta-ui.player-model</code></td><td><code>true</code></td><td>Show the player's 3D mannequin on a solid pier pad beside the beta panel.</td></tr>
             <tr><td><code>stats.leaderboard-size</code></td><td><code>10</code></td><td>Entries shown on each leaderboard.</td></tr>
             <tr><td><code>stats.history-size</code></td><td><code>30</code></td><td>Catches kept per player for the catch-history menu.</td></tr>
             <tr><td><code>leaderboards.refresh-seconds</code></td><td><code>10</code></td><td>Seconds between automatic refreshes of placed leaderboards.</td></tr>

@@ -56,6 +56,10 @@ autorod areas and floating leaderboards.
   console punish commands.
 - **A documented API** — a versioned interface with cancellable XP, rod-upgrade and
   catch events, offline reads, external-XP mode and full Javadoc.
+- **Optional beta in-world UI** — off by default; set `gui.beta-ui.enabled: true` to
+  replace chest menus with a deep-teal panel in front of the player styled after the
+  OpenFish website, with sharp cards, hover details, a solid pier pad for your outfit
+  mannequin and a custom progress bar.
 
 ## Requirements
 

@@ -3,6 +3,7 @@ package dev.openfish.gui;
 import dev.openfish.OpenFishPlugin;
 import dev.openfish.achievements.Achievement;
 import dev.openfish.api.CustomRodView;
+import dev.openfish.beta.BetaScreen;
 import dev.openfish.collection.SizeMilestone;
 import dev.openfish.config.OpenFishConfig;
 import dev.openfish.fishing.Bait;
@@ -76,6 +77,79 @@ public final class GuiManager {
         return argKey;
     }
 
+    /** Routes to the beta in-world panel when enabled, otherwise to a chest menu. */
+    private void route(Player player, BetaScreen screen, String arg) {
+        if (plugin.betaUi() != null && plugin.betaUi().tryOpen(player, screen, arg)) {
+            return;
+        }
+        openChest(player, screen, arg);
+    }
+
+    /** Opens the classic chest version of a screen, ignoring the beta UI setting. */
+    public void openChest(Player player, BetaScreen screen, String arg) {
+        switch (screen) {
+            case MAIN -> openChestMain(player);
+            case ROD -> openChestRod(player);
+            case PROGRESSION -> openChestProgression(player);
+            case SPOTS -> openChestSpots(player, intArg(arg, 1));
+            case SPOT -> openChestSpot(player, arg == null ? "" : arg);
+            case STATS -> openChestStats(player, statsArg(player, arg));
+            case COLLECTION -> openChestCollection(player, intArg(arg, 1));
+            case ACHIEVEMENTS -> openChestAchievements(player);
+            case QUESTS -> openChestQuests(player);
+            case HISTORY -> openChestHistory(player, intArg(arg, 1));
+            case TOP -> {
+                String value = arg == null ? "" : arg;
+                String[] parts = value.split("\\|", 2);
+                TopMode mode = parseTopMode(parts.length > 0 ? parts[0] : "BIGGEST");
+                openChestTop(player, mode, parts.length > 1 ? intArg(parts[1], 1) : 1);
+            }
+            case CONFIG -> openChestConfig(player, intArg(arg, 1));
+            case OUTFIT -> openChestOutfit(player);
+            case OUTFIT_COLORS -> openChestOutfitColors(player);
+            case OUTFIT_TRIMS -> openChestOutfitTrims(player);
+            case OUTFIT_MATERIALS -> openChestOutfitMaterials(player);
+            case OUTFIT_STORE -> openChestOutfitStore(player);
+            case CONFIRM_DELETE -> openChestConfirmDelete(player, arg == null ? "" : arg);
+        }
+    }
+
+    /** Closes whichever OpenFish surface the player currently has open. */
+    public void closeSurface(Player player) {
+        if (plugin.betaUi() != null) {
+            plugin.betaUi().close(player);
+        }
+        player.closeInventory();
+    }
+
+    private PlayerStats statsArg(Player player, String arg) {
+        try {
+            PlayerStats target = plugin.stats().get(java.util.UUID.fromString(arg));
+            if (target != null) {
+                return target;
+            }
+        } catch (RuntimeException ignored) {
+            // not a uuid: fall back to the viewer
+        }
+        return plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
+    }
+
+    private static int intArg(String value, int fallback) {
+        if (value == null) {
+            return fallback;
+        }
+        String part = value;
+        int bar = part.indexOf('|');
+        if (bar >= 0) {
+            part = part.substring(0, bar);
+        }
+        try {
+            return Integer.parseInt(part.trim());
+        } catch (NumberFormatException exception) {
+            return fallback;
+        }
+    }
+
     private Inventory base(GuiHolder holder, int size, String title) {
         Inventory inventory = Bukkit.createInventory(holder, size, Text.parse(title));
         holder.setInventory(inventory);
@@ -119,6 +193,10 @@ public final class GuiManager {
     }
 
     public void openMain(Player player) {
+        route(player, BetaScreen.MAIN, "");
+    }
+
+    private void openChestMain(Player player) {
         // A config change or an external XP update can leave the stored budget
         // over-spent until the next sweep; repair before showing its numbers.
         plugin.rods().reconcileCustomRod(player);
@@ -339,6 +417,10 @@ public final class GuiManager {
      * chat prompt handled by {@link GuiListener}.
      */
     public void openRod(Player player) {
+        route(player, BetaScreen.ROD, "");
+    }
+
+    private void openChestRod(Player player) {
         if (!plugin.rods().hasRodAccess(player)) {
             plugin.messages().send(player, "rod-nofish-denied", Map.of());
             plugin.sounds().play(player, dev.openfish.util.UiSound.ERROR);
@@ -658,6 +740,10 @@ public final class GuiManager {
     }
 
     public void openSpots(Player player, int page) {
+        route(player, BetaScreen.SPOTS, Integer.toString(page));
+    }
+
+    private void openChestSpots(Player player, int page) {
         List<Spot> spots = new ArrayList<>(plugin.spots().all());
         int pages = Math.max(1, (spots.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         int safePage = Math.max(1, Math.min(pages, page));
@@ -735,6 +821,10 @@ public final class GuiManager {
     }
 
     public void openSpot(Player player, String spotId) {
+        route(player, BetaScreen.SPOT, spotId);
+    }
+
+    private void openChestSpot(Player player, String spotId) {
         Spot spot = plugin.spots().find(spotId);
         if (spot == null) {
             openSpots(player, 1);
@@ -852,6 +942,10 @@ public final class GuiManager {
     }
 
     public void openConfirmDelete(Player player, String spotId) {
+        route(player, BetaScreen.CONFIRM_DELETE, spotId);
+    }
+
+    private void openChestConfirmDelete(Player player, String spotId) {
         Spot spot = plugin.spots().find(spotId);
         if (spot == null) {
             openSpots(player, 1);
@@ -904,6 +998,10 @@ public final class GuiManager {
      * yellow when they are the next goal and dark gray while locked.
      */
     public void openProgression(Player player) {
+        route(player, BetaScreen.PROGRESSION, "");
+    }
+
+    private void openChestProgression(Player player) {
         plugin.rods().reconcileCustomRod(player);
         CustomRodView rod = plugin.rods().getCustomRod(player);
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
@@ -1274,6 +1372,10 @@ public final class GuiManager {
     }
 
     public void openStats(Player player, PlayerStats stats) {
+        route(player, BetaScreen.STATS, stats.uuid().toString());
+    }
+
+    private void openChestStats(Player player, PlayerStats stats) {
         GuiHolder holder = new GuiHolder(GuiType.STATS, stats.uuid().toString());
         Inventory inventory = base(holder, 54,
                 "<aqua><bold>Fishing Stats</bold></aqua> <dark_gray>» <white>" + stats.name());
@@ -1346,6 +1448,10 @@ public final class GuiManager {
      * so the page is a map of what is left rather than a list of names.
      */
     public void openCollection(Player player, int tier) {
+        route(player, BetaScreen.COLLECTION, Integer.toString(tier));
+    }
+
+    private void openChestCollection(Player player, int tier) {
         int safeTier = Math.max(1, Math.min(Bait.MAX_FISH_TIER, tier));
         GuiHolder holder = new GuiHolder(GuiType.COLLECTION, Integer.toString(safeTier));
         Inventory inventory = base(holder, 54,
@@ -1442,6 +1548,10 @@ public final class GuiManager {
 
     /** Daily and weekly contracts with their live progress and reward. */
     public void openQuests(Player player) {
+        route(player, BetaScreen.QUESTS, "");
+    }
+
+    private void openChestQuests(Player player) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         plugin.quests().prune(stats);
         List<Quest> active = plugin.quests().active(stats);
@@ -1530,6 +1640,10 @@ public final class GuiManager {
 
     /** Persistent achievement badges with progress and unlock state. */
     public void openAchievements(Player player) {
+        route(player, BetaScreen.ACHIEVEMENTS, "");
+    }
+
+    private void openChestAchievements(Player player) {
         plugin.achievements().check(player);
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         int unlocked = plugin.achievements().unlockedCount(stats);
@@ -1586,6 +1700,10 @@ public final class GuiManager {
 
     /** Paginated list of the player's most recent catches, newest first. */
     public void openHistory(Player player, int page) {
+        route(player, BetaScreen.HISTORY, Integer.toString(page));
+    }
+
+    private void openChestHistory(Player player, int page) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         List<CatchRecord> history = stats.history();
         int pages = Math.max(1, (history.size() + PAGE_SIZE - 1) / PAGE_SIZE);
@@ -1688,6 +1806,10 @@ public final class GuiManager {
     }
 
     public void openTop(Player player, TopMode mode, int page) {
+        route(player, BetaScreen.TOP, mode.name() + "|" + page);
+    }
+
+    private void openChestTop(Player player, TopMode mode, int page) {
         List<StatsManager.LeaderboardEntry> entries = mode == TopMode.BIGGEST
                 ? plugin.stats().topByBiggest(plugin.config().leaderboardSize())
                 : plugin.stats().topByTotal(plugin.config().leaderboardSize());
@@ -1751,6 +1873,10 @@ public final class GuiManager {
     }
 
     public void openConfig(Player player, int page) {
+        route(player, BetaScreen.CONFIG, Integer.toString(page));
+    }
+
+    private void openChestConfig(Player player, int page) {
         List<OpenFishConfig.Setting> settings = new ArrayList<>(plugin.config().settings());
         for (String key : plugin.config().messageKeys()) {
             OpenFishConfig.Setting setting = plugin.config().setting(key);
@@ -1822,6 +1948,10 @@ public final class GuiManager {
 
     /** The prestige outfit editor: color, trim, material, a free set and the store. */
     public void openOutfit(Player player) {
+        route(player, BetaScreen.OUTFIT, "");
+    }
+
+    private void openChestOutfit(Player player) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         if (!plugin.outfits().unlocked(stats)) {
             plugin.messages().send(player, "outfit-locked", Map.of());
@@ -1930,6 +2060,10 @@ public final class GuiManager {
     }
 
     public void openOutfitColors(Player player) {
+        route(player, BetaScreen.OUTFIT_COLORS, "");
+    }
+
+    private void openChestOutfitColors(Player player) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         if (!plugin.outfits().unlocked(stats)) {
             plugin.messages().send(player, "outfit-locked", Map.of());
@@ -1971,6 +2105,10 @@ public final class GuiManager {
     }
 
     public void openOutfitTrims(Player player) {
+        route(player, BetaScreen.OUTFIT_TRIMS, "");
+    }
+
+    private void openChestOutfitTrims(Player player) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         if (!plugin.outfits().unlocked(stats)) {
             plugin.messages().send(player, "outfit-locked", Map.of());
@@ -2016,6 +2154,10 @@ public final class GuiManager {
     }
 
     public void openOutfitMaterials(Player player) {
+        route(player, BetaScreen.OUTFIT_MATERIALS, "");
+    }
+
+    private void openChestOutfitMaterials(Player player) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         if (!plugin.outfits().unlocked(stats)) {
             plugin.messages().send(player, "outfit-locked", Map.of());
@@ -2061,6 +2203,10 @@ public final class GuiManager {
     }
 
     public void openOutfitStore(Player player) {
+        route(player, BetaScreen.OUTFIT_STORE, "");
+    }
+
+    private void openChestOutfitStore(Player player) {
         PlayerStats stats = plugin.stats().getOrCreate(player.getUniqueId(), player.getName());
         if (!plugin.outfits().unlocked(stats)) {
             plugin.messages().send(player, "outfit-locked", Map.of());

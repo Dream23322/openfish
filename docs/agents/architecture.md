@@ -115,6 +115,20 @@ exact behaviour.
 - `OpenFishCommand` registers a Paper Brigadier tree under `openfish` with alias
   `of`. Most subcommands call managers directly; player-level commands check
   permissions and `plugin.rods().hasRodAccess(player)`.
+- `GuiActions` is the single action/chat-prompt router; chest clicks (`GuiListener`)
+  and beta panel regions (`BetaUiManager`/`BetaUiSession`) both call it.
+- `GuiManager#openX` routes through `BetaScreen` to `BetaUiManager#tryOpen` when
+  `gui.beta-ui.enabled` is on, falling back to the classic chest builder.
+- `beta/` renders a private world-space panel: `BetaScenes` builds pure `UiScene`
+  models, `UiLayout` lays out canvas regions, `PanelFrame` maps canvas ↔ world,
+  `PaperUiSurface` spawns TextDisplay/ItemDisplay/BlockDisplay/Mannequin entities
+  (the mannequin stands on a solid pier pad; character animations are deferred).
+  `BetaUiPackBuilder` generates the resource pack served by `BetaUiPackServer`
+  (`auto`), with `url` and `off` modes. `TextMetrics` measures Inter text so every
+  label lines up on the canvas; the pack font is rendered at 40px and aliased onto
+  the item atlas. `BetaUiListener` handles clicks, sneak/world/quit cleanup and pack
+  status. Defaults to off; disabled, unsupported (<1.21.9) and declined-pack paths
+  fall back to chests.
 
 ## Public API
 

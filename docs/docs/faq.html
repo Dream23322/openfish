@@ -199,6 +199,9 @@
       <h3>Where are the backups?</h3>
       <p>Only the one-time XP curve migration writes one: <code>stats-before-xp-curve-&lt;timestamp&gt;.yml</code> in the plugin folder.</p>
 
+      <h3>What is the beta in-world UI?</h3>
+      <p>Set <code>gui.beta-ui.enabled: true</code> (off by default) and OpenFish opens a deep-teal panel in the world in front of the player instead of chest menus, styled after the OpenFish website with sharp cards, thin teal borders and gold accents. Look at a card to highlight it and read its detail line, click to choose it, and sneak or look at the close icon to leave. The panel shows the player's own skin and equipped fishing outfit on a mannequin standing on a solid pier pad beside it. It needs Paper 1.21.9+ and a resource pack; <code>gui.beta-ui.resource-pack</code> defaults to <code>auto</code>, which builds and serves the pack from the plugin on <code>gui.beta-ui.pack-port</code>. Use <code>url</code> to host it yourself, or <code>off</code> for a vanilla-only fallback. Players who decline the pack, and servers older than 1.21.9, fall back to the classic chest menus.</p>
+
       <h3>Is it safe to reload with PlugManX?</h3>
       <p>Yes. OpenFish saves data, releases listeners and tasks, closes its menus and republishes commands on enable. Player data and spots are preserved.</p>
 

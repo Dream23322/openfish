@@ -7,6 +7,8 @@ import dev.openfish.anticheat.AutoFishDetector;
 import dev.openfish.api.OpenFishApi;
 import dev.openfish.autorod.AutorodListener;
 import dev.openfish.autorod.AutorodManager;
+import dev.openfish.beta.BetaUiListener;
+import dev.openfish.beta.BetaUiManager;
 import dev.openfish.command.OpenFishCommand;
 import dev.openfish.config.ConfigMigrations;
 import dev.openfish.config.Messages;
@@ -18,6 +20,7 @@ import dev.openfish.fishing.FishingListener;
 import dev.openfish.fishing.FishItemFactory;
 import dev.openfish.fishing.JunkItemFactory;
 import dev.openfish.feedback.ProgressionBarManager;
+import dev.openfish.gui.GuiActions;
 import dev.openfish.gui.GuiListener;
 import dev.openfish.leaderboard.LeaderboardListener;
 import dev.openfish.leaderboard.LeaderboardManager;
@@ -59,7 +62,9 @@ public class OpenFishPlugin extends JavaPlugin {
     private LeaderboardManager leaderboards;
     private AutoFishDetector autoFish;
     private AfkDetector afk;
+    private GuiActions guiActions;
     private GuiManager gui;
+    private BetaUiManager betaUi;
     private QuestManager quests;
     private ContestManager contests;
 
@@ -116,10 +121,14 @@ public class OpenFishPlugin extends JavaPlugin {
         afk.startTask();
         contests = new ContestManager(this);
 
+        guiActions = new GuiActions(this);
+        betaUi = new BetaUiManager(this);
         gui = new GuiManager(this);
+        betaUi.start();
         getServer().getPluginManager().registerEvents(new FishingListener(this, fishItems), this);
         getServer().getPluginManager().registerEvents(progressionBars, this);
         getServer().getPluginManager().registerEvents(new GuiListener(this), this);
+        getServer().getPluginManager().registerEvents(new BetaUiListener(this), this);
         getServer().getPluginManager().registerEvents(new AutorodListener(this), this);
         getServer().getPluginManager().registerEvents(new RodListener(this), this);
         getServer().getPluginManager().registerEvents(new LeaderboardListener(this), this);
@@ -176,6 +185,9 @@ public class OpenFishPlugin extends JavaPlugin {
         if (rods != null) {
             rods.refreshCustomRodTooltips();
         }
+        if (betaUi != null) {
+            betaUi.reload();
+        }
     }
 
     @Override
@@ -183,6 +195,9 @@ public class OpenFishPlugin extends JavaPlugin {
         // Plugin managers such as PlugManX disable and re-enable this instance,
         // then drop its classloader. Release every server-side registration and
         // close menus that still hold objects from this classloader first.
+        if (betaUi != null) {
+            betaUi.shutdown();
+        }
         if (progressionBars != null) {
             // Boss bars live on the client. Hiding them here keeps a reload from
             // leaving a bar owned by the discarded classloader on screen.
@@ -285,6 +300,14 @@ public class OpenFishPlugin extends JavaPlugin {
 
     public GuiManager gui() {
         return gui;
+    }
+
+    public GuiActions guiActions() {
+        return guiActions;
+    }
+
+    public BetaUiManager betaUi() {
+        return betaUi;
     }
 
     public QuestManager quests() {

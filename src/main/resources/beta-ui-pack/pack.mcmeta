@@ -1,0 +1,7 @@
+{
+  "pack": {
+    "description": "OpenFish Beta UI",
+    "min_format": [69, 0],
+    "max_format": [75, 0]
+  }
+}

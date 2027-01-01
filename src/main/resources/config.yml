@@ -105,6 +105,22 @@ spots:
 
 gui:
   click-cooldown: 200
+  # Beta in-world panel interface. Off by default; when enabled OpenFish opens
+  # an in-world panel in front of the player instead of chest menus. The 3D
+  # player model needs Paper 1.21.9+; older servers fall back to chest menus.
+  beta-ui:
+    enabled: false
+    # auto: build and serve the bundled pack on pack-port.
+    # url: use resource-pack-url (proxy, or a pack merged into your server pack).
+    # off: vanilla-only look (no custom font, rounded cards or icons).
+    resource-pack: auto
+    resource-pack-url: ""
+    pack-port: 8123
+    # Blocks in front of the eyes where the panel opens.
+    distance: 3.0
+    # Close when the player moves farther than this from the panel.
+    max-distance: 8.0
+    player-model: true
 
 stats:
   leaderboard-size: 10
@@ -583,3 +599,7 @@ messages:
   contest-status-empty: "<gray>No catches yet. Go fish!"
   contest-status-entry: "<gray><rank>. <white><player></white> <dark_gray>- <white><fish></white> fish <dark_gray>(<weight>)"
   contest-status-footer: "<dark_gray>Use <white>/openfish contest stop</white> to end early."
+  beta-ui-pack-prompt: "<aqua>OpenFish</aqua> <gray>uses a resource pack for its beta interface."
+  beta-ui-pack-loading: "<gray>Loading the beta interface..."
+  beta-ui-pack-declined: "<red>The beta interface needs its resource pack; showing the classic menu instead."
+  beta-ui-unsupported: "<red>The beta interface needs Paper 1.21.9+; showing the classic menu instead."

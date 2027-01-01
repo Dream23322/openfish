@@ -31,6 +31,11 @@ OSes add the matching binary test dependency.
 - GUI tests: set `gui.click-cooldown` to `0` in test when clicking rapidly; open
   a menu through `plugin.gui()`, build an `InventoryClickEvent` or call click
   helpers, assert on lore/materials/selected state.
+- Beta UI tests: `beta/BetaUiCoreTest` stubs `UiSurface` via
+  `BetaUiManager#setSurfaceFactory` + `setSupportedCheck`, with `gui.beta-ui.enabled`
+  true and `resource-pack: off`; `BetaUiLayoutTest` covers pure layout/raycast.
+  Real Display/Mannequin spawning is verified in-game; keep new geometry/layout in
+  pure methods so MockBukkit covers it.
 - DB tests create old schema manually in SQLite or write old `stats.yml`/
   `spots.yml` into `server.getPluginsFolder()/OpenFish-<version>/` before
   `MockBukkit.load` to exercise migrations; see `OutfitMigrationTest`,

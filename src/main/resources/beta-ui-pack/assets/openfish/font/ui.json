@@ -1,0 +1,18 @@
+{
+  "providers": [
+    {
+      "type": "space",
+      "advances": {
+        " ": 14.5,
+        "\u200b": 0
+      }
+    },
+    {
+      "type": "ttf",
+      "file": "openfish:inter.ttf",
+      "size": 40.0,
+      "oversample": 2.0,
+      "shift": [0, 0]
+    }
+  ]
+}

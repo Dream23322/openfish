@@ -153,6 +153,35 @@ Javadoc and its tests — they are kept current with the code.
 - `Fmt` formats coins/numbers/weights; `Perms` defines/checks permission nodes;
   `Sounds`/`UiSound` play feedback.
 
+## Beta in-world UI (`beta/`)
+
+- Opt-in via `gui.beta-ui.enabled` (default `false`). Every `GuiManager#openX` calls
+  `GuiManager#route`: when enabled and Paper 1.21.9+ is detected, `BetaUiManager`
+  opens a per-player private panel (`UiSurface`/`PaperUiSurface`) 3 blocks in front
+  of the player; otherwise the chest inventory opens.
+- Screens are pure `UiScene` records built by `BetaScenes` (cards/rows, tabs, profile,
+  buttons, footer); `UiLayout` produces clickable `Region`s and `PanelFrame` does
+  canvas↔world and eye-ray hit testing. Hovering updates the footer/highlight, left
+  or right click calls `GuiActions`.
+- `PaperUiSurface` spawns non-persistent, hidden-by-default `TextDisplay`,
+  `ItemDisplay`, `BlockDisplay` and `Mannequin` entities shown only to the viewer.
+  The mannequin mirrors equipped armor (including the fishing outfit) and main-hand
+  rod and stands on a solid dark-prismarine pier pad; character animations are
+  intentionally deferred to a later pass. Typography uses the bundled Inter face at
+  40px (`font/ui.json`, cap-height calibrated in `PaperUiSurface`), measured with
+  `TextMetrics` so text centres/anchors accurately and fits each card.
+- Resource pack: `BetaUiPackBuilder` zips bundled Inter TTF + generated Java2D
+  textures/models; `auto` serves it over JDK `HttpServer` on `gui.beta-ui.pack-port`
+  using the client's virtual host, `url` uses `resource-pack-url`, `off` uses a
+  vanilla-only renderer. Pack status failures/declines open the chest fallback.
+- Lifecycle: one 1-tick task while panels are open (20 ticks/s, stops when no
+  sessions), cleanup on sneak, walk beyond `gui.beta-ui.max-distance`, world change,
+  damage, quit, disable and `/openfish reload`; `BetaUiListener` handles input and
+  `PlayerResourcePackStatusEvent`.
+- Tests: `beta/BetaUiGeometryTest` (frame basis + generated pack layout),
+  `beta/BetaUiLayoutTest` (pure layout/hit/raycast), `beta/BetaUiCoreTest`
+  (routing/fallback/shared actions on MockBukkit).
+
 ## Config sections (`src/main/resources/config.yml`)
 
 `database`, `combat`, `fishing`, `sizes`, `spots`, `gui`, `stats`,

@@ -73,6 +73,19 @@ public final class OpenFishConfig {
         bool("spots.toxic-water", false, "Deal one heart per second to players standing in spot water; armor, Protection and Resistance do not reduce it.");
 
         integer("gui.click-cooldown", 200, 0, 2000, "Click cooldown inside OpenFish menus.");
+        bool("gui.beta-ui.enabled", false, "Open the beta in-world panel UI instead of chest menus.");
+        choice("gui.beta-ui.resource-pack", "auto", List.of("auto", "url", "off"),
+                "How the beta UI gets its resource pack: auto serves the bundled pack, url uses resource-pack-url, off renders vanilla-only.");
+        optionalText("gui.beta-ui.resource-pack-url", "",
+                "URL of the beta UI resource pack when resource-pack is url.");
+        integer("gui.beta-ui.pack-port", 8123, 1024, 65535,
+                "Port the built-in resource-pack server uses in auto mode.");
+        decimal("gui.beta-ui.distance", 3.0, 2.0, 6.0,
+                "Blocks in front of the player where the beta panel opens.");
+        decimal("gui.beta-ui.max-distance", 8.0, 3.0, 16.0,
+                "Blocks the player may move from the panel before it closes.");
+        bool("gui.beta-ui.player-model", true,
+                "Show the player's 3D mannequin on the pedestal in the beta UI.");
         integer("stats.leaderboard-size", 10, 1, 45, "Entries shown in leaderboards.");
         integer("stats.history-size", 30, 1, 100, "Catches kept per player for the catch-history menu.");
 
@@ -220,6 +233,26 @@ public final class OpenFishConfig {
                 config -> Objects.requireNonNullElse(config.getString(path), def)));
     }
 
+    private void optionalText(String path, String def, String description) {
+        settings.put(path, new Setting(path, "text", description, def,
+                value -> value.trim(),
+                (config, value) -> config.set(path, value),
+                config -> Objects.requireNonNullElse(config.getString(path), def)));
+    }
+
+    private void choice(String path, String def, List<String> choices, String description) {
+        settings.put(path, new Setting(path, "text", description, def,
+                value -> {
+                    String normalized = value.trim().toLowerCase(Locale.ROOT);
+                    if (!choices.contains(normalized)) {
+                        throw new IllegalArgumentException("expected one of " + String.join(", ", choices));
+                    }
+                    return normalized;
+                },
+                (config, value) -> config.set(path, value),
+                config -> Objects.requireNonNullElse(config.getString(path), def)));
+    }
+
     private void list(String path, String description) {
         list(path, "", description);
     }
@@ -343,6 +376,16 @@ public final class OpenFishConfig {
             int candidate = Integer.parseInt(normalized);
             if (candidate > maxVolume()) {
                 throw new IllegalArgumentException("min-volume cannot exceed max-volume (" + maxVolume() + ")");
+            }
+        } else if (path.equals("gui.beta-ui.max-distance")) {
+            double candidate = Double.parseDouble(normalized);
+            if (candidate < betaUiDistance()) {
+                throw new IllegalArgumentException("max-distance cannot be below distance (" + trimDouble(betaUiDistance()) + ")");
+            }
+        } else if (path.equals("gui.beta-ui.distance")) {
+            double candidate = Double.parseDouble(normalized);
+            if (candidate > betaUiMaxDistance()) {
+                throw new IllegalArgumentException("distance cannot exceed max-distance (" + trimDouble(betaUiMaxDistance()) + ")");
             }
         }
     }
@@ -492,6 +535,38 @@ public final class OpenFishConfig {
     public int clickCooldownMs() {
         int legacy = raw().getInt("gui.click-cooldown-ms", 200);
         return clamp(raw().getInt("gui.click-cooldown", legacy), 0, 2000);
+    }
+
+    public boolean betaUiEnabled() {
+        return raw().getBoolean("gui.beta-ui.enabled", false);
+    }
+
+    public String betaUiResourcePackMode() {
+        String mode = raw().getString("gui.beta-ui.resource-pack", "auto").trim().toLowerCase(Locale.ROOT);
+        return switch (mode) {
+            case "url", "off" -> mode;
+            default -> "auto";
+        };
+    }
+
+    public String betaUiResourcePackUrl() {
+        return raw().getString("gui.beta-ui.resource-pack-url", "").trim();
+    }
+
+    public int betaUiPackPort() {
+        return clamp(raw().getInt("gui.beta-ui.pack-port", 8123), 1024, 65535);
+    }
+
+    public double betaUiDistance() {
+        return clamp(raw().getDouble("gui.beta-ui.distance", 3.0), 2.0, 6.0);
+    }
+
+    public double betaUiMaxDistance() {
+        return clamp(raw().getDouble("gui.beta-ui.max-distance", 8.0), 3.0, 16.0);
+    }
+
+    public boolean betaUiPlayerModel() {
+        return raw().getBoolean("gui.beta-ui.player-model", true);
     }
 
     public int leaderboardSize() {
