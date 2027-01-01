@@ -27,17 +27,18 @@ autorod areas and floating leaderboards.
   minimum catch XP floor, and the **Progression Tree** in `/openfish gui` maps levels,
   unlocks, ranks, enchants, prestige, bait and the Fishing Log in one chest.
 - **Prestige** — at the level cap, start the track again with a star. Prestige resets XP,
-  enchants and coins, then pays the configured coin reward. Every prestige raises catch
-  XP, makes each level need more XP, adds bonus enchant points and raises the enchant
-  level cap, so the rod can add more points. The first prestige also unlocks the fishing
-  outfit and Multi-Hook.
-- **Fishing outfit** — a four-piece leather set with ten colors, twelve trims and four
-  styles. One more color unlocks at every prestige, ending with white, black and purple;
-  trims and styles are bought with junk coins in the outfit editor.
+  enchants and coins, then pays the configured coin reward. Every prestige pays a bigger
+  catch XP bonus, adds bonus enchant points and raises the enchant level cap. The catch
+  bonus outpaces the longer XP curve at the defaults, so each run is faster and stronger.
+  The first prestige also unlocks the fishing outfit and Multi-Hook.
+- **Fishing outfit** — a four-piece leather set with ten colors, twelve trim patterns and
+  eleven trim materials. One more color unlocks at every prestige, ending with white, black
+  and purple; trims and materials cost 600 junk coins each in the outfit store.
 - **Daily and weekly quests** — rotating contracts (catch N fish, a tier, a weight or a
-  streak) that count every catch, pay coins and XP, and keep per-player progress.
+  streak) that count every catch, scale their targets and coin/XP rewards with your rod
+  level, and keep per-player progress.
 - **A junk economy** — junk sells itself when it leaves an inventory; coins buy rod levels,
-  bait, outfit trims and outfit styles.
+  bait, outfit trims and trim materials.
 - **Catch history and records** — biggest, smallest, averages and a per-player history in
   the OpenFish menu.
 - **Autorod areas** — saved fishing zones that hand out a rod after combat, keep fish
@@ -164,11 +165,6 @@ external XP, rods, coins, bait and threading. The source-level contract is in
 - `src/main/java/dev/openfish/api` — supported API surface
 - `src/test/java` — JUnit and MockBukkit regression suite
 - `docs/` — the published GitHub Pages site and generated API reference
-
-## Website
-
-The GitHub Pages site lives in `docs/` and is served from `main` → `/docs`. The centered
-card and backdrop are adapted from [isolate.roraaaa.dev](https://isolate.roraaaa.dev).
 
 ## License
 

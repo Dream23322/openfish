@@ -216,11 +216,11 @@
             <tr><td><code>rods.level-cost-base</code></td><td><code>100</code></td><td>Coins needed for the first bought rod level.</td></tr>
             <tr><td><code>rods.level-cost-per-level</code></td><td><code>50</code></td><td>Extra coins added to the price of each level above the first.</td></tr>
             <tr><td><code>rods.max-prestige</code></td><td><code>10</code></td><td>Prestiges allowed after the level cap. 0 turns prestige off.</td></tr>
-            <tr><td><code>rods.prestige-xp-step</code></td><td><code>0.25</code></td><td>Extra XP fraction every level needs per prestige, so each run is longer than the last.</td></tr>
-            <tr><td><code>rods.prestige-xp-bonus</code></td><td><code>0.10</code></td><td>Extra catch XP fraction per prestige.</td></tr>
-            <tr><td><code>rods.prestige-enchant-points</code></td><td><code>3</code></td><td>Extra enchant points added to the pool for each prestige. The points are available right away and last through the run.</td></tr>
-            <tr><td><code>rods.prestige-enchant-level</code></td><td><code>1</code></td><td>Extra maximum level for Lure, Luck of the Sea, Weight and Multi-Hook per prestige, so the bonus points have room to be spent (capped at 50).</td></tr>
-            <tr><td><code>rods.prestige-reward-coins</code></td><td><code>5000</code></td><td>Coins awarded for a prestige after the old coin balance is reset.</td></tr>
+            <tr><td><code>rods.prestige-xp-step</code></td><td><code>0.10</code></td><td>Extra XP fraction every level needs per prestige. Kept below <code>rods.prestige-xp-bonus</code> at the defaults so each run gets faster.</td></tr>
+            <tr><td><code>rods.prestige-xp-bonus</code></td><td><code>0.25</code></td><td>Extra catch XP fraction per prestige. At the default 0.25 it outpaces the longer XP curve, so each run gets faster.</td></tr>
+            <tr><td><code>rods.prestige-enchant-points</code></td><td><code>5</code></td><td>Extra enchant points added to the pool for each prestige. The points are available right away and last through the run.</td></tr>
+            <tr><td><code>rods.prestige-enchant-level</code></td><td><code>2</code></td><td>Extra maximum level for Lure, Luck of the Sea, Weight and Multi-Hook per prestige, so the bonus points have room to be spent (capped at 50).</td></tr>
+            <tr><td><code>rods.prestige-reward-coins</code></td><td><code>10000</code></td><td>Coins awarded for a prestige after the old coin balance is reset.</td></tr>
             <tr><td><code>rods.broadcast-prestige</code></td><td><code>false</code></td><td>Broadcast every prestige to the whole server.</td></tr>
             <tr><td><code>rods.lore-level</code></td><td><code>5</code></td><td>Level required to edit custom rod lore.</td></tr>
             <tr><td><code>rods.name-level</code></td><td><code>10</code></td><td>Level required to edit the custom rod name.</td></tr>
@@ -237,7 +237,7 @@
         <table>
           <thead><tr><th>Key</th><th>Default</th><th>Effect</th></tr></thead>
           <tbody>
-            <tr><td><code>outfit.enabled</code></td><td><code>true</code></td><td>Enable the prestige fishing outfit, its color track, trims, styles and editor.</td></tr>
+            <tr><td><code>outfit.enabled</code></td><td><code>true</code></td><td>Enable the prestige fishing outfit, its color track, trims, materials and editor.</td></tr>
           </tbody>
         </table>
       </div>
@@ -250,10 +250,12 @@
             <tr><td><code>quests.enabled</code></td><td><code>true</code></td><td>Enable the rotating daily and weekly quests.</td></tr>
             <tr><td><code>quests.daily-count</code></td><td><code>3</code></td><td>Daily quests on the board; 0 removes dailies.</td></tr>
             <tr><td><code>quests.weekly-count</code></td><td><code>1</code></td><td>Weekly quests on the board; 0 removes weeklies.</td></tr>
-            <tr><td><code>quests.daily-reward-coins</code></td><td><code>400</code></td><td>Coins for one completed daily quest.</td></tr>
-            <tr><td><code>quests.daily-reward-xp</code></td><td><code>400</code></td><td>Fishing XP for one completed daily quest.</td></tr>
-            <tr><td><code>quests.weekly-reward-coins</code></td><td><code>2500</code></td><td>Coins for one completed weekly quest.</td></tr>
-            <tr><td><code>quests.weekly-reward-xp</code></td><td><code>2500</code></td><td>Fishing XP for one completed weekly quest.</td></tr>
+            <tr><td><code>quests.target-scale-per-level</code></td><td><code>0.025</code></td><td>Extra target count per rod level above 1 (+2.5% at the default); 0 turns target scaling off. Tier and weight thresholds stay fixed.</td></tr>
+            <tr><td><code>quests.reward-scale-per-level</code></td><td><code>0.05</code></td><td>Extra coin and XP reward per rod level above 1 (+5% at the default); 0 turns reward scaling off.</td></tr>
+            <tr><td><code>quests.daily-reward-coins</code></td><td><code>400</code></td><td>Base coins for one completed daily quest at level 1.</td></tr>
+            <tr><td><code>quests.daily-reward-xp</code></td><td><code>400</code></td><td>Base fishing XP for one completed daily quest at level 1.</td></tr>
+            <tr><td><code>quests.weekly-reward-coins</code></td><td><code>2500</code></td><td>Base coins for one completed weekly quest at level 1.</td></tr>
+            <tr><td><code>quests.weekly-reward-xp</code></td><td><code>2500</code></td><td>Base fishing XP for one completed weekly quest at level 1.</td></tr>
             <tr><td><code>quests.broadcast-completions</code></td><td><code>false</code></td><td>Broadcast every quest completion to the whole server.</td></tr>
           </tbody>
         </table>
@@ -289,7 +291,7 @@
         <code>/openfish config</code> lists the keys in groups of eight, and any key can be set
         from the command line:
       </p>
-      <pre><code>/openfish config messages.prefix "&lt;gradient:#7dd3fc:#38bdf8&gt;&lt;bold&gt;OPENFISH&lt;/bold&gt;&lt;/gradient&gt; &lt;dark_gray&gt;»"
+      <pre><code>/openfish config messages.prefix "&lt;aqua&gt;&lt;bold&gt;OPENFISH&lt;/bold&gt;&lt;/aqua&gt; &lt;dark_gray&gt;»"
 /openfish config messages.rod-level-up "&lt;green&gt;Level &lt;level&gt;!"</code></pre>
 
       <p>Message values are validated by parsing them as MiniMessage before they are written.</p>
