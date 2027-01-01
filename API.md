@@ -73,10 +73,11 @@ publishes the generated reference alongside a developer guide.
 
 ## Events
 
-Both events live in `dev.openfish.api.event`:
+The events live in `dev.openfish.api.event`:
 
 - `OpenFishXpGainEvent` is cancellable and lets listeners change the XP amount before it is applied.
 - `OpenFishRodUpgradeEvent` is cancellable. For an XP-driven upgrade (`addFishingXp` or `setFishingXp` with auto-upgrade), cancelling rejects the XP commit, so the stored level and item stay unchanged. For an explicit `upgradeRod` call the caller already owns the stored XP; cancelling rolls the stored level back to the item's current level and skips the item refresh.
+- `OpenFishCatchEvent` fires after a fish is rolled and before it is recorded, rewarded or given to the player. It exposes species key/name, weight, length, spot, fish tier, size tier, catch rating, legendary flag and Multi-Hook flag. Cancelling removes the caught item and skips stats, rewards, quests, achievements and contest score. Junk does not fire this event; legendary finds and Multi-Hook fish do.
 
 ```java
 @EventHandler

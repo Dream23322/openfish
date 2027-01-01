@@ -35,7 +35,6 @@ public final class ContestManager {
     private BukkitTask task;
     private boolean running;
     private long endsAtTick;
-    private int durationSeconds;
 
     public ContestManager(OpenFishPlugin plugin) {
         this.plugin = plugin;
@@ -101,7 +100,6 @@ public final class ContestManager {
         }
         int safeSeconds = Math.max(10, Math.min(3600, seconds));
         entries.clear();
-        durationSeconds = safeSeconds;
         endsAtTick = Bukkit.getCurrentTick() + safeSeconds * 20L;
         running = true;
         startTask();
@@ -243,7 +241,6 @@ public final class ContestManager {
 
     private void reset() {
         entries.clear();
-        durationSeconds = 0;
         endsAtTick = 0L;
     }
 

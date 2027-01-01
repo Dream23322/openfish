@@ -15,7 +15,8 @@ autorod areas and floating leaderboards.
   level (which caps fish tiers 1-15 alongside bait) and quality from the spot screen
   in the OpenFish GUI.
 - **Catches with size** — every fish rolls a weight and length inside its species range,
-  biased by spot quality, Luck of the Sea, rain and kelp.
+  biased by spot quality, Luck of the Sea, rain, kelp, cold biomes, depth, night and warm
+  biomes. `/openfish spot` shows a spot's level, quality and live conditions.
 - **Fifteen fish tiers** — ten regular tiers whose rarity comes from spawn weight,
   unlocked two tiers at a time with junk coins, plus five abyssal tiers (11-15).
 - **Abyssal Depths** — past level 100, abyssal bait (levels 6-8) opens ten new abyssal
@@ -34,9 +35,15 @@ autorod areas and floating leaderboards.
 - **Fishing outfit** — a four-piece leather set with ten colors, twelve trim patterns and
   eleven trim materials. One more color unlocks at every prestige, ending with white, black
   and purple; trims and materials cost 600 junk coins each in the outfit store.
-- **Daily and weekly quests** — rotating contracts (catch N fish, a tier, a weight or a
-  streak) that count every catch, scale their targets and coin/XP rewards with your rod
-  level, and keep per-player progress.
+- **Daily and weekly quests** — rotating contracts (catch N fish, a tier, a weight, a
+  streak, a species or GREAT-or-better catches) that count every catch, scale their
+  targets and coin/XP rewards with your rod level, keep per-player progress and allow a
+  daily reroll with `/openfish quests reroll`.
+- **Fishing contests** — admins can run a timed `/openfish contest start [seconds]`
+  event; the angler with the most fish wins coins and XP. Optional and in-memory.
+- **Collection depth** — every species also tracks Large, Huge and Trophy size records
+  that pay once each and show in the Fishing Log; Trophy and legendary catches can be
+  kept from expiring with `fishing.keep-trophy-catches`.
 - **A junk economy** — junk sells itself when it leaves an inventory; coins buy rod levels,
   bait, outfit trims and trim materials.
 - **Catch history and records** — biggest, smallest, averages and a per-player history in
@@ -47,8 +54,8 @@ autorod areas and floating leaderboards.
   streak, refreshed on a timer.
 - **Anticheat** — cast/reel timing checks with opt-in alerts, strike bars and optional
   console punish commands.
-- **A documented API** — a versioned interface with cancellable events, offline reads,
-  external-XP mode and full Javadoc.
+- **A documented API** — a versioned interface with cancellable XP, rod-upgrade and
+  catch events, offline reads, external-XP mode and full Javadoc.
 
 ## Requirements
 

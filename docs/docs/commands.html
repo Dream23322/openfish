@@ -119,7 +119,17 @@
             <tr>
               <td><code>/openfish quests</code></td>
               <td>—</td>
-              <td>Show the daily and weekly quests with level-scaled targets, progress, reward and the time to the next rotation.</td>
+              <td>Show the daily and weekly quests with level-scaled targets, progress, reward and the time to the next rotation. Contracts include fish count, tier, weight, streak, specific species and GREAT-or-better catches.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish quests reroll</code></td>
+              <td>—</td>
+              <td>Replace one unfinished daily quest with a fresh contract for you only. Uses one of <code>quests.daily-rerolls</code> (default 1) for the day.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish spot [spot]</code></td>
+              <td>—</td>
+              <td>Show the spot you are standing in, or a named spot, with level, quality, fish-tier range and the live environment conditions and bonuses.</td>
             </tr>
             <tr>
               <td><code>/openfish prestige</code></td>
@@ -208,6 +218,29 @@
             <tr>
               <td><code>/openfish rod list</code></td>
               <td>Show the level unlocks for lore, name and enchant points.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="contest-commands">Fishing contests</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Command</th><th>What it does</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>/openfish contest</code><br><code>/openfish contest status</code></td>
+              <td>Show the active contest timer and top three anglers, or say none is running.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish contest start [seconds]</code></td>
+              <td>Start a timed contest for 10-3600 seconds (default <code>contest.default-seconds</code>). Broadcasts the start and pays the angler with the most fish at the end.</td>
+            </tr>
+            <tr>
+              <td><code>/openfish contest stop</code></td>
+              <td>End the active contest early and announce the winner.</td>
             </tr>
           </tbody>
         </table>

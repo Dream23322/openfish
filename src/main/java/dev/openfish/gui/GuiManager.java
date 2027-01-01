@@ -2131,7 +2131,8 @@ public final class GuiManager {
         plugin.messages().sendRaw(sender, admin
                 ? "<yellow>/openfish stats <gray>[player]"
                 : "<yellow>/openfish stats");
-        plugin.messages().sendRaw(sender, "<yellow>/openfish quests <gray>Daily and weekly quests");
+        plugin.messages().sendRaw(sender, "<yellow>/openfish quests <gray>[reroll] Daily and weekly quests");
+        plugin.messages().sendRaw(sender, "<yellow>/openfish spot <gray>[name] Inspect a fishing spot and its conditions");
         plugin.messages().sendRaw(sender, "<yellow>/openfish outfit <gray>Prestige outfit colors, trims and materials");
         if (sender.hasPermission("openfish.alerts")) {
             plugin.messages().sendRaw(sender, "<yellow>/openfish alerts <gray>Toggle AutoFish/Cast and AutoFish/Reel alerts.");
@@ -2163,8 +2164,9 @@ public final class GuiManager {
         plugin.messages().sendRaw(sender, "<dark_gray>Custom rods cannot be enchanted in an anvil or enchanting table.");
         if (admin) {
             plugin.messages().sendRaw(sender, "<yellow>/openfish autorod <gray>[wand|info|clear]");
-            plugin.messages().sendRaw(sender, "<yellow>/openfish leaderboard <gray>create <best_streak|level|biggest|total>"
+            plugin.messages().sendRaw(sender, "<yellow>/openfish leaderboard <gray>create <best_streak|level|biggest|total|species>"
                     + " <dark_gray>| <yellow>remove <dark_gray>| <yellow>list <dark_gray>| <yellow>clear");
+            plugin.messages().sendRaw(sender, "<yellow>/openfish contest <gray>[start [seconds]|stop|status]");
         }
         plugin.messages().sendRaw(sender, "<dark_gray><strikethrough>                                        </strikethrough>");
     }

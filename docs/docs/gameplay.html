@@ -86,6 +86,13 @@
       </p>
 
       <p>With <code>spots.toxic-water: true</code>, standing in a spot's water deals one heart per second as generic kill damage. Armor, Protection and Resistance do not reduce it, so mark hazardous fishing grounds deliberately. The hazard is never counted as combat, so it does not delay the autorod rod.</p>
+      <p>
+        Run <code>/openfish spot</code> while standing in a spot, or <code>/openfish spot &lt;name&gt;</code>
+        for a named one, to see its level, quality, fish-tier range and the live conditions around it.
+        Different spots feel slightly different: night and warm biomes lean toward rarer fish, deeper
+        water adds a small rarity bonus per block below the bobber (up to 20 blocks), and cold biomes
+        lean toward bigger fish.
+      </p>
 
       <h2 id="catches">Catches, size and records</h2>
       <p>
@@ -110,6 +117,14 @@
       </p>
 
       <p>
+        Environment conditions add small nudges without replacing the base odds: night gives
+        rarer species a few percent more weight per tier (<code>fishing.night-rare-bonus</code>),
+        deep water adds a little per water block (<code>fishing.depth-rare-bonus</code>), warm
+        biomes lean rare (<code>fishing.warm-rare-bonus</code>) and cold biomes lean big
+        (<code>fishing.cold-size-bonus</code>). Set any value to 0 to turn it off.
+      </p>
+
+      <p>
         The first catch of a species, the biggest and the smallest are tracked per player.
         Big records can show a title and chat line, and every catch is added to the history
         shown in <code>/openfish gui</code>.
@@ -124,7 +139,9 @@
         <code>fishing.catch-pickup-seconds</code> (3 by default). If the inventory is full it
         stays on the ground and the player gets an inventory-full action bar notice. Fish left
         in an inventory are cleared after <code>fishing.fish-lifetime-seconds</code> (180 by
-        default); junk is sold when that happens.
+        default); junk is sold when that happens. Set
+        <code>fishing.keep-trophy-catches: true</code> to keep Trophy-sized and legendary fish
+        in inventories instead; ordinary fish still expire on the same clock.
       </p>
 
       <h2 id="tiers">Fish tiers and bait</h2>
@@ -299,9 +316,16 @@
         <code>/openfish quests</code> opens the rotating board of fishing contracts. Every
         UTC day a fresh set of <code>quests.daily-count</code> (3) quests appears; every UTC
         week a <code>quests.weekly-count</code> (1) quest joins it. A contract asks for a
-        number of fish, fish of a tier, fish over a weight, or a catch streak. Each catch
-        counts toward every open contract, and the menu, the rod tooltip and the rod menu
-        show the same progress.
+        number of fish, fish of a tier, fish over a weight, a catch streak, a specific common
+        species, or a number of GREAT-or-better catches. Each catch counts toward every open
+        contract, and the menu, the rod tooltip and the rod menu show the same progress.
+      </p>
+      <p>
+        Each player can reroll one unfinished daily contract per rotation with
+        <code>/openfish quests reroll</code> (change the allowance with
+        <code>quests.daily-rerolls</code>, default 1). The replacement is deterministic for
+        that day, starts at zero progress and is remembered across restarts; other players
+        keep the shared board.
       </p>
       <p>
         Quests scale with your rod level. Each level above 1 adds
@@ -467,6 +491,28 @@
         achievements track 25 species and the whole 102-species log, and a <code>species</code>
         leaderboard ranks players by unique discoveries. Set
         <code>collection.enabled: false</code> to stop recording and paying.
+      </p>
+      <p>
+        Every species also has three size records: Large, Huge and Trophy. Reaching one pays
+        <code>collection.size-milestone-coins</code> (30 by default) multiplied by 1, 2 and 4
+        respectively, once per species, and the Fishing Log shows the three badges on each
+        entry. Catching a larger record also unlocks any smaller record you skipped.
+      </p>
+
+      <h2 id="contest">Fishing contests</h2>
+      <p>
+        Admins can start a social fishing contest with <code>/openfish contest start [seconds]</code>
+        (default <code>contest.default-seconds</code>, 300). The server broadcasts the start; every
+        fish caught while the timer runs counts toward your score (Multi-Hook fish count too, junk
+        does not), and <code>/openfish contest status</code> shows the remaining time and top three
+        anglers. Ties break by total weight.
+      </p>
+      <p>
+        When the timer ends, or an admin runs <code>/openfish contest stop</code>, the angler with
+        the most fish wins <code>contest.reward-coins</code> (1,000) and
+        <code>contest.reward-xp</code> (1,000) if they are online. The contest is in-memory and
+        optional; set <code>contest.enabled: false</code> to hide the command behind a disabled
+        notice.
       </p>
 
       <h2 id="autorod">Autorod areas</h2>

@@ -58,7 +58,9 @@ OSes add the matching binary test dependency.
   `gameplay.html`, `commands.html`, `configuration.html`, `api.html`, `faq.html`;
   styles/scripts/assets in `docs/assets/`.
 - `docs/api/**` is committed javadoc output for `dev.openfish.api` and
-  `dev.openfish.api.event`; regenerate it rather than editing HTML.
+  `dev.openfish.api.event`; regenerate it rather than editing HTML. Generate
+  with `mvn javadoc:javadoc -Dsubpackages=dev.openfish.api` and copy the output
+  if the public API or its Javadoc changed.
 - When game/config/commands change, update the matching hand-written pages and
   `README.md` / `API.md`. Soft checks: no gradient tags in stock message
   examples; config defaults and comments match `src/main/resources/config.yml`.

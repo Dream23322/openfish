@@ -8,7 +8,7 @@ changing code.
 ## Start here
 
 - **Build:** `mvn package` (or `build.bat`) → `target/OpenFish-1.3.0.jar`
-- **Unit/MockBukkit tests:** `mvn test` (362 tests, about a minute)
+- **Unit/MockBukkit tests:** `mvn test` (389 tests, about a minute)
 - **Packaged-jar + MariaDB integration tests:** `mvn verify` (Windows only while
   the bundled MariaDB binary is `mariaDB4j-db-winx64`)
 - **API Javadoc:** `mvn javadoc:javadoc -Dsubpackages=dev.openfish.api` →
@@ -77,7 +77,8 @@ Deep dives:
 | `spot/` | Spot model, flood-fill/shape builder, persistence (`SpotStore`), toxic water |
 | `fishing/` | Catch rolling (`CatchRoller`, `FishSpecies`, `Bait`), fishing listener, item factories, expiry |
 | `rod/` | Custom rod progression/prestige/enchants (`RodManager`), item rendering, rank, listeners |
-| `quest/` | Deterministic rotating daily/weekly contracts and per-player state |
+| `quest/` | Deterministic rotating daily/weekly contracts, level scaling and per-player rerolls |
+| `contest/` | Optional admin-triggered timed fishing contest (`/openfish contest`) |
 | `outfit/` | Prestige outfit colors, trim patterns (`OutfitTrim`), materials (`OutfitMaterial`), store/editor logic |
 | `gui/` | Chest menus (`GuiManager`), action router (`GuiListener`), `GuiType`, `ItemBuilder` |
 | `command/` | Brigadier command tree for `/openfish` and `/of` |

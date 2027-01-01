@@ -125,6 +125,10 @@ read model. Events in `api.event`:
 - `OpenFishXpGainEvent` — cancellable, amount mutable.
 - `OpenFishRodUpgradeEvent` — cancellable; rollback semantics documented in
   `API.md` and Javadoc.
+- `OpenFishCatchEvent` — fired after a fish is rolled and before recording,
+  rewards or hand-off; cancellable, read-only catch details. Junk does not fire
+  it; Multi-Hook and legendary fish do. Contest scoring and all catch stats run
+  only after it is not cancelled.
 
 Reads never create a stats record and return safe defaults. API calls must run
 on the server thread. `rods.internal-xp: false` lets another plugin own XP while

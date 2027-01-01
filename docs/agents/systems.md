@@ -35,11 +35,18 @@ Javadoc and its tests — they are kept current with the code.
   abyssal species); `SpecialFish` covers legendary Nemo/Dory; `Bait` maps bait
   to tiers.
 - `CatchRoller`: percentile size roll biased by quality, Luck, rain, open water,
-  kelp/seagrass; catch rating tiers; Lure tuning from streak/lure level; junk
-  rolls; legendary chance.
+  kelp/seagrass and cold biomes; species rarity nudged by night, depth and warm
+  biomes (`FishingConditions`, `fishing.night-rare-bonus`, `depth-rare-bonus`,
+  `warm-rare-bonus`, `cold-size-bonus`); catch rating tiers; Lure tuning from
+  streak/lure level; junk rolls; legendary chance. `FishingListener` fires the
+  public `OpenFishCatchEvent` after rolling and records the contest score only
+  when it is not cancelled.
 - `FishingListener`: all Bukkit event handling for casting/reeling, catch
   delivery, item expiration/pickup, junk selling, fish eating, GUI item guards.
+  `/openfish spot [name]` prints spot level/quality and live conditions.
 - `FishItemFactory` / `JunkItemFactory`: build PDC-tagged items.
+  `fishing.keep-trophy-catches: true` makes `FishExpiry` skip Trophy-sized and
+  legendary fish via `FishItemFactory#isKeepsake`.
 - `CatchRecord`, `SpeciesRecord`, `PlayerStats` hold history/records/species.
 
 ## Quests (`quest/`)
@@ -54,6 +61,11 @@ Javadoc and its tests — they are kept current with the code.
   catch so all quests completed by that catch use the same level, and the
   completion message/target uses the pre-payout description even if quest XP
   levels the player up. A completed quest stays completed at the new target.
+- Quest types: fish count, tier, weight, streak, specific common species and
+  GREAT-or-better rating. `/openfish quests reroll` replaces one unfinished
+  daily quest per player (`quests.daily-rerolls`, default 1) with a deterministic
+  alternate; the marker lives in the player's quest map under `reroll:d<period>`
+  and is retained by `prune`. Use `active(stats)` for player-specific boards.
 - `progressCount` caps display progress at the current target and shows full
   when completed; `description`, `target`, `rewardCoins`, `rewardXp` each have
   stat-aware overloads. The no-stats overloads return level-1 base values.
@@ -95,8 +107,12 @@ Javadoc and its tests — they are kept current with the code.
 
 - `Achievement` enum catalog; `AchievementManager.check` idempotent, called on
   catches, upgrades/API XP changes, and when opening the menu.
-- `CollectionManager.record` updates species records/bests, pays first-catch and
-  tier-completion coins, respects `collection.enabled`.
+- `CollectionManager.record` updates species records/bests, pays first-catch,
+  tier-completion and per-species size record coins, respects
+  `collection.enabled`. `SizeMilestone` (Large/Huge/Trophy) IDs are stored in
+  the unlocked-achievement set as `size:<SPECIES>:<MILESTONE>` so no schema
+  migration is needed; `collection.size-milestone-coins` scales x1/x2/x4 and a
+  larger catch unlocks skipped lower milestones.
 
 ## Leaderboards (`leaderboard/`)
 
@@ -104,6 +120,15 @@ Javadoc and its tests — they are kept current with the code.
   board plus per-viewer copies for cycling types on left-click; refreshed on
   timer (`leaderboards.refresh-seconds`), entries `stats.leaderboard-size`.
 - Types: best streak, level, biggest, total (`LeaderboardType`).
+
+## Fishing contest (`contest/`)
+
+- `ContestManager` is an optional admin-run, in-memory timed contest:
+  `/openfish contest [status|start [seconds]|stop]`. It counts fish catches
+  (including Multi-Hook, not junk), shows top three standings, breaks ties by
+  total weight, and pays `contest.reward-coins` + `contest.reward-xp` to the
+  winner if online. `contest.enabled` gates it; `shutdown()` cancels the timer
+  on disable.
 
 ## Anticheat (`anticheat/`)
 
