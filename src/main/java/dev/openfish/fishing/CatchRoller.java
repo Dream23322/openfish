@@ -55,6 +55,18 @@ public final class CatchRoller {
      */
     public Catch roll(ItemStack rod, boolean openWater, boolean raining, Spot spot,
                       int baitLevel, boolean weedy, double lureTuning) {
+        return roll(rod, spot, baitLevel, lureTuning,
+                new FishingConditions(false, 0, FishingConditions.Climate.TEMPERATE,
+                        raining, openWater, weedy));
+    }
+
+    /**
+     * Rolls a catch using the full environment snapshot: weather, water column,
+     * time of day and biome climate.
+     */
+    public Catch roll(ItemStack rod, Spot spot, int baitLevel, double lureTuning,
+                      FishingConditions conditions) {
+        FishingConditions env = conditions == null ? FishingConditions.NONE : conditions;
         ThreadLocalRandom random = ThreadLocalRandom.current();
         double tuning = Math.max(0.0, Math.min(1.0, lureTuning));
         // Legendary Nemo and Dory are special finds with their own chance; the
@@ -65,10 +77,10 @@ public final class CatchRoller {
             maxTier = Math.min(maxTier, spot.level());
         }
         FishSpecies species = special == null
-                ? FishSpecies.random(random, maxTier, tuning)
+                ? FishSpecies.random(random, maxTier, tuning, rareBias(env))
                 : special.species();
 
-        double bias = sizeBias(rod, openWater, raining, spot, weedy);
+        double bias = sizeBias(rod, env, spot);
         double percentile = Math.min(1.0, Math.max(0.0,
                 Math.pow(random.nextDouble(), SIZE_CURVE) * bias));
         double weight = species.minKg() + percentile * (species.maxKg() - species.minKg());
@@ -88,6 +100,24 @@ public final class CatchRoller {
         );
     }
 
+    /**
+     * Extra rarity bias from the environment, in the same units as Lure's
+     * per-tier rarity factor. Night, depth and warm biomes add a little weight
+     * to species above tier 1.
+     */
+    double rareBias(FishingConditions conditions) {
+        FishingConditions env = conditions == null ? FishingConditions.NONE : conditions;
+        double bias = 0.0;
+        if (env.night()) {
+            bias += config.nightRareBonus();
+        }
+        bias += env.depth() * config.depthRareBonus();
+        if (env.climate() == FishingConditions.Climate.WARM) {
+            bias += config.warmRareBonus();
+        }
+        return Math.max(0.0, bias);
+    }
+
     /** Legendary find chance after Lure's streak tuning. */
     double legendaryChance(double lureTuning) {
         double tuning = Math.max(0.0, Math.min(1.0, lureTuning));
@@ -100,12 +130,22 @@ public final class CatchRoller {
      * tests can compare the factors without depending on a random roll.
      */
     double sizeBias(ItemStack rod, boolean openWater, boolean raining, Spot spot, boolean weedy) {
+        return sizeBias(rod, new FishingConditions(false, 0, FishingConditions.Climate.TEMPERATE,
+                raining, openWater, weedy), spot);
+    }
+
+    /** Combined size multiplier including the cold-biome size nudge. */
+    double sizeBias(ItemStack rod, FishingConditions conditions, Spot spot) {
+        FishingConditions env = conditions == null ? FishingConditions.NONE : conditions;
         int luckLevel = rod == null ? 0 : rod.getEnchantmentLevel(Enchantment.LUCK_OF_THE_SEA);
+        double climate = env.climate() == FishingConditions.Climate.COLD
+                ? 1.0 + config.coldSizeBonus() : 1.0;
         return qualityMultiplier(spot)
+                * climate
                 * (1.0 + luckLevel * config.luckBonus())
-                * (raining ? 1.0 + config.rainBonus() : 1.0)
-                * (openWater ? 1.05 : 1.0)
-                * (weedy ? 1.0 + config.kelpBonus() : 1.0);
+                * (env.raining() ? 1.0 + config.rainBonus() : 1.0)
+                * (env.openWater() ? 1.05 : 1.0)
+                * (env.weedy() ? 1.0 + config.kelpBonus() : 1.0);
     }
 
     public Junk rollJunk(Spot spot, double valueMultiplier) {

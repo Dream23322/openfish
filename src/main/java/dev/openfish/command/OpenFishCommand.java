@@ -11,6 +11,7 @@ import dev.openfish.anticheat.AfkDetector;
 import dev.openfish.anticheat.AutoFishDetector;
 import dev.openfish.api.CustomRodView;
 import dev.openfish.config.OpenFishConfig;
+import dev.openfish.fishing.FishingConditions;
 import dev.openfish.leaderboard.LeaderboardType;
 import dev.openfish.quest.Quest;
 import dev.openfish.quest.QuestManager;
@@ -139,6 +140,11 @@ public final class OpenFishCommand {
                 .then(Commands.literal("outfit").executes(this::outfit))
                 .then(Commands.literal("achievements").executes(this::achievements))
                 .then(Commands.literal("quests").executes(this::quests))
+                .then(Commands.literal("spot")
+                        .executes(this::spotInfoHere)
+                        .then(Commands.argument("spot", StringArgumentType.word())
+                                .suggests(spotSuggestions())
+                                .executes(this::spotInfoNamed)))
                 .then(Commands.literal("list").requires(this::isAdmin)
                         .executes(context -> list(context, 1))
                         .then(Commands.argument("page", IntegerArgumentType.integer(1))
@@ -402,6 +408,106 @@ public final class OpenFishCommand {
         }
         plugin.gui().openAchievements(player);
         return Command.SINGLE_SUCCESS;
+    }
+
+    private int spotInfoHere(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        Spot spot = plugin.spots().findAt(player.getLocation());
+        if (spot == null) {
+            spot = plugin.spots().findAt(player.getLocation().clone().subtract(0, 1, 0));
+        }
+        if (spot == null) {
+            spot = plugin.spots().findAt(player.getEyeLocation());
+        }
+        if (spot == null) {
+            plugin.messages().send(sender, "spot-info-none", Map.of());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        return showSpotInfo(player, spot);
+    }
+
+    private int spotInfoNamed(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        Player player = playerOf(sender);
+        if (player == null) {
+            return 0;
+        }
+        String name = StringArgumentType.getString(context, "spot");
+        Spot spot = plugin.spots().find(name);
+        if (spot == null) {
+            plugin.messages().send(sender, "spot-not-found", Map.of("spot", name));
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
+        return showSpotInfo(player, spot);
+    }
+
+    private int showSpotInfo(Player player, Spot spot) {
+        Location reference = spot.contains(player.getLocation())
+                ? player.getLocation()
+                : (spot.home() == null ? player.getLocation() : spot.home());
+        FishingConditions conditions = FishingConditions.survey(reference, false);
+        plugin.messages().send(player, "spot-info-header", Map.of(
+                "spot", spot.name(),
+                "level", Integer.toString(spot.level()),
+                "max-level", Integer.toString(Spot.MAX_LEVEL),
+                "quality", Integer.toString(spot.quality()),
+                "quality-label", Spot.qualityLabel(spot.quality()),
+                "quality-color", Spot.qualityColor(spot.quality())
+        ));
+        plugin.messages().send(player, "spot-info-detail", Map.of(
+                "world", spot.worldName(),
+                "level", Integer.toString(spot.level()),
+                "state", spot.enabled() ? "<green>Enabled" : "<red>Disabled"
+        ));
+        plugin.messages().send(player, "spot-info-conditions-header", Map.of());
+        for (String line : conditionLines(conditions)) {
+            plugin.messages().send(player, "spot-info-condition",
+                    Map.of("condition", line));
+        }
+        play(player, UiSound.PAGE);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private List<String> conditionLines(FishingConditions conditions) {
+        List<String> lines = new ArrayList<>();
+        if (conditions.night()) {
+            lines.add("<green>Night: rarer fish +" + percent(plugin.config().nightRareBonus())
+                    + "% weight per tier");
+        } else {
+            lines.add("<gray>Day: no night rarity bonus");
+        }
+        if (conditions.depth() > 0) {
+            double depth = conditions.depth() * plugin.config().depthRareBonus();
+            lines.add("<aqua>Deep water (" + conditions.depth() + " blocks): rarer fish +"
+                    + percent(depth) + "% weight per tier");
+        } else {
+            lines.add("<gray>Shallow or unknown depth: no depth bonus");
+        }
+        switch (conditions.climate()) {
+            case COLD -> lines.add("<aqua>Cold biome: bigger fish +"
+                    + percent(plugin.config().coldSizeBonus()) + "% size");
+            case WARM -> lines.add("<gold>Warm biome: rarer fish +"
+                    + percent(plugin.config().warmRareBonus()) + "% weight per tier");
+            case TEMPERATE -> lines.add("<gray>Temperate biome: no climate bonus");
+        }
+        if (conditions.raining()) {
+            lines.add("<blue>Rain: bigger fish +" + percent(plugin.config().rainBonus()) + "% size");
+        }
+        if (conditions.weedy()) {
+            lines.add("<green>Kelp or seagrass below: bigger fish +"
+                    + percent(plugin.config().kelpBonus()) + "% size");
+        }
+        return lines;
+    }
+
+    private static String percent(double fraction) {
+        return Long.toString(Math.round(Math.max(0.0, fraction) * 100.0));
     }
 
     private int list(CommandContext<CommandSourceStack> context, int requestedPage) {

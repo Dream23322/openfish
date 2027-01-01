@@ -60,6 +60,13 @@ fishing:
   # Chance a fish catch is the legendary Nemo or Dory. 0.00001 is 0.001%
   # (one in 100,000 fish catches); the two are equally likely.
   legendary-chance: 0.00001
+  # Small environment bonuses make different places and times feel distinct.
+  # Rare bonuses add per fish tier above tier 1 (0.05 = +5% weight per tier).
+  night-rare-bonus: 0.05
+  depth-rare-bonus: 0.005
+  warm-rare-bonus: 0.05
+  # Cold biomes make size rolls a little bigger (0.05 = +5% size bias).
+  cold-size-bonus: 0.05
   # Minutes without moving while fishing in a spot before the AFK warning.
   afk-minutes: 5
   # Seconds a warned AFK fisher has to move before being kicked.
@@ -291,6 +298,11 @@ messages:
   overlap: "<red>That area overlaps the existing spot <white><other></white>."
   spot-limit: "<red>This server already has the maximum of <white><max></white> fishing spots."
   spot-not-found: "<red>No fishing spot named <white><spot></white> exists."
+  spot-info-none: "<gray>You are not standing in a fishing spot. Use <white>/openfish spot <name></white> to inspect one."
+  spot-info-header: "<aqua><bold><spot></bold></aqua> <dark_gray>| <gray>Level <white><level></white>/<white><max-level></white> <dark_gray>| <gray>Quality <color:<quality-color>><bold><quality-label></bold></color> <dark_gray>(<quality>/100)"
+  spot-info-detail: "<gray>World <white><world></white> <dark_gray>| <gray>Fish tiers <white>1-<level></white> <dark_gray>| <gray><state>"
+  spot-info-conditions-header: "<gray>Current conditions:"
+  spot-info-condition: "<gray>- <white><condition></white>"
   no-world: "<red>The world for that spot is not loaded."
   storage-readonly: "<red>OpenFish could not read its database; changes are disabled until it is fixed and the server restarts."
   stats-readonly: "<red>Stats are read-only: stats.yml could not be read."

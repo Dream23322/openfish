@@ -293,9 +293,20 @@ public enum FishSpecies {
      * streak. With no tuning the roll is the plain integer weight roll.
      */
     public static FishSpecies random(ThreadLocalRandom random, int maxTier, double lureTuning) {
+        return random(random, maxTier, lureTuning, 0.0);
+    }
+
+    /**
+     * Rolls one species with Lure tuning plus an environment rarity bias. The
+     * bias uses the same per-tier factor as Lure tuning (0.05 adds 5% weight
+     * per tier above 1) so night, depth and warm biomes can favour rarer fish.
+     */
+    public static FishSpecies random(ThreadLocalRandom random, int maxTier, double lureTuning,
+                                     double extraRareBias) {
         int limit = Math.max(1, Math.min(MAX_TIER, maxTier));
         double tuning = Math.max(0.0, Math.min(1.0, lureTuning));
-        if (tuning <= 0) {
+        double extra = Math.max(0.0, extraRareBias);
+        if (tuning <= 0 && extra <= 0) {
             int total = 0;
             for (FishSpecies species : values()) {
                 if (species.tier() <= limit) {
@@ -317,7 +328,7 @@ public enum FishSpecies {
         double total = 0;
         for (FishSpecies species : values()) {
             if (species.tier() <= limit) {
-                total += species.rarityWeight(tuning);
+                total += species.rarityWeight(tuning, extra);
             }
         }
         if (total <= 0) {
@@ -328,7 +339,7 @@ public enum FishSpecies {
             if (species.tier() > limit) {
                 continue;
             }
-            roll -= species.rarityWeight(tuning);
+            roll -= species.rarityWeight(tuning, extra);
             if (roll < 0) {
                 return species;
             }
@@ -342,10 +353,17 @@ public enum FishSpecies {
      * common without removing the everyday catches.
      */
     double rarityWeight(double lureTuning) {
+        return rarityWeight(lureTuning, 0.0);
+    }
+
+    /** Spawn weight after Lure tuning and an extra environment rarity bias. */
+    double rarityWeight(double lureTuning, double extraRareBias) {
         double tuning = Math.max(0.0, Math.min(1.0, lureTuning));
-        if (tuning <= 0 || tier() <= 1) {
+        double extra = Math.max(0.0, extraRareBias);
+        double bias = tuning * RARITY_BIAS_PER_TIER + extra;
+        if (bias <= 0 || tier() <= 1) {
             return weight;
         }
-        return weight * (1.0 + tuning * RARITY_BIAS_PER_TIER * (tier() - 1));
+        return weight * (1.0 + bias * (tier() - 1));
     }
 }

@@ -233,10 +233,12 @@ public final class FishingListener implements Listener {
         }
 
         // Kelp or seagrass anywhere at or below the bobber makes the size roll
-        // 20% larger by default (sizes.kelp-bonus), on top of the other bonuses.
-        boolean weedy = WaterWeeds.below(hookLocation);
-        Catch caught = roller.roll(rod, openWater, isRainingAt(hookLocation), spot,
-                baitLevel, weedy, lureTuning);
+        // 20% larger by default (sizes.kelp-bonus). The same column supplies the
+        // water depth, and the world supplies night and biome climate.
+        WaterWeeds.Measure water = WaterWeeds.measure(hookLocation);
+        FishingConditions conditions = FishingConditions.at(hookLocation, openWater,
+                isRainingAt(hookLocation), water);
+        Catch caught = roller.roll(rod, spot, baitLevel, lureTuning, conditions);
         ItemStack custom = itemFactory.create(caught);
         setCatchItem(event, player, itemEntity, custom, hookLocation);
 
@@ -255,8 +257,8 @@ public final class FishingListener implements Listener {
         plugin.quests().trackCatch(player, caught, update.currentStreak());
         if (plugin.rods().multiHookUnlocked(sessionStats.prestige())
                 && plugin.rods().multiHookProc(sessionStats)) {
-            catchMultiHookFish(player, hookLocation, spot, rod, openWater, baitLevel, weedy,
-                    lureTuning, luckLevel);
+            catchMultiHookFish(player, hookLocation, spot, rod, baitLevel,
+                    conditions, lureTuning, luckLevel);
         }
         // With internal XP off, awardCatch skips the rod refresh. Keep the
         // streak-dependent Lure tuning line current after the catch.
@@ -284,10 +286,9 @@ public final class FishingListener implements Listener {
      * uses the normal delayed pickup.
      */
     private void catchMultiHookFish(Player player, Location hookLocation, Spot spot,
-                                    ItemStack rod, boolean openWater, int baitLevel,
-                                    boolean weedy, double lureTuning, int luckLevel) {
-        Catch second = roller.roll(rod, openWater, isRainingAt(hookLocation), spot,
-                baitLevel, weedy, lureTuning);
+                                    ItemStack rod, int baitLevel, FishingConditions conditions,
+                                    double lureTuning, int luckLevel) {
+        Catch second = roller.roll(rod, spot, baitLevel, lureTuning, conditions);
         ItemStack item = itemFactory.create(second);
         Map<Integer, ItemStack> leftovers = player.getInventory().addItem(item);
         if (!leftovers.isEmpty()) {
@@ -716,12 +717,7 @@ public final class FishingListener implements Listener {
     }
 
     private boolean isRainingAt(Location location) {
-        World world = location.getWorld();
-        if (world == null || !world.hasStorm()) {
-            return false;
-        }
-        int highest = world.getHighestBlockYAt(location.getBlockX(), location.getBlockZ());
-        return highest <= location.getBlockY();
+        return FishingConditions.isRainingAt(location);
     }
 
     private void notifyBlocked(Player player) {

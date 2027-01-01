@@ -49,6 +49,10 @@ public final class OpenFishConfig {
         integer("fishing.streak-max-steps", 10, 0, 100, "Streak steps that still add a bonus; the multiplier caps here.");
         integer("fishing.streak-milestone-coins", 100, 0, 100000, "Coins awarded at a 10, 25 and 50 catch streak.");
         decimal("fishing.legendary-chance", 0.00001, 0, 1, "Chance a fish catch is the legendary Nemo or Dory (0.00001 = 0.001%).");
+        decimal("fishing.night-rare-bonus", 0.05, 0, 1, "Extra species-weight factor per tier above 1 while fishing at night.");
+        decimal("fishing.depth-rare-bonus", 0.005, 0, 0.1, "Extra species-weight factor per tier above 1 for each water block below the bobber, up to 20 blocks.");
+        decimal("fishing.warm-rare-bonus", 0.05, 0, 1, "Extra species-weight factor per tier above 1 in warm biomes.");
+        decimal("fishing.cold-size-bonus", 0.05, 0, 1, "Extra size-roll multiplier in cold biomes.");
         integer("fishing.afk-minutes", 5, 1, 60, "Minutes without moving while fishing in a spot before the AFK warning.");
         integer("fishing.afk-grace-seconds", 15, 1, 120, "Seconds a warned AFK fisher has to move before being kicked.");
         list("fishing.disabled-worlds", "Worlds where OpenFish does nothing at all.");
@@ -390,6 +394,22 @@ public final class OpenFishConfig {
 
     public double legendaryChance() {
         return clamp(raw().getDouble("fishing.legendary-chance", 0.00001), 0, 1);
+    }
+
+    public double nightRareBonus() {
+        return clamp(raw().getDouble("fishing.night-rare-bonus", 0.05), 0, 1);
+    }
+
+    public double depthRareBonus() {
+        return clamp(raw().getDouble("fishing.depth-rare-bonus", 0.005), 0, 0.1);
+    }
+
+    public double warmRareBonus() {
+        return clamp(raw().getDouble("fishing.warm-rare-bonus", 0.05), 0, 1);
+    }
+
+    public double coldSizeBonus() {
+        return clamp(raw().getDouble("fishing.cold-size-bonus", 0.05), 0, 1);
     }
 
     public int afkMinutes() {
