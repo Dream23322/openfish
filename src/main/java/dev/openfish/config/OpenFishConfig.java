@@ -91,6 +91,7 @@ public final class OpenFishConfig {
         integer("autorod.max-volume", 100000, 1, 1000000, "Maximum blocks in the autorod cuboid.");
 
         bool("rods.claim-command", true, "Allow players to claim a custom rod with /openfish rod. Off gives rods only through autorod areas and admins.");
+        bool("rods.claim-only-in-autorod", false, "Only let /openfish rod hand out a rod while the player is inside a saved autorod area.");
         bool("rods.auto-upgrade", true, "Refresh a custom rod automatically when the player levels up.");
         bool("rods.internal-xp", true, "Award fishing XP from catches. Disable when another plugin controls XP through the API.");
         integer("rods.max-level", 30, 1, 200, "Maximum custom fishing rod level; above 100 the abyssal ranks continue.");
@@ -535,6 +536,10 @@ public final class OpenFishConfig {
 
     public boolean rodClaimCommand() {
         return raw().getBoolean("rods.claim-command", true);
+    }
+
+    public boolean rodClaimOnlyInAutorod() {
+        return raw().getBoolean("rods.claim-only-in-autorod", false);
     }
 
     public boolean rodsAutoUpgrade() {

@@ -1098,6 +1098,12 @@ public final class OpenFishCommand {
             play(sender, UiSound.ERROR);
             return 0;
         }
+        if (plugin.config().rodClaimOnlyInAutorod()
+                && !plugin.autorod().contains(player.getLocation())) {
+            plugin.messages().send(sender, "rod-claim-outside-autorod", Map.of());
+            play(sender, UiSound.ERROR);
+            return 0;
+        }
         if (!plugin.rods().hasRodAccess(player)) {
             plugin.messages().send(sender, "rod-nofish-denied", Map.of());
             play(sender, UiSound.ERROR);

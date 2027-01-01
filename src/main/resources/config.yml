@@ -150,6 +150,9 @@ rods:
   # Set false to hand out rods only through autorod areas, /openfish rod give
   # and the API.
   claim-command: true
+  # When true, /openfish rod only hands out a rod while the player stands inside
+  # a saved autorod area. Players who already own a rod can still view it.
+  claim-only-in-autorod: false
   auto-upgrade: true
   # Disable this when another plugin owns XP through the API.
   internal-xp: true
@@ -511,6 +514,7 @@ messages:
   outfit-invalid: "<red>That outfit option does not exist."
   rod-given: "<green>You received a <aqua>Custom Fishing Rod</aqua>."
   rod-claim-disabled: "<red>Claiming a rod with <white>/openfish rod</white> is disabled on this server. Enter an autorod area to get one."
+  rod-claim-outside-autorod: "<red>You can only claim a rod with <white>/openfish rod</white> inside an autorod area."
   rod-level-up: "<gray>[<reset><white><obfuscated>e</obfuscated><reset><gray>] <reset>You are now <aqua>Fishing Level <reset><gold><level><reset>! <gray>[<reset><white><obfuscated>e</obfuscated><reset><gray>]"
   rod-upgraded: "<green>Your custom rod upgraded to <white>level <level></white> <dark_gray>(<old> -> <level>)</dark_gray>."
   rod-name-set: "<green>Custom rod name set to <white><name></white>."

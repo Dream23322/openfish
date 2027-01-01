@@ -89,4 +89,24 @@ class AutorodZonesTest extends PluginTestBase {
         assertTrue(plugin.rods().hasCustomRod(player),
                 "the command still gives a rod by default");
     }
+
+    @Test
+    void theClaimCommandCanBeRestrictedToAutorodAreas() {
+        PlayerMock admin = server.addPlayer("Admin");
+        addZone(admin, 0, 10);
+        plugin.getConfig().set("rods.claim-only-in-autorod", true);
+
+        PlayerMock outsider = server.addPlayer("Outsider");
+        outsider.teleport(new Location(outsider.getWorld(), 50.5, 64, 5.5));
+        outsider.performCommand("openfish rod");
+
+        assertFalse(plugin.rods().hasCustomRod(outsider),
+                "outside an autorod area the command must not hand out a rod");
+
+        outsider.teleport(new Location(outsider.getWorld(), 5.5, 64, 5.5));
+        outsider.performCommand("openfish rod claim");
+
+        assertTrue(plugin.rods().hasCustomRod(outsider),
+                "inside the saved autorod area the claim command still works");
+    }
 }

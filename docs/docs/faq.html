@@ -134,7 +134,7 @@
       </ul>
 
       <h3>Can a player get a rod without an autorod zone?</h3>
-      <p>By default <code>/openfish rod</code> hands out the custom rod. Set <code>rods.claim-command: false</code> to turn that off; rods then come only from autorod zones, <code>/openfish rod give</code> and the API.</p>
+      <p>By default <code>/openfish rod</code> hands out the custom rod anywhere. Set <code>rods.claim-only-in-autorod: true</code> to allow that command only inside a saved autorod area, or <code>rods.claim-command: false</code> to turn it off everywhere; rods then come only from autorod zones, <code>/openfish rod give</code> and the API.</p>
 
       <h3>Why did my rod and fish vanish when I left?</h3>
       <p>Leaving the autorod area removes the player's OpenFish custom rod and OpenFish fish. This is the intended cleanup; it does not touch vanilla items or another plugin's items.</p>
